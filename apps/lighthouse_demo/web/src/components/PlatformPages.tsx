@@ -15,6 +15,7 @@ import GatewayConnectionPage from "./GatewayConnection";
 import ModelForm from "./ModelForm";
 import ModelNoticeDialog, { day, NoticeBadge } from "./ModelNotice";
 import { ParametersTab } from "./ModelAssessment";
+import ModelCouncil from "./ModelCouncil";
 import ModelRegisterTab from "./ModelRegister";
 import ModelUpgrade from "./ModelUpgrade";
 import type { View } from "./Sidebar";
@@ -262,14 +263,7 @@ export function ModelsPage({ route = [], onRoute, go }: { route?: string[]; onRo
             ? [
                 { id: "register" as const, label: "Register" },
                 { id: "parameters" as const, label: "Parameters" },
-                {
-                  id: "council" as const,
-                  label: (
-                    <span className="inline-flex items-center gap-1.5">
-                      Council <Badge tone="warn">soon</Badge>
-                    </span>
-                  ),
-                },
+                { id: "council" as const, label: "Council" },
               ]
             : []),
           {
@@ -289,9 +283,7 @@ export function ModelsPage({ route = [], onRoute, go }: { route?: string[]; onRo
       ) : tab === "parameters" ? (
         <ParametersTab />
       ) : tab === "council" ? (
-        <Card className="p-4 text-sm text-muted">
-          The model council decides on proposed models here, with the assessment and its scorecard. It comes next.
-        </Card>
+        <ModelCouncil route={route.slice(1)} onRoute={(p) => onRoute?.(p)} />
       ) : (
         <ModelUpgrade go={go} model={route[1]} onModel={(k) => onRoute?.(["upgrade", k])} />
       )}

@@ -121,6 +121,7 @@ def install_model_register(app: FastAPI, services, log: logging.Logger) -> None:
             "providers": sorted({e.provider for e in everyone}, key=str.casefold),
             "mode": services.profile.model_register.mode,
             "can_edit": allowed_for_all(request, PROPOSE),
+            "can_decide": allowed_for_all(request, DECIDE),  # the council (MM11)
             "form": {
                 "types": list(TYPES),
                 "uses": list(USES),
@@ -240,6 +241,7 @@ def install_model_register(app: FastAPI, services, log: logging.Logger) -> None:
             "history": history,
             "decisions": decisions,
             "can_edit": allowed_for_all(request, PROPOSE),
+            "can_decide": allowed_for_all(request, DECIDE),
         }
 
     def save(request: Request, body: dict, register_id: str | None) -> dict:

@@ -192,6 +192,7 @@ def test_a_council_member_takes_a_proposed_model_to_a_decision(monkeypatch):
     fixture = _fixture(monkeypatch)
     rid = _proposed(fixture)
     council, _ = _council(fixture, "ap-admin")
+    assert council.get(PATH).json()["can_decide"] and council.get(f"{PATH}/{rid}").json()["can_decide"]
     fixture.sql.clear()
     done = council.post(
         f"{PATH}/{rid}/decision", _form(rid, fixture, review_on="2027-12-31", conditions="Synthetic only")
@@ -281,7 +282,9 @@ def test_people_outside_the_council_see_and_cannot_decide(monkeypatch, persona):
     assert person.post(f"{PATH}/confirm", {"ids": [rid], "rationale": "x"}).status_code == 403
     assert person.get(f"{PATH}/{rid}/impact").status_code == 403
     if persona in ("auditor", "ap-admin", "ap-viewer"):  # Platform Team and the auditor read the register and records
-        assert person.get(f"{PATH}?status=waiting").json()["total"] == 1
+        listed = person.get(f"{PATH}?status=waiting").json()
+        assert listed["total"] == 1 and listed["can_decide"] is False
+        assert person.get(f"{PATH}/{rid}").json()["can_decide"] is False
         assert person.get(f"{PATH}/decisions/export").status_code == 200
     assert fixture.table.rows[rid]["status"] == "proposed"
 

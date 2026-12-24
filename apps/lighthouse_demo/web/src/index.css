@@ -167,3 +167,19 @@ textarea::placeholder {
     transition-duration: 0.01ms !important;
   }
 }
+/* A printed council record (MM11): only the record, on plain paper. */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .print-record,
+  .print-record * {
+    visibility: visible;
+  }
+  .print-record {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 100%;
+    padding: 1.5rem;
+  }
+}
