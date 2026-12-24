@@ -1,6 +1,6 @@
 # Spec: Model management: approve, use and replace models (MM)
 
-**Status:** planned 2026-12-23 (product owner: the Lead); **MM1 built (#223)**; **MM8 built locally 2026-12-23 (#232)**; **MM2 built (#225)**; **MM13 built (#257)**; **MM10 built (#251)**; **MM9 built locally 2026-12-24 (#268)**; **MM3 built 2026-12-24 (#262)**. **Part A** adds what comes before a model is used: a register of
+**Status:** planned 2026-12-23 (product owner: the Lead); **MM1 built (#223)**; **MM8 built locally 2026-12-23 (#232)**; **MM2 built (#225)**; **MM13 built (#257)**; **MM10 built (#251)**; **MM9 built locally 2026-12-24 (#268)**; **MM3 built 2026-12-24 (#262)**; **MM11 built locally 2026-12-25 (#279)**. **Part A** adds what comes before a model is used: a register of
 allowed models, CSV import, an assessment and the decision of a model council. **Part B** makes the preview *Model
 Management → Upgrade readiness* (X-4, sample data) real. Builds on ADR-041 (models edited in the Catalog), ADR-009
 (evidence-bound approval), ADR-037 (retire, `/impact`) and the background jobs (`docs/spec-async-jobs.md`). Order, waves and
@@ -419,6 +419,34 @@ no longer waiting; the register changed while the dialog was open; an auditor se
 
 **Done when:** a council member takes a proposed model from the queue to a decision on one page, and the printed summary
 holds who, what, why and when.
+
+*As built (MM11, #279):* `platform/model_register/council.py` (the rules), `api/model_council.py` (four routes) and the
+*Council* tab (`web/src/components/council/`, entry `ModelCouncil.tsx`).
+
+- **Decisions and what each may follow:** *allow* from proposed, approval to confirm or allowed (an allowed entry is
+  allowed again at its review, with a new review date); *reject* from proposed or approval to confirm; *withdraw* from
+  allowed. Allowing sets the uses (those of the model's type), the conditions and the review date (after today, optional);
+  rejecting or withdrawing keeps what was allowed on record and moves only the status. A reason is always required.
+- A decision writes its `model_decision` record (`source` `app`) first and the entry's next version last, in the same
+  three statements as a file import (MM9): one transaction on Postgres; on a warehouse the version is switched on last.
+- **Nobody on their own proposal (MG-D6):** anyone who saved the entry since the council last decided on it
+  (`savers_since_decision`, the same rule as the file import; X-134 leaves versions that never became current out). The
+  superadmin's override decides it anyway and the access audit says *own proposal, superadmin override*.
+- **The register changed while the dialog was open:** the dialog sends the version it showed (`valid_from`); another
+  version is refused and the page asks to look again.
+- **Confirming many (MG-D7):** one reason for all, at most 200 at a time; each entry gets its own outcome (*confirmed*, *no
+  longer waiting*, *own proposal*, *not found*); the confirmed ones are written as one batch. The savers of all of them are
+  read in one query (`ModelRegister.histories`).
+- **The queue** is the register's list with three more views (`?status=waiting`, `review_overdue`, `ending_soon`: allowed
+  and retired by the provider within 90 days) and their counts; `can_decide` in the list and the entry says whether to offer
+  *Decide*. The tab is shown to everyone who sees the register; only `model.register.decide` in Platform Team decides, so
+  the auditor and Platform Team's other members read it only.
+- **Impact** (`GET …/{id}/impact`): the catalog models that name the entry and what uses each (MM2). Nothing blocks a
+  rejection or withdrawal; the dialog lists the effects and offers *Start an upgrade of <model>* (MM3) when agents or
+  published prompts use one.
+- **Records:** each decision opens as a printable summary (model, decision, uses, conditions, review date, reason,
+  reference, who, when, record ID); `GET …/model-register/decisions/export` gives every decision as CSV, through
+  `ModelRegister.decisions()`, the one reader of decisions (X-139 filters there).
 
 ### MM14: scorecards on the council page
 
