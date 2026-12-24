@@ -57,7 +57,7 @@ def test_migrations_round_trip_and_match_the_databricks_objects(pg):
     migrator.downgrade("base")
     assert migrator.current() == []
     migrator.upgrade("head")
-    assert migrator.current() == ["0040_model_assessment"]
+    assert migrator.current() == ["0041_model_upgrade"]
     schemas = ", ".join(f"'{s}'" for s in names.schemas)
     present = {
         r["table_name"]
