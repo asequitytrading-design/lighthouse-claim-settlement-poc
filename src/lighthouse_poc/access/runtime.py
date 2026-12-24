@@ -61,12 +61,25 @@ class AccessRuntime:
 
             names = platform_names(profile)
             query, execute = sql()
-            store = AccessStore(
-                query,
-                execute,
-                AccessQueries(mkt=f"{names.catalog}.{names.marketplace}", dialect=queries_for(profile).dialect),
-                logger,
+            platform_queries = AccessQueries(
+                mkt=f"{names.catalog}.{names.marketplace}", dialect=queries_for(profile).dialect
             )
+            if access.store == "ops":
+                # People, bindings, sessions and the audit on the operational Postgres (Lakebase); who owns prompts
+                # and what is shared stays in the platform store (PF8, ADR-047).
+                from ..platform.access_sql import access_queries_for, ops_access_sql
+                from .store import ResourceTarget
+
+                ops_query, ops_execute = ops_access_sql(profile, logger)
+                store = AccessStore(
+                    ops_query,
+                    ops_execute,
+                    access_queries_for(profile),
+                    logger,
+                    resources=ResourceTarget(query, execute, platform_queries),
+                )
+            else:
+                store = AccessStore(query, execute, platform_queries, logger)
         if store is None and isinstance(provider, DevPersonaProvider):
             from .memory_store import MemoryAccessStore  # dev sign-in without a platform store
 

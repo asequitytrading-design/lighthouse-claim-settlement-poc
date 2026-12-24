@@ -103,6 +103,12 @@ ops_store:
   schema: lighthouse_ops
   prefix: lh_
 
+# Access control (ADR-028) stays off on the Databricks profiles until SI5. Where its tables live (PF8, ADR-047): platform
+# (the SQL warehouse's schema) or ops (Lakebase, next to the jobs; needs ops_store and the copy made by
+# `lighthouse access store move`). Switch only with the Lead's OK.
+access:
+  store: ${LIGHTHOUSE_ACCESS_STORE:-platform}
+
 # Background-job worker (Q3, QD-8): embedded in the app (Free Edition: the only choice); service when the optional
 # continuous job resources/optional/worker.yml runs it (an enterprise workspace).
 worker:

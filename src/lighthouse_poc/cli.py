@@ -968,6 +968,43 @@ def cmd_access_bootstrap(ctx: Context, args) -> int:
     return 0
 
 
+def cmd_access_store_move(ctx: Context, args) -> int:
+    """Copy people, bindings, group mappings, sessions and the audit from the platform store to the operational store
+    (PF8, ADR-047). Stop the app first; run `lighthouse platform ops upgrade` before; switch `access.store` to ops after."""
+    from .platform.access_move import AccessStoreMover
+    from .platform.access_sql import ops_access_sql, ops_store_for_access
+    from .platform.runtime import platform_names, platform_sql
+
+    if ctx.profile.platform is None:
+        raise ConfigurationError(f"Profile '{ctx.profile.name}' has no platform tables")
+    names = platform_names(ctx.profile)
+    source_query, _ = platform_sql(ctx.profile, ctx.logger)
+    target_query, target_execute = ops_access_sql(ctx.profile, ctx.logger)
+    mover = AccessStoreMover(
+        source_query,
+        f"{names.catalog}.{names.marketplace}",
+        target_query,
+        target_execute,
+        ops_store_for_access(ctx.profile).schema,
+        ctx.logger,
+    )
+    report = mover.move(dry_run=args.dry_run)
+    for line in report.lines():
+        print(line, file=ctx.out)
+    if args.dry_run:
+        return 0
+    if not report.whole:
+        print(
+            "Not every row arrived: do not switch access.store; run this again and read the lines above.", file=ctx.out
+        )
+        return 1
+    print(
+        "Every row is in the operational store. Set access.store to ops (LIGHTHOUSE_ACCESS_STORE=ops) and restart.",
+        file=ctx.out,
+    )
+    return 0
+
+
 def cmd_platform_releases(ctx: Context, args) -> int:
     """prompt_release (revision 0020, ADR-038): every agent that is not retired gets its published prompt as its
     current release. Re-runnable; publishing in the app does the same for the agents of one prompt."""
@@ -1513,11 +1550,21 @@ def build_parser() -> argparse.ArgumentParser:
     promote.add_argument("--dry-run", action="store_true", help="Run the checks and show the record only")
     promote.set_defaults(handler=cmd_promote)
     access_cmd = commands.add_parser("access", help="People and roles (access control, ADR-028)")
-    bootstrap = access_cmd.add_subparsers(dest="access_command", required=True, metavar="action").add_parser(
+    access_actions = access_cmd.add_subparsers(dest="access_command", required=True, metavar="action")
+    bootstrap = access_actions.add_parser(
         "bootstrap", help="Install the default superadmin from access.bootstrap_superadmins (idempotent)"
     )
     bootstrap.set_defaults(handler=cmd_access_bootstrap)
-    for sub in (cases, trial, evaluation, promote, bootstrap):
+    store_cmd = access_actions.add_parser(
+        "store", help="Where people, bindings, sessions and the audit live (PF8, ADR-047)"
+    )
+    store_move = store_cmd.add_subparsers(dest="store_command", required=True, metavar="action").add_parser(
+        "move",
+        help="Copy the access tables from the platform store to the operational store (re-runnable; checks every row)",
+    )
+    store_move.add_argument("--dry-run", action="store_true", help="Count what would be copied; write nothing")
+    store_move.set_defaults(handler=cmd_access_store_move)
+    for sub in (cases, trial, evaluation, promote, bootstrap, store_move):
         _common(sub, suppress=True)
 
     platform = commands.add_parser(

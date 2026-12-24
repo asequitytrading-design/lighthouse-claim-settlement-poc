@@ -103,7 +103,7 @@ def test_lakebase_outside_the_app_takes_host_database_and_user_from_the_profile(
 
 def test_the_head_revision_by_name_also_upgrades_the_queue():
     migrator = OpsMigrator(None, LOG)
-    assert migrator.reaches_head("head") and migrator.reaches_head("ops_0003") and not migrator.reaches_head("ops_0002")
+    assert migrator.reaches_head("head") and migrator.reaches_head("ops_0004") and not migrator.reaches_head("ops_0003")
 
 
 @pytest.mark.parametrize("schema", ["Lighthouse_ops", "ops;drop", "", "1ops"])

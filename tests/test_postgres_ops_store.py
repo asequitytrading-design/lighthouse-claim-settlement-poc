@@ -11,6 +11,15 @@ import uuid
 import pytest
 
 URL = os.environ.get("LIGHTHOUSE_TEST_PG_URL")
+ACCESS_TABLES = {
+    "organization",
+    "principal",
+    "principal_identity",
+    "role_binding",
+    "idp_group_mapping",
+    "auth_session",
+    "access_audit",
+}
 pytestmark = pytest.mark.skipif(not URL, reason="LIGHTHOUSE_TEST_PG_URL not set (local Postgres only)")
 LOG = logging.getLogger("test")
 
@@ -56,16 +65,19 @@ def test_upgrade_downgrade_and_upgrade_again(store):
     migrator = OpsMigrator(store, LOG)
     assert migrator.current() == []
     migrator.upgrade()
-    assert migrator.current() == ["ops_0003"]
+    assert migrator.current() == ["ops_0004"]
     assert {"job", "job_event", "schedule_run", "ops_alembic_version", "lh_pgqueuer"} <= _tables(store)
+    assert ACCESS_TABLES <= _tables(store)  # PF8: the access store's tables
     assert ops_status(store.config, LOG).status == OK
     migrator.downgrade("base")
-    assert migrator.current() == [] and not {"job", "job_event", "schedule_run"} & _tables(store)
+    assert migrator.current() == [] and not ({"job", "job_event", "schedule_run"} | ACCESS_TABLES) & _tables(store)
     assert "lh_pgqueuer" in _tables(store)  # PgQueuer's tables stay
     assert ops_status(store.config, LOG).status == BEHIND
     migrator.upgrade()
-    assert migrator.current() == ["ops_0003"] and ops_status(store.config, LOG).status == OK
-    migrator.downgrade("ops_0001")  # one step back: only schedule_run goes
+    assert migrator.current() == ["ops_0004"] and ops_status(store.config, LOG).status == OK
+    migrator.downgrade("ops_0003")  # one step back: only the access tables go (PF8)
+    assert migrator.current() == ["ops_0003"] and not ACCESS_TABLES & _tables(store) and "job" in _tables(store)
+    migrator.downgrade("ops_0001")  # two more: only schedule_run goes
     assert migrator.current() == ["ops_0001"] and "schedule_run" not in _tables(store) and "job" in _tables(store)
 
 
