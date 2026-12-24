@@ -37,7 +37,20 @@ class Live:
         self._loaded = (
             False  # True once the table has answered once: before that the value is only the files' or the start
         )
+        self._failed_at: float | None = None  # when the last read that settle() made failed
         self.version = 0  # counts changes: what was built from the value is built again
+
+    def settle(self, cool_off: float = 5.0) -> bool:
+        """Make sure the table has answered once, reading it now if it has not. After a read that failed, answer False for
+        ``cool_off`` seconds without reading again: a list of eleven models must not make eleven reads (eleven time-outs on
+        a warehouse that does not answer) for one page."""
+        if self._loaded:
+            return True
+        if self._failed_at is not None and time.monotonic() - self._failed_at < cool_off:
+            return False
+        self.refresh()
+        self._failed_at = None if self._loaded else time.monotonic()
+        return self._loaded
 
     @property
     def settled(self) -> bool:

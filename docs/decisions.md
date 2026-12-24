@@ -1720,13 +1720,13 @@ itself obeys, and that cannot be bypassed by an API, the CLI, a job or an agent 
 - **The role `model_council`** is an organization role that counts only in Platform Team (like `model.catalog.edit`) and is
   granted by superadmins only: it carries `model.register.decide`, which an organization admin does not hold, and an admin
   cannot grant what they do not hold. It reads like a viewer, so it opens no other organization's prompts.
-- **Administrators propose, the council decides.** In this item people only propose and edit. **An edit of what is enforced
-  (provider, model, versions, platforms, type, uses) sends an allowed entry back to *proposed*** and an edit of a rejected or
-  withdrawn entry re-proposes it, so nobody widens an approval by editing it. This rule is the author's reading of the spec,
-  to confirm with the Lead before MM11.
-  Also for the Lead: `conditions`, `review_on` and `reference` of an allowed entry can be changed without the council (they
-  are not enforced); and a catalog model may name any register entry, so the form warns when the providers differ but does
-  not refuse.
+- **Administrators propose, the council decides.** In this item people only propose and edit. **An edit of what the council
+  agreed to sends an *allowed* entry back to *proposed*:** what is enforced (provider, model, versions, platforms, type,
+  uses) and also the conditions and the review date, which are not enforced when a model is called but belong to the
+  approval (otherwise an administrator could drop the conditions or keep postponing the review). An edit of a rejected or
+  withdrawn entry proposes it again. The note, the approval reference and the release and retirement dates stay freely
+  editable and keep the status. (Decided by the Lead on #232.) A catalog model may name any register entry, so the form
+  warns when the providers differ but does not refuse.
 - **A register that cannot be read is a state, not an answer.** In `enforce` the first question waits for the catalog and the
   register (on a SQL warehouse they are read in the background); one that cannot be read gives the retryable notice
   `model_register_unreadable`, never "not allowed", so nobody is told to propose a model that is already allowed.

@@ -204,6 +204,33 @@ def test_the_same_model_twice_or_overlapping_versions_is_refused_even_on_another
     assert entry_from_form({**form, "provider": "Meta"}, None, existing)  # another provider's model of the same name
 
 
+def test_a_change_of_the_conditions_or_the_review_date_also_sends_an_allowed_entry_back_to_the_council():
+    """Decision of the Lead (#232): both belong to what the council agreed to, though neither is enforced; otherwise an
+    administrator could drop the conditions or keep postponing the review."""
+    allowed = _entry(status="allowed", conditions="Not for health data", review_on=date(2027, 6, 30))
+    same = {**FORM, "conditions": "Not for health data", "review_on": "2027-06-30"}
+    assert entry_from_form(same, allowed, [allowed]).status == "allowed"  # nothing changed
+    for change in (
+        {"conditions": ""},  # removed
+        {"conditions": "Not for health data or claims"},
+        {"review_on": "2037-06-30"},  # postponed ten years
+        {"review_on": ""},
+    ):
+        assert entry_from_form({**same, **change}, allowed, [allowed]).status == "proposed", change
+
+
+def test_the_note_the_reference_and_the_release_and_retirement_dates_stay_free_to_edit():
+    allowed = _entry(status="allowed", conditions="Not for health data", review_on=date(2027, 6, 30))
+    same = {**FORM, "conditions": "Not for health data", "review_on": "2027-06-30"}
+    for change in (
+        {"note": "reviewed again"},
+        {"reference": "ARB-2027-02"},
+        {"released_on": "2026-01-05"},
+        {"retires_on": "2028-01-31"},
+    ):
+        assert entry_from_form({**same, **change}, allowed, [allowed]).status == "allowed", change
+
+
 def test_an_edit_keeps_its_id_and_the_status_moves_only_when_something_enforced_changes():
     allowed = _entry(status="allowed")
     note = entry_from_form({**FORM, "note": "reviewed again"}, allowed, [allowed])
@@ -390,6 +417,24 @@ def test_enforce_refuses_what_is_not_allowed_and_logs_it(caplog):
     entry, catalog = _small_allowed()
     allowed, _, _ = _world(entries=[entry], catalog=[catalog])
     require_model(allowed, "small", "app")  # allowed: no exception
+
+
+def test_a_list_of_models_makes_one_read_not_one_per_model_when_the_tables_do_not_answer():
+    """Eleven models on one page must not mean eleven time-outs: after a failed read the answer is *cannot tell* for a few
+    seconds, then the next question tries again."""
+    profile, _, _ = _world()
+    never = RegTable()
+    never.down = True
+    register = ModelRegister(never.query, lambda t: f"c.m.{t}", PostgresDialect(), LOG, wait=False)
+    policy = ModelPolicy(replace(profile, register=register, model_register=ModelRegisterConfig("enforce")))
+    for key in ["small"] * 11:
+        assert policy.verdict(key, "app").state == CANNOT_TELL
+    assert never.reads == 1, never.reads  # one read for the whole page
+    register._failed_at -= 10  # a few seconds later: the next question tries again
+    assert policy.verdict("small", "app").state == CANNOT_TELL and never.reads == 2
+    never.down = False
+    register._failed_at -= 10
+    assert policy.verdict("small", "app").state != CANNOT_TELL and register.settled  # it answers, and stays settled
 
 
 def test_enforce_refuses_every_call_when_the_register_has_never_been_read():

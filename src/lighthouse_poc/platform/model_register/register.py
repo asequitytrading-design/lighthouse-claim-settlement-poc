@@ -5,8 +5,10 @@ The register says what is *allowed* (a provider's model or family, its versions,
 through ``platform/live.py`` like the catalog, writes a new version of an entry (slowly changing: nothing is deleted),
 and holds the rules of the form.
 
-Status moves are the council's (MM11): a person here only proposes and edits. An edit of what is enforced (provider,
-model, versions, platforms, type, uses) sends an allowed entry back to *proposed*, so nobody widens an approval by editing.
+Status moves are the council's (MM11): a person here only proposes and edits. An edit of what the council agreed to sends
+an allowed entry back to *proposed*: what is enforced (provider, model, versions, platforms, type, uses) and also the
+conditions and the review date, so nobody widens an approval, drops its conditions or keeps postponing its review. The
+note, the approval reference and the release and retirement dates stay freely editable (decision of the Lead, #232).
 """
 
 from __future__ import annotations
@@ -57,7 +59,9 @@ FIELDS = (
     "reference",
     "note",
 )
-ENFORCED = ("provider", "model", "versions", "platforms", "type", "uses")  # a change here needs the council again
+ENFORCED = ("provider", "model", "versions", "platforms", "type", "uses")  # checked when a model is called
+# a change of any of these needs the council again: what is enforced, and what the council agreed to besides (not enforced)
+COUNCIL_FIELDS = (*ENFORCED, "conditions", "review_on")
 COLUMNS = [
     "register_id",
     "provider",
@@ -298,8 +302,9 @@ def entry_from_form(
 ) -> RegisterEntry:
     """The entry a form asks for (``current``: the one being edited, None for a new one), or :class:`RegisterInvalid`
     naming what is wrong with each field. The status is never taken from the form: a new entry is *proposed*, and an edit
-    keeps the status unless it changes what is enforced (then *proposed* again, for the council). The ID and who saved it
-    come from the caller."""
+    keeps the status unless it changes what the council agreed to (``COUNCIL_FIELDS``: what is enforced, the conditions
+    and the review date; then *proposed* again). The note, the approval reference and the release and retirement dates
+    are free. The ID and who saved it come from the caller."""
     errors: dict[str, str] = {}
     unknown = sorted(set(raw) - set(FIELDS))
     errors.update({name: "is not part of a register entry" for name in unknown})
@@ -394,12 +399,12 @@ def entry_from_form(
     )
     if current is None:
         return entry
-    changed_enforced = any(
+    changed_council = any(
         _norm(str(getattr(current, f) if f not in ("platforms", "uses") else ",".join(sorted(getattr(current, f)))))
         != _norm(str(getattr(entry, f) if f not in ("platforms", "uses") else ",".join(sorted(getattr(entry, f)))))
-        for f in ENFORCED
+        for f in COUNCIL_FIELDS
     )
     status = current.status
-    if status in ("rejected", "withdrawn") or (status == "allowed" and changed_enforced):
+    if status in ("rejected", "withdrawn") or (status == "allowed" and changed_council):
         status = "proposed"
     return replace(entry, status=status)

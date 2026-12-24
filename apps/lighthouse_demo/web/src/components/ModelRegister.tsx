@@ -443,7 +443,7 @@ function RegisterForm({
         <h2 className="font-medium">{id ? `Edit ${form.provider} ${form.model}` : "Propose a model"}</h2>
         <p className="text-xs text-muted mt-0.5">
           {id
-            ? `Status: ${status}, ${STATUS_HELP[status]}. Changing the provider, model, versions, platforms, type or uses of an allowed entry sends it back to the council.`
+            ? `Status: ${status}, ${STATUS_HELP[status]}. Changing the provider, model, versions, platforms, type, uses, conditions or review date of an allowed entry sends it back to the council.`
             : "A proposal waits for the model council. Nobody decides on their own proposal."}
         </p>
         <div className="grid md:grid-cols-2 gap-x-6 gap-y-4 mt-4">

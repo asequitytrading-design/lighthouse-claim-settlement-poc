@@ -31,7 +31,7 @@ logger = configure_logging()
 from databricks.sdk import WorkspaceClient
 
 os.environ.setdefault("DATABRICKS_HOST", WorkspaceClient().config.host)
-profile = live_notebook_profile()  # follows the models and the model register saved in the app (MM8)  # databricks-serving: direct serving endpoints, no gateway (ADR-027)
+profile = live_notebook_profile()  # databricks-serving: direct serving endpoints, no gateway (ADR-027); follows the models and the model register saved in the app (MM8)
 dbutils.widgets.text("prompt_name", profile.prompt_name)  # <catalog>.<schema>.claim_settlement_review, same as the app
 dbutils.widgets.text("model_alias", "medium")
 dbutils.widgets.dropdown("judge_alias", "judge", ["judge", "databricks-managed-judge"])

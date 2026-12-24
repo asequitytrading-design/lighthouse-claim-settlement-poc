@@ -183,10 +183,8 @@ class ModelPolicy:
         """In ``enforce`` the first answer waits for both tables: on a SQL warehouse they are read in the background, and
         answering from the files' catalog before it has been read would call an allowed model "not in the register"."""
         for live in (getattr(self._profile, "catalog", None), register):
-            if live is not None and not live.settled:
-                live.refresh()
-                if not live.settled:
-                    return False
+            if live is not None and not live.settle():
+                return False
         return True
 
     def _catalog_entry(self, key: str):
