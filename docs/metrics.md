@@ -646,3 +646,9 @@ client's workspace is measured with PF9 (same script, profile with the Lakebase 
 | KPI | Definition | Unit | Collection point | Baseline / target | Owner |
 |---|---|---|---|---|---|
 | Untyped places in the API client | Lines of `apps/lighthouse_demo/web/src/api.ts` that use `any` | lines | `grep -cE '\bany\b' apps/lighthouse_demo/web/src/api.ts` | baseline 41; target under 10, actual 3 | Lead |
+
+## Reliable timing tests (X-127)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Test runs that fail because the machine is slow | Failures of the stuck lookup, large upload, parallel runs, stream timing and error details tests, run 20 times while full test runs keep the machine busy | count | `pytest` on their five files, repeated | baseline: several failed runs of the checks on 2026-12-24; target 0 | Lead |
