@@ -132,7 +132,7 @@ class UseCaseService(Part):
         the use case has its prompt. ``owns(resource_type, name)``: only the organization's. The notice says
         that the use cases made in the app could not be read."""
         from ..builtin_gates import GateSettings, builtin_gates
-        from ..cli import qualify_prompt_name
+        from ..prompts import qualify_prompt_name
         from .errors import CATALOG
 
         mine = owns or (lambda kind, name: True)
@@ -363,7 +363,7 @@ class UseCaseService(Part):
     def use_cases(self) -> list[dict]:
         """Evaluation specs (config/evals/*.yaml) as use cases: how each is scored and its golden
         set, plus whether a prompt is registered for it. Specs are reviewed config, read-only here."""
-        from ..cli import qualify_prompt_name
+        from ..prompts import qualify_prompt_name
         from ..config import PROJECT_ROOT
         from ..exceptions import ConfigurationError
         from ..prompt_eval import load_records

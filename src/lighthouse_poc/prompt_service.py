@@ -394,7 +394,7 @@ class PromptRegistryService:
         """First version of a new prompt for a use case (an evaluation spec without a prompt yet).
         The name is qualified like the profile's prompt (catalog.schema.<spec prompt_name>), so
         `lighthouse eval` finds its spec."""
-        from .cli import qualify_prompt_name
+        from .prompts import qualify_prompt_name
 
         name = qualify_prompt_name(self.profile.prompt_name, short)
         if self.prompt_exists(name):
