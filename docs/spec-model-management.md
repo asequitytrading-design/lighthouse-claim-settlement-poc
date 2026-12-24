@@ -293,7 +293,13 @@ refused for exactly the reasons listed.
   (`blocks_retire`), so the page and the refusal agree. What blocks is unchanged: the default models (app setting, environment
   default, default judge) and agents with the model as their own model or judge. An agent that follows the default is listed and
   is stopped by the default's own row; saved configurations are an effect of retiring (they stop running), not a refusal.
-- The embeddings model of the knowledge index is listed (with the MM-D7 note) but, as before, does not stop retiring.
+- The embeddings model of the knowledge index is listed (with the MM-D7 note). **X-124 (decided by the Lead on #225):** it
+  stops retiring while the index holds chunks embedded with it (`document_chunk.embedding_model_key`, named query
+  `knowledge_index_uses`), with its own words: knowledge search uses it, and an administrator changes it in the
+  environment's settings together with a new index (it is set in the profile, so "choose another default" would lead
+  nowhere). Without an index (embeddings skipped) it is listed only; another embeddings model is not affected. An index
+  that cannot be read is named as missing and retiring that model is refused (503, notice `model_retire_unreadable`,
+  which the unreadable agents now also get). The Catalog's retire note, `/impact` and the refusal agree.
 - Published prompts are read only together with the agent registry (the agent says whose a release is): an unreadable registry
   names both parts as missing; retiring is refused on it (503).
 - Owners are shown by display name from the access store, else the agent's team; never an e-mail.
