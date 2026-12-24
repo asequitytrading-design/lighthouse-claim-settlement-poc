@@ -616,3 +616,9 @@ client's workspace is measured with PF9 (same script, profile with the Lakebase 
 | Adapter name checks | Branches on an evaluation adapter's name | count | `grep -rnE "\.adapter (==\|!=)" src` | baseline 9, target 0 | Lead |
 | Dialect name checks | Comparisons with a dialect's name outside `platform/dialect.py` and the engine factory | count | `tests/test_dialect_only.py` | baseline 16, target 0 | Lead |
 | Known differences between the access stores | Contract cases one store fails | count | `tests/test_access_store_contract.py` (strict xfail) | 1 (a move someone else already made), target 0 | Lead |
+
+## Web component split (X-129)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Size of the use case component | Lines in the largest file of the use case and dataset pages | lines | `wc -l apps/lighthouse_demo/web/src/components/{UseCases.tsx,usecases/*}` | baseline 1,823; target under 500, actual 449 | Lead |
