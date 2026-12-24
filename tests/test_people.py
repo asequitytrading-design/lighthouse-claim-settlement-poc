@@ -278,14 +278,17 @@ def test_a_platform_role_counts_only_while_in_force():
 def test_people_page_offers_no_action_the_api_refuses_on_a_platform_person():
     """X-58 (UI): on a row only superadmins manage, edit, suspend, reactivate and remove are shown disabled with the
     reason to anyone without access.grant.any."""
-    page = (Path(__file__).parents[1] / "apps/lighthouse_demo/web/src/components/AccessPages.tsx").read_text(
+    page = (Path(__file__).parents[1] / "apps/lighthouse_demo/web/src/components/accessPages/People.tsx").read_text(
         encoding="utf-8"
     )
     assert re.search(
         r'const superadminsOnly\s*=\s*p\.managed_by_superadmins && !can\("access\.grant\.any"\)\s*\?\s*SUPERADMINS_ONLY',
         page,
     )
-    assert 'SUPERADMINS_ONLY = "Only a superadmin manages this person."' in page
+    shared = (Path(__file__).parents[1] / "apps/lighthouse_demo/web/src/components/accessPages/shared.tsx").read_text(
+        encoding="utf-8"
+    )
+    assert 'SUPERADMINS_ONLY = "Only a superadmin manages this person."' in shared
     for label in ("Edit ${name}", "Reactivate ${name}", "Suspend ${name}", "Remove ${name}"):
         button = page[page.index(f"label={{`{label}`}}") :]
         button = button[: button.index("/>")]

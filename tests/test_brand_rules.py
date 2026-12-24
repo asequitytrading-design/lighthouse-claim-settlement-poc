@@ -198,8 +198,8 @@ def test_retiring_deleting_and_revoking_ask_first():
         "resetGatewayConnection",
     } <= set(calls)
     own_dialog = {
-        ("PromptRegistry.tsx", "retirePrompt"),
-        ("PromptRegistry.tsx", "retireVersions"),  # RetireVersionsDialog, with useImpact
+        ("RetireVersionsDialog.tsx", "retirePrompt"),
+        ("RetireVersionsDialog.tsx", "retireVersions"),  # with useImpact
         ("GatewayConnection.tsx", "resetGatewayConnection"),  # onConfirm={() => run("reset")}
     }
     # Read as text, not lines: a formatter (X-17) may break a call away from its ``onConfirm=``. The call asks first
@@ -222,7 +222,7 @@ def test_retiring_deleting_and_revoking_ask_first():
                 f"{f.name}:{text.count(chr(10), 0, m.start()) + 1} the browser's own question; use ConfirmDialog"
             )
     assert found == []
-    assert "useImpact(" in (WEB / "src/components/PromptRegistry.tsx").read_text(encoding="utf-8")
+    assert "useImpact(" in (WEB / "src/components/registry/RetireVersionsDialog.tsx").read_text(encoding="utf-8")
 
 
 def test_the_server_says_what_depends_on_a_thing_before_it_goes():

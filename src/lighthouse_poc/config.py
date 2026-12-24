@@ -305,6 +305,7 @@ class Profile:
     connection: Any = field(default=None, repr=False, compare=False)  # the Kong connection saved in the app (ADR-042)
     notices: Any = field(default=None, repr=False, compare=False)  # lifecycle notices of models (MM1, revision 0038)
     register: Any = field(default=None, repr=False, compare=False)  # which models may be used (MM8, revision 0039)
+    parameters: Any = field(default=None, repr=False, compare=False)  # what models are measured against (MM10, 0040)
     model_register: ModelRegisterConfig = field(default_factory=ModelRegisterConfig)
 
     def model(self, alias: str | None = None) -> ModelRoute:

@@ -61,6 +61,8 @@ Targets are provisional and need claims-examiner/product-owner review. LLM score
 | CSV files refused by the shared reader | Uploaded CSV files refused whole by `csv_file.read_csv` (size, encoding, not text, malformed, header, no rows, too many rows, columns, formula cell), by reason and by kind of file; MM13 (people import and the model register's file, MM9) | count per month, by reason | the reason each caller logs and audits (people: `people_file_refused` log line and access audit `person.import` outcome `deny`; register: `model_register_file_refused`) | reported, no target; the same file gets the same reason in every import; baseline 2026-12-24: one kind of file (people) | Platform owner |
 | Dependents read incomplete | Answers of *Who depends on the model* (and the retire check) with a part that could not be read (agents, configurations, published prompts) divided by answers; MM2 | percent | `model_dependents_read` log (`unreadable` set) / `model_dependents_listed` | 0%; a model is never retired while the agents cannot be read (503); unread configurations or published prompts are said in the retire question | Platform owner |
 | Calls refused by the model register | Model calls refused because the register does not allow the model, or would be in `warn` | count | `model_call_refused` and `model_call_not_allowed` logs (`kpi_name=model_calls_refused`, `model_calls_not_allowed_warned`) | 0 before `enforce` is switched on | Platform owner |
+| Model assessments | Assessments started and completed, and assessments ended failed or cancelled | count | `model_assessments_started`, `model_assessments_completed`, `model_assessments_ended` log; `GET /api/platform/model-assessments` | Completed ≥ 90% of started | Platform owner |
+| Parameter changes | New versions of a model parameter's limit or requirement | count | `model_parameter_changes` log; `model_parameter` | Every change has a reason in the council's record | Platform owner |
 | Register entries by status | Entries of the model register that are allowed, waiting for the council (proposed and approvals to confirm, MM9), and overdue for review | count | `GET /api/platform/model-register` `counts`; `model_register_saves` log | Review overdue: 0 | Platform owner |
 | Register rows imported by file | Rows of register files imported, by outcome (added, updated, approvals to confirm, unchanged, faults), and files refused whole; MM9 | count per month | `model_register_imported` log (`rows`, `added`, `count`, `faults`; `kpi_name=model_register_import_rows`), `model_register_file_refused` (`reason`), access audit `model.register.propose` on `file`; approvals recorded from a file: audit `model.register.decide` "allowed from a file" | faults explained on every row; baseline 2026-12-24 local: a file of 20 models in one go, 2 faulty rows explained, the export imported back with 20 unchanged | Platform owner |
 | Cost per model | Input, output and total cost per model per day (tokens × rate in force) | USD | `v_model_call_cost` / dashboard *Overview* | Baseline first (illustrative rates) | Platform owner |
@@ -615,3 +617,27 @@ client's workspace is measured with PF9 (same script, profile with the Lakebase 
 | Adapter name checks | Branches on an evaluation adapter's name | count | `grep -rnE "\.adapter (==\|!=)" src` | baseline 9, target 0 | Lead |
 | Dialect name checks | Comparisons with a dialect's name outside `platform/dialect.py` and the engine factory | count | `tests/test_dialect_only.py` | baseline 16, target 0 | Lead |
 | Known differences between the access stores | Contract cases one store fails | count | `tests/test_access_store_contract.py` (strict xfail) | 1 (a move someone else already made), target 0 | Lead |
+
+## Web component split (X-100)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Size of the prompt registry component | Lines in the largest file of the prompt registry page | lines | `wc -l apps/lighthouse_demo/web/src/components/{PromptRegistry.tsx,registry/*}` | baseline 2,072; target under 500, actual 473 | Lead |
+
+## Web component split (X-129)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Size of the use case component | Lines in the largest file of the use case and dataset pages | lines | `wc -l apps/lighthouse_demo/web/src/components/{UseCases.tsx,usecases/*}` | baseline 1,823; target under 500, actual 449 | Lead |
+
+## Web component split (X-130)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Size of the access pages component | Lines in the largest file of the access and organization pages | lines | `wc -l apps/lighthouse_demo/web/src/components/{AccessPages.tsx,accessPages/*}` | baseline 1,537; target under 500, actual 335 or less | Lead |
+
+## Saved cases follow the organization (X-126)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Saved records of another organization's dataset shown or used | Playground cases, Playground runs, scorer trials and drafts, dataset templates and prompt clones that read a dataset recorded for another organization, with access enforced | count | `tests/test_saved_cases_scope.py` | baseline: the golden set was read by all of them; target 0 | Lead |

@@ -23,7 +23,7 @@ from pydantic import BaseModel, Field
 from ..access.model import DEFAULT_ORG_ID, OUTSIDE, Resource
 from ..access.sharing import PromptSharing, ShareRefused, short
 from ..exceptions import ConfigurationError
-from .org_scope import claim, locate, prompt_access, scope_of
+from .org_scope import Owns, claim, dataset_owner, locate, prompt_access, scope_of
 
 PRINCIPAL = r"^[A-Za-z0-9_-]{1,64}$"
 
@@ -57,13 +57,13 @@ class PromptCloner:
         shape = next((s for s in self.services.catalog.use_case_shapes() if s["name"] == short(name)), None)
         return shape or {"input_variables": [], "output_fields": []}
 
-    def records_of(self, name: str) -> list[dict]:
+    def records_of(self, name: str, *, owns: Owns) -> list[dict]:
         """The use case's golden dataset (its saved one, else the seed file), as new records."""
         keep = ("inputs", "expectations", "tags")
         try:
             return [
                 {k: r[k] for k in keep if r.get(k)}
-                for r in self.services.playgrounds.known_records(short(name))
+                for r in self.services.playgrounds.known_records(short(name), owns=owns)
                 if r.get("inputs")
             ]
         except ConfigurationError:  # a prompt without a use case has no records
@@ -147,7 +147,11 @@ def install_prompt_sharing(app: FastAPI, services, log: logging.Logger, call: Ca
     @app.get("/api/prompts/{name}/clone")
     def clone_options(name: str, request: Request):
         """What the clone dialog needs to know: whether the test records can come along."""
-        return {"records": len(cloner.records_of(name)) if may_copy_records(name, request) else 0}
+        return {
+            "records": len(cloner.records_of(name, owns=dataset_owner(request)))
+            if may_copy_records(name, request)
+            else 0
+        }
 
     def may_copy_records(name: str, request: Request) -> bool:
         """Records are the organization's: they never leave it with a clone, and need the right to see datasets."""
@@ -192,7 +196,11 @@ def install_prompt_sharing(app: FastAPI, services, log: logging.Logger, call: Ca
         copy = qualify_prompt_name(services.profile.prompt_name, body.name)
         if call(lambda: services.registry_service.prompt_exists(copy)):
             raise HTTPException(409, f"The name {body.name} is already in use. Please choose another one.")
-        records = call(lambda: cloner.records_of(name)) if body.copy_records and may_copy_records(name, request) else []
+        records = (
+            call(lambda: cloner.records_of(name, owns=dataset_owner(request)))
+            if body.copy_records and may_copy_records(name, request)
+            else []
+        )
         org_id = (ctx.org_id if ctx is not None else None) or DEFAULT_ORG_ID
         who = person(request)
 

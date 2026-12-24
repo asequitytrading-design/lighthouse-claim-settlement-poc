@@ -5,6 +5,7 @@ import { ReactNode, useEffect, useState } from "react";
 import {
   ArrowLeft,
   CheckCircle2,
+  ClipboardCheck,
   Download,
   FileUp,
   History,
@@ -20,6 +21,7 @@ import { api, ApiError, fmt, RegisterDetail, RegisterEntry, RegisterFields, Regi
 import { announce } from "./a11y";
 import { day } from "./ModelNotice";
 import { Card } from "./Page";
+import { AssessEntry, Scorecard } from "./ModelAssessment";
 import { RegisterImport } from "./RegisterImport";
 import { Badge, btn, Empty, ErrorNotice, IconButton, Pagination, Stat, usePageState } from "./ui";
 
@@ -123,6 +125,8 @@ export default function ModelRegisterTab({ route, onRoute }: { route: string[]; 
         }}
       />
     );
+  if (route[0] === "assess" && route[1]) return <AssessEntry id={route[1]} onRoute={onRoute} />;
+  if (route[0] === "assessment" && route[1]) return <Scorecard id={route[1]} onRoute={onRoute} />;
   if (route[0] === "history" && route[1])
     return <RegisterHistory id={route[1]} onBack={() => onRoute(["register"])} onEdit={(id) => onRoute(["register", "edit", id])} />;
 
@@ -281,6 +285,12 @@ export default function ModelRegisterTab({ route, onRoute }: { route: string[]; 
                           label={`History of ${e.model} ${e.versions}`.trim()}
                           tip="History"
                           onClick={() => onRoute(["register", "history", e.register_id])}
+                        />
+                        <IconButton
+                          icon={ClipboardCheck}
+                          label={`Assess ${e.model} ${e.versions}`.trim()}
+                          tip="Assess"
+                          onClick={() => onRoute(["register", "assess", e.register_id])}
                         />
                         {list.can_edit && (
                           <IconButton

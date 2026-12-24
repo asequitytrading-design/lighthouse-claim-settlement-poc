@@ -1,6 +1,7 @@
 """Use case, dataset and evaluation job routes (X-122, moved from ``create_app``)."""
 
 from __future__ import annotations
+from typing import Callable
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
@@ -46,7 +47,8 @@ def install_use_cases(web):
         spec = options["spec"]
         golden = spec.get("golden")
         if golden and golden["exists"] and not scope.owns("dataset", golden["name"]):
-            spec = {k: v for k, v in spec.items() if k != "golden"}
+            # left out, and said so: the dialog must not call it "not adopted yet" (X-126)
+            spec = {**{k: v for k, v in spec.items() if k != "golden"}, "golden_unavailable": True}
         return {**options, "spec": spec, "datasets": scope.keep("dataset", options["datasets"])}
 
     def _run_dataset(prompt_name: str, dataset: str | None, request: Request) -> str | None:
@@ -64,29 +66,49 @@ def install_use_cases(web):
             )
         return used
 
-    @app.post("/api/evals/jobs")
-    def eval_job_start(body: EvalJobRequest, request: Request):
-        _own_prompt(body.prompt_name, request, works_on=True)
-        if body.model and body.model not in services.offered_models:
-            raise HTTPException(400, f"unknown model: {body.model}")
-        if not services.catalog.eval_options(body.prompt_name)["spec"]["available"]:
-            raise HTTPException(400, f"no evaluation spec for {body.prompt_name}")
-        if body.version and str(body.version).isdigit():  # retired is final (ADR-037): never evaluated again
-            listed = _registry_call(lambda: services.registry_service.versions(body.prompt_name))
-            if any(v["version"] == str(body.version) and v.get("status") == "retired" for v in listed):
+    def checked_golden_set(
+        prompt_name: str,
+        version: str | None,
+        dataset: str | None,
+        request: Request,
+        between: Callable[[], None] | None = None,
+    ) -> tuple[str | None, int]:
+        """Everything Run evaluation checks of a prompt, a version and a golden set, in one place so every way of starting an
+        evaluation asks the same: the prompt is one the person works on in the active organization, it has an evaluation
+        spec, the version is not retired, the dataset is the use case's and the organization's, and it fits the version.
+        Returns the dataset to run (None: the seed file) and how many cases it has; ``between`` runs after the prompt check
+        (a model check)."""
+        _own_prompt(prompt_name, request, works_on=True)
+        if between is not None:
+            between()
+        if not services.catalog.eval_options(prompt_name)["spec"]["available"]:
+            raise HTTPException(400, f"no evaluation spec for {prompt_name}")
+        if version and str(version).isdigit():  # retired is final (ADR-037): never evaluated again
+            listed = _registry_call(lambda: services.registry_service.versions(prompt_name))
+            if any(v["version"] == str(version) and v.get("status") == "retired" for v in listed):
                 raise HTTPException(
                     400,
-                    f"Version {body.version} of {short(body.prompt_name)} is retired; choose a version "
-                    "that is not retired.",
+                    f"Version {version} of {short(prompt_name)} is retired; choose a version that is not retired.",
                 )
-        body.dataset = _run_dataset(body.prompt_name, body.dataset, request)  # pinned by digest on the run
-        check = _registry_call(lambda: services.catalog.eval_check(body.prompt_name, body.version, body.dataset))
+        used = _run_dataset(prompt_name, dataset, request)  # pinned by digest on the run
+        check = _registry_call(lambda: services.catalog.eval_check(prompt_name, version, used))
         if not check["ok"]:
             raise HTTPException(
                 400, "The golden dataset does not fit this prompt version: " + "; ".join(check["errors"])
             )
-        if not str(body.version or "").isdigit():
+        if not str(version or "").isdigit():
             raise HTTPException(400, "only registered versions can be evaluated from the app; register the draft first")
+        return used, int(check.get("cases") or 0)
+
+    app.state.checked_golden_set = checked_golden_set  # model assessments choose golden sets the same way (MM10)
+
+    @app.post("/api/evals/jobs")
+    def eval_job_start(body: EvalJobRequest, request: Request):
+        def known_model() -> None:
+            if body.model and body.model not in services.offered_models:
+                raise HTTPException(400, f"unknown model: {body.model}")
+
+        body.dataset, _ = checked_golden_set(body.prompt_name, body.version, body.dataset, request, between=known_model)
         started = services.start_evaluation(
             requester_of(request),
             {

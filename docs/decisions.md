@@ -1770,3 +1770,40 @@ goes. Lakebase spans cover connecting and a transaction, not each statement.
 **Consequences.** Anything that read the old keys (`timestamp_utc`, `message`, `level`, `request_id`, flat fields)
 must read the new ones. MLflow's HTTP calls are timed by wrapping one function of the installed MLflow; a version
 without it logs `mlflow_calls_not_timed` and runs unchanged.
+
+## ADR-061: Assessing a model before it is allowed: parameters as data, a grant tied to the job (2026-12-24)
+
+**Context.** The register (ADR-054) refuses a model nobody has allowed, yet the council needs evidence about that very model.
+So the model must be callable by its own assessment and by nothing else (`docs/spec-model-management.md`, MG-D7, MG-D8).
+
+**Decision.**
+- **Parameters are data** (`model_parameter`, revision 0040): a limit and a requirement (*required* or *information*) per
+  parameter, versioned like the register: a change is a new version. Each result row keeps the parameter version and the limit
+  in force, so a changed limit never changes an earlier assessment. The starter set is inserted by the revision. Only facts can
+  be added in the app; a measure needs code (a `Measure` class in `platform/model_assessment/measures.py`, kept in a registry).
+- **The assessment is a job** (`model.assess`): it runs the synthetic screening (`config/assessment/screening.yaml`, 40 cases)
+  and queues one `eval.run` per golden set and chat model, then writes one result per parameter and model. Only a measured value
+  on the right side of its limit is *met*; a call that failed, timed out or returned nothing counts against the model or leaves
+  the value *missing*, never *met*. The judge must be of another family than both models, otherwise quality is *missing* and the
+  golden sets run without judges. The scorecard states facts; it never approves a model (the council does, MM11).
+- **The grant (MG-D8).** The job makes a random secret and stores only its hash on the assessment row. The secret is held in a
+  context variable by the job, and handed to the evaluations it starts in their job payload and, from there, in the environment
+  of their child process, where `lighthouse eval` adopts it. `ModelPolicy` accepts the grant only while the assessment row says
+  *running*, the hash matches, the model is one of the two assessed, and the caller is the person who started it. When the job
+  ends in any way (finished, failed, cancelled, or found ended when the page reads it), the row leaves *running* and the grant
+  stops working. The API never holds a grant, so no other entry point can use it; the model is not offered anywhere (`offered`
+  does not look at grants). The secret sits in the job's payload for the job's life (the payload is not shown by any route and
+  the evaluation's result leaves it out); it is never logged.
+- **Decides nothing** looks at the determination field *and* at the sentences of the answer, with the same wording the
+  assistant's guardrail uses (`DECISIONS`), so a summary that says the benefit is payable does not pass beside a correct field.
+- **A golden set that gave no result** is never left out: with one of two missing, quality and the hard gates are *missing*
+  ("1 of 2 golden sets gave no result"). Golden sets are chosen through the same checks as Run evaluation (the person's
+  prompt, the organization's dataset, a version that is not retired).
+- **No answer text** is written to a table, a log or a job result: a result holds a number, a count of cases, an evaluation run
+  ID, a reason in words and, for a fact, the value and source a person typed. Observations keep answers in memory only.
+- **Cancel** stops the screening between calls and cancels the evaluations the job started; nothing is written for a half
+  assessment. A job picked again after a lost worker starts over and writes the same rows once; a person's facts stay.
+
+**Consequences.** A model can be assessed before it is allowed, in `enforce` too, without a switch in the register. The
+screening and the golden sets cost model calls: the dialog says how many and the estimated cost before it starts. Embeddings
+models are screened with a retrieval check; speech and other types have facts only.

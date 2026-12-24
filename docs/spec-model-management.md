@@ -1,11 +1,11 @@
 # Spec: Model management: approve, use and replace models (MM)
 
-**Status:** planned 2026-12-23 (product owner: the Lead); **MM1 built (#223)**; **MM8 built locally 2026-12-23 (#232)**; **MM2 built (#225)**; **MM13 built (#257)**; **MM9 built locally 2026-12-24 (#268)**. **Part A** adds what comes before a model is used: a register of
+**Status:** planned 2026-12-23 (product owner: the Lead); **MM1 built (#223)**; **MM8 built locally 2026-12-23 (#232)**; **MM2 built (#225)**; **MM13 built (#257)**; **MM10 built locally 2026-12-24 (#251)**; **MM9 built locally 2026-12-24 (#268)**. **Part A** adds what comes before a model is used: a register of
 allowed models, CSV import, an assessment and the decision of a model council. **Part B** makes the preview *Model
 Management → Upgrade readiness* (X-4, sample data) real. Builds on ADR-041 (models edited in the Catalog), ADR-009
 (evidence-bound approval), ADR-037 (retire, `/impact`) and the background jobs (`docs/spec-async-jobs.md`). Order, waves and
 the interview guide are in `docs/plan-model-management.md`. Shared numbers claimed here: **revisions 0038** (MM1), **0039**
-(MM8), **0040** (MM10), **0041** (MM3); **ADR-054** (MM8), **ADR-055** (MM3). No coupling-map version: every change stays in
+(MM8), **0040** (MM10), **0041** (MM3); **ADR-054** (MM8), **ADR-055** (MM3), **ADR-061** (MM10). No coupling-map version: every change stays in
 our own tables, named queries and existing ports. An item that finds it needs one claims it on its row.
 
 ## How to pick up an item (for the TL, the SDE3 and their assistant)

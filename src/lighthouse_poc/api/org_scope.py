@@ -82,6 +82,15 @@ def scope_of(request) -> OrgScope | None:
     return OrgScope(runtime.store, ctx.org_id or DEFAULT_ORG_ID, prompt_access(request))
 
 
+Owns = Callable[[str], bool] | None
+
+
+def dataset_owner(request) -> Owns:
+    """Which datasets' saved records this request may read, by name (X-126); None: nothing is filtered."""
+    scope = scope_of(request)
+    return None if scope is None else lambda name: scope.owns("dataset", name)
+
+
 def usage_org(request, requested: str | None = None) -> str | None:
     """The organization a usage or cost view shows. Enforced: an org member sees the active org only;
     platform roles (superadmin, auditor) see every org or the one they ask for. Otherwise: as asked."""
