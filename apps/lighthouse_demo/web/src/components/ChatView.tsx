@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowUp, BookOpen, Database, FileText, ShieldCheck, Sparkles, Square } from "lucide-react";
 import { AgentEvent, api, followTurn, fmt, jobs, Model, streamChat } from "../api";
+import { startingModel } from "../lib/chatModel";
 import { chatScope } from "../lib/chatScope";
 import Markdown from "./Markdown";
 import ToolCard, { Step } from "./ToolCard";
@@ -43,6 +44,7 @@ export default function ChatView({
   intro,
   sessionId,
   models,
+  agentModel,
   onSession,
 }: {
   agentId: string;
@@ -50,6 +52,7 @@ export default function ChatView({
   intro?: string;
   sessionId: string | null;
   models: Model[];
+  agentModel?: string | null; // the model of the agent's registry entry, if it has one (X-89)
   onSession: (id: string) => void;
 }) {
   const suggestions = SUGGESTIONS[agentId] ?? [];
@@ -64,8 +67,8 @@ export default function ChatView({
   const bottom = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!model && models.length) setModel((models.find((m) => m.default) ?? models[0]).key);
-  }, [models, model]);
+    if (!model && models.length) setModel(startingModel(models, agentModel));
+  }, [models, model, agentModel]);
   useEffect(() => {
     if (!scope.show(sessionId)) return; // e.g. the conversation this view started, now in the address
     abort.current?.abort(); // another conversation: stop listening to the last one's reply (it goes on in the background)
