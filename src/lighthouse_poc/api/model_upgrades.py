@@ -31,10 +31,13 @@ from ..platform.model_upgrades import (
     Context,
     ModelUpgrades,
     Pin,
+    UpgradeClosed,
+    UpgradeConflict,
     UpgradeInvalid,
     UpgradeNoRoom,
     UpgradeStore,
 )
+from .auth import refusal_notice
 from .job_routes import requester_of
 from .model_dependents import model_dependents
 
@@ -50,7 +53,16 @@ class UpgradeRequest(BaseModel):
     prompts: list[str] = Field(min_length=1, max_length=20)
 
 
+def install_refusal_handlers(app: FastAPI, log: logging.Logger) -> None:
+    """An upgrade that cannot change now (409) answers with its catalogued notice and a warning. A handler of the
+    exception's own type is needed: the catch-all handler re-raises, so the server would log an error with a traceback."""
+    for refused in (UpgradeConflict, UpgradeClosed):
+        app.add_exception_handler(refused, lambda request, exc: refusal_notice(exc, log))
+
+
 def install_model_upgrades(app: FastAPI, services, log: logging.Logger) -> None:
+    install_refusal_handlers(app, log)
+
     class JobsAdapter:
         def room(self, requester, kind):
             return services.job_service.room(requester, kind)

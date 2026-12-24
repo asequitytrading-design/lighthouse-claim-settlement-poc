@@ -558,30 +558,40 @@ def test_every_refusal_of_an_upgrade_is_a_catalogued_notice_with_one_next_step()
 
 
 def test_a_refused_upgrade_is_logged_as_a_refusal_and_not_as_a_fault_with_a_traceback(caplog):
-    """Found on a real workspace: a 409 for an open upgrade was logged as an error with a traceback."""
+    """Found on a real workspace, twice: a 409 for an open upgrade was logged as an error with a traceback, and again
+    by the server after the catch-all handler had answered (it re-raises): only a handler of the type's own stops that.
+    A client that raises server exceptions shows it: the answer must come back without an exception escaping."""
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
     from lighthouse_poc.api.errors import install_error_handlers
+    from lighthouse_poc.api.model_upgrades import install_refusal_handlers
 
     app = FastAPI()
     install_error_handlers(app, logging.getLogger("test.api"))
+    install_refusal_handlers(app, logging.getLogger("test.api"))
 
     @app.get("/conflict")
     def conflict():
         raise UpgradeConflict("zz-raw-text: an open upgrade")
 
+    @app.get("/closed")
+    def closed():
+        raise UpgradeClosed("zz-raw-text: closed")
+
     @app.get("/fault")
     def fault():
         raise RuntimeError("a real fault")
 
-    client = TestClient(app, raise_server_exceptions=False)
     with caplog.at_level(logging.INFO):
-        refused, failed = client.get("/conflict"), client.get("/fault")
+        refused = TestClient(app).get("/conflict")  # raises when the exception escapes the handler
+        ended = TestClient(app).get("/closed")
+        failed = TestClient(app, raise_server_exceptions=False).get("/fault")
     assert refused.status_code == 409 and refused.json()["detail"]["code"] == "model_upgrade_conflict"
-    assert "zz-raw-text" not in refused.text
+    assert ended.status_code == 409 and ended.json()["detail"]["code"] == "model_upgrade_closed"
+    assert "zz-raw-text" not in refused.text + ended.text
     refusal = [r for r in caplog.records if r.getMessage() == "api_request_refused"]
-    assert refusal and refusal[0].levelno == logging.WARNING and refusal[0].exc_info is None
+    assert len(refusal) == 2 and all(r.levelno == logging.WARNING and r.exc_info is None for r in refusal)
     assert [r for r in caplog.records if r.getMessage() == "api_request_failed"]  # a real fault is still an error
     assert failed.status_code == 500
 
