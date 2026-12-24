@@ -584,3 +584,26 @@ def test_a_refused_upgrade_is_logged_as_a_refusal_and_not_as_a_fault_with_a_trac
     assert refusal and refusal[0].levelno == logging.WARNING and refusal[0].exc_info is None
     assert [r for r in caplog.records if r.getMessage() == "api_request_failed"]  # a real fault is still an error
     assert failed.status_code == 500
+
+
+def test_a_start_that_loses_a_write_race_is_the_same_conflict_and_a_real_failure_is_not_hidden():
+    """Found on a real workspace: Delta fails the losers of concurrent starts (DELTA_CONCURRENT_APPEND); they must get the
+    answer of a start that saw the open upgrade, not a database error."""
+    from lighthouse_poc.platform.dialect import DatabricksDialect
+    from lighthouse_poc.platform.model_upgrades import UpgradeStore
+
+    at = datetime(2026, 12, 24, tzinfo=timezone.utc)
+    mine = Upgrade("mine", ORG, "medium", "alt-next", "open", "person-1", at)
+    open_row = {
+        c: getattr(Upgrade("winner", ORG, "medium", "alt-next", "open", "person-2", at), c)
+        for c in Upgrade.__dataclass_fields__
+    }
+
+    def conflict(sql):
+        raise RuntimeError("[DELTA_CONCURRENT_APPEND.ROW_LEVEL_CHANGES] Transaction conflict detected")
+
+    store = UpgradeStore(lambda sql: [open_row], conflict, lambda t: f"c.m.{t}", DatabricksDialect())
+    assert store.create(mine, []) is False  # the other start won
+    nobody = UpgradeStore(lambda sql: [], conflict, lambda t: f"c.m.{t}", DatabricksDialect())
+    with pytest.raises(RuntimeError):  # no open upgrade of anybody's: it is a real failure and is shown as one
+        nobody.create(mine, [])

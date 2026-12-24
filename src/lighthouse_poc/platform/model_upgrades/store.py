@@ -39,11 +39,19 @@ class UpgradeStore:
         model, as one statement so two starts at once make one upgrade."""
         q, table = self._q, self._table(UPGRADE)
         values = self._cells(UPGRADE_COLUMNS, upgrade.__dict__)
-        self._execute(
-            f"INSERT INTO {table} ({', '.join(UPGRADE_COLUMNS)}) SELECT {values} "
-            f"WHERE NOT EXISTS (SELECT 1 FROM {table} WHERE org_id = {q(upgrade.org_id)} "
-            f"AND model_key = {q(upgrade.model_key)} AND status = {q(OPEN)})"
-        )
+        try:
+            self._execute(
+                f"INSERT INTO {table} ({', '.join(UPGRADE_COLUMNS)}) SELECT {values} "
+                f"WHERE NOT EXISTS (SELECT 1 FROM {table} WHERE org_id = {q(upgrade.org_id)} "
+                f"AND model_key = {q(upgrade.model_key)} AND status = {q(OPEN)})"
+            )
+        except Exception:
+            # Delta refuses a write that races another on the same rows (DELTA_CONCURRENT_APPEND, seen on a real
+            # workspace): the other start won, and this one is the same answer as when it saw the open upgrade
+            other = self.open_of_model(upgrade.org_id, upgrade.model_key)
+            if other is not None and other.upgrade_id != upgrade.upgrade_id:
+                return False
+            raise
         rows = self._query(f"SELECT upgrade_id FROM {table} WHERE upgrade_id = {q(upgrade.upgrade_id)}")
         if not rows:
             return False
