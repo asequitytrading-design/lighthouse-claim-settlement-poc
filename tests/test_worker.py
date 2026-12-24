@@ -706,10 +706,13 @@ def test_cancel_still_works_after_the_database_failed_to_answer_once(caplog):
         failures = 0
 
         def peek(self, job_id):
-            if threading.current_thread() is not threading.main_thread() and self.failures < 2:
+            job = super().peek(job_id)
+            # the watcher's reads: of a running job, outside the test's own thread
+            watching = threading.current_thread() is not threading.main_thread() and job.status is JobStatus.RUNNING
+            if watching and self.failures < 2:
                 type(self).failures += 1
                 raise ConnectionError("connection dropped")
-            return super().peek(job_id)
+            return job
 
     release.clear()
     registry = kinds()
