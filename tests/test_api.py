@@ -241,7 +241,7 @@ def test_switching_the_session_store_uses_the_factory_without_restart():
         store_factory=factory,
         query=lambda sql: [],
     )
-    services.apply_config(AppConfig(session_store="lakebase"))
+    services.live_config.apply_config(AppConfig(session_store="lakebase"))
     assert calls == ["lakebase"] and services.settings.session_store == "lakebase-test"
-    services.apply_config(AppConfig(session_store="lakebase", genie="off"))
+    services.live_config.apply_config(AppConfig(session_store="lakebase", genie="off"))
     assert calls == ["lakebase"]  # store unchanged

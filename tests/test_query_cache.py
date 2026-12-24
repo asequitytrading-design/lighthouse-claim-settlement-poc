@@ -208,7 +208,7 @@ def test_expiry_still_ends_a_cached_read(monkeypatch):
     services.sql.query(USAGE, ttl=0.0)
     services.sql.query(USAGE, ttl=0.0)
     assert len(warehouse.reads) == 2
-    assert services.cache_stats()["query_cache"]["evictions"] == {"expired": 1}
+    assert services.status.cache_stats()["query_cache"]["evictions"] == {"expired": 1}
 
 
 def test_the_counters_give_hits_misses_and_every_eviction_with_its_reason():
@@ -219,7 +219,7 @@ def test_the_counters_give_hits_misses_and_every_eviction_with_its_reason():
     services.sql.execute(f"INSERT INTO {MKT}.prompt_release (prompt_name) VALUES ('p')")  # 1 dropped: write:prompts
     services.sql.execute(f"INSERT INTO {MKT}.some_new_table (a) VALUES (1)")  # 2 dropped: write:unknown
     services.access_sql()[1](f"UPDATE {MKT}.auth_session SET last_seen_at = now()")  # none dropped
-    stats = services.cache_stats()["query_cache"]
+    stats = services.status.cache_stats()["query_cache"]
     assert (stats["hits"], stats["misses"], stats["entries"]) == (2, 3, 0)
     assert stats["evictions"] == {"write:prompts": 1, "write:unknown": 2} and stats["evicted"] == 3
 

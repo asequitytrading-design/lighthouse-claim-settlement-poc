@@ -127,9 +127,9 @@ def install_configurations(app: FastAPI, services, runtime: AccessRuntime) -> No
 
     def datasets_of(use_case: str, org_id: str) -> list[dict]:
         """Saved versions that have their own copy of the records."""
-        if not services.datasets_available():
+        if not services.catalog.datasets_available():
             return []
-        store, found = services.datasets_service, []
+        store, found = services.catalog.datasets_service, []
         for d in store.list([use_case], strict=True):
             golden = d["name"] == store.golden_name(use_case)
             if golden and golden_of_another(d["name"], org_id):

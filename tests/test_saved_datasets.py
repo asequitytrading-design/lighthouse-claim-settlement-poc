@@ -375,7 +375,7 @@ def _client_app(mode="enforce"):
     index, table = _index()
     app, runtime, _ = _app(mode, experiments=index)
     store, tables = _store()
-    app.state.services._datasets_service = store
+    app.state.services.catalog._datasets_service = store
     table.rows.append(
         {
             "use_case_id": "dental_letters",

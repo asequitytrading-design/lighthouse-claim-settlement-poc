@@ -12,6 +12,7 @@ from sqlalchemy import create_engine, event, text
 from sqlalchemy.pool import QueuePool
 
 from lighthouse_poc.api.services import AppServices
+from lighthouse_poc.api.use_case_service import UseCaseService
 from lighthouse_poc.api.settings import AppSettings
 from lighthouse_poc.config import load_profile
 from lighthouse_poc.platform import connection as warehouse
@@ -217,10 +218,10 @@ def test_the_datasets_listing_loads_the_use_cases_once():
     fake = SimpleNamespace(
         use_cases=use_cases,
         _app_shapes=lambda: [],
-        _spec_shape=AppServices._spec_shape,
+        _spec_shape=UseCaseService._spec_shape,
         datasets_service=SimpleNamespace(list=lambda names, strict=False: []),
         logger=logging.getLogger("t"),
     )
-    fake.use_case_shapes = lambda cases=None: AppServices.use_case_shapes(fake, cases)
-    AppServices.datasets_listing(fake)
+    fake.use_case_shapes = lambda cases=None: UseCaseService.use_case_shapes(fake, cases)
+    UseCaseService.datasets_listing(fake)
     assert len(loads) == 1

@@ -104,7 +104,7 @@ def _app(mode="enforce", web_dist=None, experiments=None, scorer_review=None):
     )
     services.access_runtime = runtime
     services._experiments, services._scorer_review = experiments, scorer_review
-    services.use_cases = lambda: [
+    services.catalog.use_cases = lambda: [
         {
             "name": uc,
             "adapter": "chat_prompt",
@@ -416,9 +416,9 @@ def _eval_app(mode="enforce"):
         "intake_triage_theirs": "intake_triage",
         "dental_golden": "dental_triage",
     }
-    services.dataset_use_case = lambda name: {"name": cases[name]} if name in cases else None
-    services.default_dataset = lambda use_case: "intake_triage_golden"
-    services.eval_check = lambda prompt, version, dataset: (
+    services.catalog.dataset_use_case = lambda name: {"name": cases[name]} if name in cases else None
+    services.catalog.default_dataset = lambda use_case: "intake_triage_golden"
+    services.catalog.eval_check = lambda prompt, version, dataset: (
         read.append(dataset)
         or {
             "ok": False,
@@ -427,7 +427,7 @@ def _eval_app(mode="enforce"):
             "dataset": dataset,
         }
     )
-    services.eval_options = lambda prompt: {"spec": {"available": True}}
+    services.catalog.eval_options = lambda prompt: {"spec": {"available": True}}
     person = Person(app, "ap-developer")
     give(runtime, "lh.claims.intake_triage", person)
     runtime.store.assign_resource("dataset", "intake_triage_theirs", "group-benefits", "someone")
@@ -453,7 +453,7 @@ def test_the_evaluation_check_reads_only_this_use_cases_and_organizations_datase
 
 def test_an_unavailable_default_golden_set_says_what_to_do():
     app, person, read = _eval_app()
-    app.state.services.default_dataset = lambda use_case: "intake_triage_theirs"
+    app.state.services.catalog.default_dataset = lambda use_case: "intake_triage_theirs"
     for response in (
         _check(person),
         person.post("/api/evals/jobs", {"prompt_name": "lh.claims.intake_triage", "version": "1"}),

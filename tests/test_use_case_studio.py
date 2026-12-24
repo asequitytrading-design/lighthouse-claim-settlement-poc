@@ -204,7 +204,7 @@ def _studio_app(*answers, published=True):
     services._eval_configs = SimpleNamespace(
         base=lambda name: (SimpleNamespace(hard_gates=[SimpleNamespace(name="json_object")]), "v")
     )
-    services.use_case_shapes = lambda: [
+    services.catalog.use_case_shapes = lambda: [
         {"name": "dental_pilot", "label": "Dental pilot", "output_fields": list(FIELDS)}
     ]
     model = Model(*answers)
@@ -244,7 +244,7 @@ def test_without_an_approved_prompt_only_the_starters_are_offered():
     refused = person.post(f"{URL}/scorers", {"request": "No amounts"})
     assert refused.status_code == 409 and refused.json()["detail"]["code"] == "studio_not_published" and not model.sent
     with pytest.raises(StudioNotPublished):
-        app.state.services.studio_prompt()
+        app.state.services.studio.studio_prompt()
 
 
 def test_viewers_and_other_organizations_cannot_use_it():
