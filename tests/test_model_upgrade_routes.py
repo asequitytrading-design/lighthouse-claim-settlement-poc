@@ -222,20 +222,39 @@ def test_the_evidence_adapter_hands_the_decision_to_the_release_checks_as_they_n
 
 def test_the_per_organization_helper_makes_each_object_once_even_when_two_requests_come_together():
     import threading
-    import time
 
     from lighthouse_poc.api.model_upgrades import _Lock
 
     made, helper, got = [], _Lock(), []
+    building, release = threading.Event(), threading.Event()
 
     def build(org_id):
-        time.sleep(0.05)
+        building.set()  # the first request is inside the build; the others must wait for it
+        release.wait(10)
         made.append(org_id)
         return object()
 
     threads = [threading.Thread(target=lambda: got.append(helper.get("org-a", build))) for _ in range(4)]
-    for t in threads:
+    threads[0].start()
+    assert building.wait(10)
+    for t in threads[1:]:
         t.start()
+    release.set()
     for t in threads:
-        t.join()
+        t.join(10)
     assert made == ["org-a"] and len({id(g) for g in got}) == 1
+
+
+def test_the_routes_make_the_changer_of_an_organization_once(monkeypatch):
+    """Seen: a changer made again on every request has its own adapters; one per organization is what the lock relies on."""
+    from lighthouse_poc.api import model_upgrades
+
+    fixture, agents, evidence, uid = _world(monkeypatch)
+    built = []
+    monkeypatch.setattr(model_upgrades, "AgentsAdapter", lambda services, default, writer: built.append(1) or agents)
+    admin, base = fixture.person("ap-admin"), ITEM.format(uid)
+    assert admin.post(f"{base}/decision", GOOD).status_code == 200
+    assert admin.get(f"{base}/switch/impact").status_code == 200
+    assert admin.post(f"{base}/switch", {}).status_code == 200
+    assert admin.get(f"{base}/rollback/impact").status_code == 200
+    assert built == [1]

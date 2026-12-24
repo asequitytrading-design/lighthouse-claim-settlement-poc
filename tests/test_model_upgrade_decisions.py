@@ -499,6 +499,81 @@ def test_an_evaluation_again_during_the_evidence_check_leaves_no_decision_on_the
     assert mm5.store.items[key].decision is None and mm5.store.items[key].prompt_version == "4"
 
 
+class _Overlap:
+    """Holds one call inside its slow step with an event and starts another call in a second thread. `overlapped` says
+    whether the second call reached its own first write while the first was still held. With a shared lock it cannot:
+    the second call only gets there after the release (the short wait below ends that wait; it never decides a result)."""
+
+    def __init__(self):
+        self.holding, self.release, self.other_ran = threading.Event(), threading.Event(), threading.Event()
+        self.overlapped = False
+        self.errors: list = []
+
+    def hold(self):
+        self.holding.set()
+        self.release.wait(10)
+
+    def other(self):
+        self.overlapped = self.holding.is_set() and not self.release.is_set()
+        self.other_ran.set()
+
+    def run(self, slow, fast):
+        def guarded(call):
+            def go():
+                try:
+                    call()
+                except Exception as e:  # a refusal after the release is fine; the order is what is tested
+                    self.errors.append(e)
+
+            return go
+
+        first, second = threading.Thread(target=guarded(slow)), threading.Thread(target=guarded(fast))
+        first.start()
+        assert self.holding.wait(10)
+        second.start()
+        self.other_ran.wait(0.3)
+        self.release.set()
+        first.join(10)
+        second.join(10)
+
+
+def test_a_cancel_waits_for_a_switch_that_is_writing(mm5):
+    _approved(mm5)
+    overlap, run, close = _Overlap(), mm5.agents.run, mm5.store.close
+
+    def slow_write(statements):
+        overlap.hold()
+        return run(statements)
+
+    def close_seen(*args, **kwargs):
+        overlap.other()
+        return close(*args, **kwargs)
+
+    mm5.agents.run, mm5.store.close = slow_write, close_seen
+    overlap.run(
+        lambda: mm5.decisions.switch(ORG, "u1", UNDERWRITING, "dev-1", _allowed),
+        lambda: mm5.upgrades.cancel(ORG, "u1", "p"),
+    )
+    assert overlap.other_ran.is_set() and not overlap.overlapped
+
+
+def test_an_evaluation_again_waits_for_a_decision_that_is_being_made(mm5):
+    _started(mm5)
+    overlap, check, start = _Overlap(), mm5.evidence.check, mm5.jobs.start
+
+    def slow_check(*args):
+        overlap.hold()
+        return check(*args)
+
+    def start_seen(*args, **kwargs):
+        overlap.other()
+        return start(*args, **kwargs)
+
+    mm5.evidence.check, mm5.jobs.start = slow_check, start_seen
+    overlap.run(lambda: _decide(mm5), lambda: mm5.upgrades.evaluate_again(WHO, ORG, "u1", UNDERWRITING, _pin()))
+    assert overlap.other_ran.is_set() and not overlap.overlapped
+
+
 def test_one_lock_serves_decisions_evaluations_again_and_cancel(mm5):
     assert mm5.decisions._changing is mm5.upgrades.changing
     _started(mm5)
@@ -507,6 +582,23 @@ def test_one_lock_serves_decisions_evaluations_again_and_cancel(mm5):
     mm5.upgrades.cancel(ORG, "u1", "p")  # a cancel first: the switch that follows is refused and changes nothing
     with pytest.raises(UpgradeNotReady):
         mm5.decisions.switch(ORG, "u1", UNDERWRITING, "dev-1", _allowed)
+    assert mm5.agents.agents["copilot"]["model"] == "medium"
+
+
+def test_a_cancel_says_that_prompts_already_switched_keep_the_replacement(mm5):
+    _approved(mm5)
+    mm5.decisions.switch(ORG, "u1", UNDERWRITING, "dev-1", _allowed)
+    assert "already switched keep their agents on the replacement" in str(mm5.upgrades.impact(ORG, "u1").effects)
+
+
+def test_a_rollback_does_not_wait_for_the_published_version_to_be_readable(mm5):
+    from lighthouse_poc.platform.model_upgrades import Now
+
+    _approved(mm5)
+    mm5.decisions.switch(ORG, "u1", UNDERWRITING, "dev-1", _allowed)
+    mm5.world.unread[UNDERWRITING] = Now(readable=False)
+    assert not mm5.decisions.rollback_impact(ORG, "u1", UNDERWRITING).blockers
+    assert mm5.decisions.rollback(ORG, "u1", UNDERWRITING, "dev-1", _allowed)
     assert mm5.agents.agents["copilot"]["model"] == "medium"
 
 

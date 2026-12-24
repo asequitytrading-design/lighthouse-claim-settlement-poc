@@ -507,8 +507,8 @@ self-approval setting decides whether they may approve, and a self-approval is r
 for a prompt with no agent, so a reviewer decides but never switches). An item shows `decided` (who, when, reason,
 self-approved) and `can.decide/switch/rollback` from the person's permissions and the item's state. A switch with no agent
 only records that the replacement is in use. The replacement is checked again (MM-D9: not retired, no notice of its own, allowed
-by the register, notices read strictly) for an approval, the switch and its impact, and nothing is decided, switched or rolled back
-while the published version or golden set cannot be read. The decision is written only where the item still has the candidate
+by the register, notices read strictly) for an approval, the switch and its impact, and nothing is decided or switched
+while the published version or golden set cannot be read (a rollback does not depend on the published version, and is most needed when something is wrong). The decision is written only where the item still has the candidate
 evaluation whose evidence was checked. One lock serves decide, evaluate again, cancel, switch and rollback. The `agents` of an item
 keep `agent_id`, `name` and `model_key` (the model being replaced) and, once switched, add `previous_model` (null: it followed the
 default), `from_version` and `version` (the one the switch made). `…/rollback/impact` runs the rollback's own checks and names

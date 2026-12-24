@@ -290,13 +290,19 @@ class ModelUpgrades:
             impact.effects.append(
                 "An evaluation you started yourself with the very same request is shared with this upgrade and stops too."
             )
+        on_replacement = [i.prompt_name for i in items if i.switched_at and not i.rolled_back_at]
+        if on_replacement:
+            impact.effects.append(
+                f"{count(len(on_replacement), 'prompt')} already switched keep their agents on the replacement; "
+                "roll those back from the item if they should return to the old model."
+            )
         impact.effects.append(
             f"{upgrade.model_key} can be replaced again afterwards: a new upgrade of it may be started."
         )
         return impact
 
     def cancel(self, org_id: str, upgrade_id: str, by: str) -> Upgrade:
-        with self.changing:  # not while a switch is writing: a cancelled upgrade must not have switched agents
+        with self.changing:  # not while a switch is writing; a prompt already switched stays switched
             return self._cancel(org_id, upgrade_id, by)
 
     def _cancel(self, org_id: str, upgrade_id: str, by: str) -> Upgrade:
