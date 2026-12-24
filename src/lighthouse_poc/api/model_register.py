@@ -23,6 +23,7 @@ from fastapi.responses import PlainTextResponse
 
 from ..platform.model_register import MODES, RegisterEntry, RegisterInvalid, entry_from_form
 from ..platform.model_register import csv_import
+from ..platform.model_register.council import queue_filter
 from ..platform.model_register.register import STATUSES, TYPES, USES, USES_OF_TYPE
 from .auth import refusal_notice
 from .person import person_name
@@ -38,34 +39,44 @@ UNWRITTEN = (
 )
 
 
+# one save at a time, so each version follows the one before it: the form, the file import and the council (MM11)
+SAVING = threading.Lock()
+
+
+def register_of(services):
+    found = getattr(services.profile, "register", None)
+    if found is None:
+        raise HTTPException(
+            409, "The model register is kept in the platform tables, which this environment does not have."
+        )
+    return found
+
+
+def read_register(services, log: logging.Logger, strict: bool = False) -> dict[str, RegisterEntry]:
+    """The entries by ID. A read that fails is a notice, never an empty list: nothing is shown as less than it is."""
+    reg = register_of(services)
+    try:
+        found = (
+            reg.refresh(strict=True) if strict else (reg.get() if reg.get() is not None else reg.refresh(strict=True))
+        )
+    except Exception as exc:  # the cause stays in the log; the person gets one next step
+        log.warning("model_register_not_read", extra={"error_type": type(exc).__name__})
+        raise HTTPException(503, UNREADABLE) from exc
+    if found is None:
+        raise HTTPException(503, UNREADABLE)
+    return found
+
+
 def install_model_register(app: FastAPI, services, log: logging.Logger) -> None:
-    saving = threading.Lock()  # one save at a time, so each version follows the one before it
+    saving = SAVING
     # a refused file is a catalogued notice that says which row (ADR-023), never a 500
     app.add_exception_handler(csv_import.RegisterFileInvalid, lambda request, exc: refusal_notice(exc, log))
 
     def register():
-        found = getattr(services.profile, "register", None)
-        if found is None:
-            raise HTTPException(
-                409, "The model register is kept in the platform tables, which this environment does not have."
-            )
-        return found
+        return register_of(services)
 
     def read(strict: bool = False):
-        """The entries by ID. A read that fails is a notice, never an empty list: nothing is shown as less than it is."""
-        reg = register()
-        try:
-            found = (
-                reg.refresh(strict=True)
-                if strict
-                else (reg.get() if reg.get() is not None else reg.refresh(strict=True))
-            )
-        except Exception as exc:  # the cause stays in the log; the person gets one next step
-            log.warning("model_register_not_read", extra={"error_type": type(exc).__name__})
-            raise HTTPException(503, UNREADABLE) from exc
-        if found is None:
-            raise HTTPException(503, UNREADABLE)
-        return found
+        return read_register(services, log, strict)
 
     def listed(request: Request, entries: list[RegisterEntry], total: int, limit: int, offset: int) -> dict:
         return {
@@ -79,7 +90,9 @@ def install_model_register(app: FastAPI, services, log: logging.Logger) -> None:
     def entries(
         request: Request,
         q: str = Query("", max_length=100),
-        status: str = Query("", max_length=20),
+        status: str = Query(
+            "", max_length=20
+        ),  # a status, or a view of the council: waiting, review_overdue, ending_soon
         provider: str = Query("", max_length=60),
         limit: int = Query(25, ge=1, le=100),
         offset: int = Query(0, ge=0),
@@ -92,7 +105,7 @@ def install_model_register(app: FastAPI, services, log: logging.Logger) -> None:
         wanted = [
             e
             for e in everyone
-            if (not status or e.status == status or (status == WAITING and e.status in ("proposed", "to_confirm")))
+            if (not status or e.status == status or queue_filter(e, status))
             and (not provider or e.provider.casefold() == provider.casefold())
             and (
                 not needle
@@ -100,10 +113,11 @@ def install_model_register(app: FastAPI, services, log: logging.Logger) -> None:
             )
         ]
         counts = {s: sum(1 for e in everyone if e.status == s) for s in STATUSES}
-        overdue = sum(1 for e in everyone if e.as_dict()["review_overdue"])
+        overdue = sum(1 for e in everyone if queue_filter(e, "review_overdue"))
+        ending = sum(1 for e in everyone if queue_filter(e, "ending_soon"))
         return {
             **listed(request, wanted[offset : offset + limit], len(wanted), limit, offset),
-            "counts": {**counts, "all": len(everyone), "review_overdue": overdue},
+            "counts": {**counts, "all": len(everyone), "review_overdue": overdue, "ending_soon": ending},
             "providers": sorted({e.provider for e in everyone}, key=str.casefold),
             "mode": services.profile.model_register.mode,
             "can_edit": allowed_for_all(request, PROPOSE),

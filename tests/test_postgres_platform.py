@@ -2131,6 +2131,76 @@ def test_a_register_import_that_stopped_before_its_switch_leaves_history_and_sav
     execute([f"DELETE FROM {table('model_register')}"])  # the next test starts empty
 
 
+def test_the_council_decides_and_confirms_many_and_its_records_read_back(pg):
+    """MM11 on Postgres: a decision writes its record and the entry's next version in one transaction; confirming many
+    writes one record statement and one batch; the histories of many entries come in one read; the records of every
+    entry come back newest first."""
+    from dataclasses import replace
+
+    from sqlalchemy import text
+
+    from lighthouse_poc.platform.dialect import PostgresDialect
+    from lighthouse_poc.platform.model_register import ModelRegister, RegisterEntry
+    from lighthouse_poc.platform.model_register.council import ALLOW, confirmations, decision_from_form, decisions_csv
+    from lighthouse_poc.platform.model_register.csv_import import savers_since_decision
+
+    engine, names, migrator = pg
+    migrator.upgrade("head")
+    table = lambda n: f"{names.catalog}.{names.marketplace}.{n}"  # noqa: E731
+
+    def execute(statements):
+        with engine.begin() as c:
+            for sql in statements:
+                c.execute(text(sql.replace(":", "\\:")))
+
+    live = ModelRegister(
+        lambda sql: _rows(engine, sql.replace(":", "\\:")), table, PostgresDialect(), logging.getLogger("t")
+    )
+    live.refresh()
+    atlas = RegisterEntry("rg-mm11-a", "Example Labs", "Atlas", versions="4.6", platforms=("local",), uses=("app",))
+    orion = replace(atlas, register_id="rg-mm11-o", model="Orion", status="to_confirm", reference="ARB-7")
+    vector = replace(atlas, register_id="rg-mm11-v", model="Vector", status="to_confirm", reference="ARB-8")
+    execute(live.batch_statements([atlas, orion, vector], "ada@example.com"))
+    current = live.refresh()
+    made = decision_from_form(
+        {"decision": ALLOW, "rationale": "Met the scorecard", "conditions": "Synthetic data only",
+         "review_on": "2099-01-31", "version": current["rg-mm11-a"].valid_from},
+        current["rg-mm11-a"], "grace@example.com", lambda: {"ada@example.com"},
+    )  # fmt: skip
+    execute([live.decisions_statement([made.entry], made.status, made.rationale, "app", "grace@example.com"),
+             *live.batch_statements([made.entry], "grace@example.com")])  # fmt: skip
+    found = live.refresh()["rg-mm11-a"]
+    assert (
+        found.status == "allowed" and found.conditions == "Synthetic data only" and str(found.review_on) == "2099-01-31"
+    )
+    histories = live.histories(["rg-mm11-a", "rg-mm11-o", "rg-mm11-v"])
+    assert [v["status"] for v in histories["rg-mm11-a"]] == ["allowed", "proposed"]
+    assert savers_since_decision(histories["rg-mm11-o"]) == {"ada@example.com"}
+    outcome = confirmations(
+        ["rg-mm11-o", "rg-mm11-v"],
+        live.get(),
+        "grace@example.com",
+        lambda e: savers_since_decision(histories[e.register_id]),
+    )
+    chosen = [c.entry for c in outcome]
+    execute([live.decisions_statement(chosen, "allowed", "Approved before", "app", "grace@example.com"),
+             *live.batch_statements(chosen, "grace@example.com")])  # fmt: skip
+    after = live.refresh()
+    assert (
+        after["rg-mm11-o"].status == after["rg-mm11-v"].status == "allowed" and after["rg-mm11-o"].reference == "ARB-7"
+    )
+    records = live.decisions()
+    assert len(records) == 3 and {r["register_id"] for r in records} == {"rg-mm11-a", "rg-mm11-o", "rg-mm11-v"}
+    assert [r["decision"] for r in live.decisions("rg-mm11-a")] == ["allowed"]
+    sheet = decisions_csv(records, after)
+    assert sheet.count("\r\n") == 4 and "Met the scorecard" in sheet and "grace@example.com" in sheet
+    current_rows = _rows(engine, f"SELECT register_id FROM {table('model_register')} WHERE is_current = TRUE")
+    assert len(current_rows) == 3  # one current version per entry
+    execute(
+        [f"DELETE FROM {table('model_decision')}", f"DELETE FROM {table('model_register')}"]
+    )  # the next test starts empty
+
+
 def test_model_register_keeps_history_decisions_and_catalog_columns_and_the_revision_round_trips(pg):
     """0039 (MM8): an entry is saved, edited and read back through the dialect (arrays and dates included), every version
     stays, decisions are read from their own table, the catalog gains three columns, and the revision downgrades and

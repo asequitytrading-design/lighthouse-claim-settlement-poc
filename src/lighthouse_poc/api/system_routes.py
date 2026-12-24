@@ -353,6 +353,9 @@ def install_system(web):
     from .model_register import install_model_register
 
     install_model_register(app, services, log)  # which models may be used (MM8)
+    from .model_council import install_model_council
+
+    install_model_council(app, services, log)  # the model council's decisions (MM11)
     from .model_assessments import install_model_assessments
 
     install_model_assessments(app, services, log)  # parameters and assessments of models (MM10)
