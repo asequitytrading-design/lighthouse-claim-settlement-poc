@@ -179,7 +179,7 @@ class World:
             offered=lambda k: k not in self.not_offered,
             judge_key=lambda: "judge",
             judge_family=lambda: "gemma",
-            current=lambda prompt, dataset: (self.published.get(prompt), self.digest.get(prompt)),
+            current=lambda prompt, dataset: (self.published.get(prompt), self.digest.get(prompt), 14),
             agents=lambda key, use_case: [{"agent_id": "a1", "name": "Agent", "model_key": key}],
         )
 
@@ -370,7 +370,12 @@ def test_reading_gives_the_shape_the_spec_fixes_with_real_runs_and_keeps_the_run
     assert first["state"] == "to_review" and first["use_case_id"] == "underwriting_triage"
     assert first["baseline"]["run_id"] == "run-1" and first["baseline"]["verdict"] == "READY"
     assert first["candidate"]["run_id"] == "run-2" and first["candidate"]["combined_score"] == pytest.approx(0.83)
-    assert first["dataset"]["version"] == "digest:aaaa1111" and first["agents"][0]["agent_id"] == "a1"
+    assert first["dataset"] == {
+        "name": None,
+        "version": "digest:aaaa1111",
+        "cases": 14,
+    }  # the shape fixes the cases too
+    assert first["agents"][0]["agent_id"] == "a1"
     assert first["cases"] is None and first["decision"] is None  # better, same, worse: MM4
     assert first["can"] == {"evaluate": True, "decide": False, "switch": False, "rollback": False}
     kept = world.store.items[(upgrade.upgrade_id, UNDERWRITING)]

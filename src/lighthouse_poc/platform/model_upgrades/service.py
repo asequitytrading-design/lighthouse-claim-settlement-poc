@@ -56,7 +56,8 @@ class Context:
     offered: Callable[[str], bool]  # the register's rule (MG-D3), by mode
     judge_key: Callable[[], str | None]
     judge_family: Callable[[], str | None]
-    current: Callable[[str, str | None], tuple[str | None, str | None]]  # prompt, dataset -> (published, digest) now
+    # prompt, dataset -> (published version, digest of the golden set, its number of cases) as they are now
+    current: Callable[[str, str | None], tuple[str | None, str | None, int | None]]
     agents: Callable[[str, str | None], list[dict]]  # model key, use case -> agents that use it
 
 
@@ -260,7 +261,7 @@ class ModelUpgrades:
         shown = []
         for item in items:
             baseline, candidate = jobs.get(item.baseline_job_id), jobs.get(item.candidate_job_id)
-            published, digest = ctx.current(item.prompt_name, item.dataset_name)
+            published, digest, cases = ctx.current(item.prompt_name, item.dataset_name)
             outdated = upgrade.status == OPEN and (
                 published != item.prompt_version
                 or (item.dataset_version is not None and digest != item.dataset_version)
@@ -272,7 +273,7 @@ class ModelUpgrades:
                     "prompt_version": item.prompt_version,
                     "use_case_id": item.use_case_id,
                     "state": state,
-                    "dataset": {"name": item.dataset_name, "version": item.dataset_version},
+                    "dataset": {"name": item.dataset_name, "version": item.dataset_version, "cases": cases},
                     "scorer_version": item.scorer_version,
                     "judge_model_key": item.judge_model_key,
                     "baseline": _side(baseline, item.baseline_job_id, item.baseline_run_id),

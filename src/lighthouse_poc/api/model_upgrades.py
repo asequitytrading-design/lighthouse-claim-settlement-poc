@@ -86,18 +86,18 @@ def install_model_upgrades(app: FastAPI, services, log: logging.Logger) -> None:
         found = catalog().get(services.profile.default_judge_model or "")
         return found[2] if found else None
 
-    def current(prompt_name: str, dataset: str | None) -> tuple[str | None, str | None]:
-        """The published version and the digest of the golden set as they are now (None where they cannot be read)."""
+    def current(prompt_name: str, dataset: str | None) -> tuple[str | None, str | None, int | None]:
+        """The published version, the golden set's digest and its number of cases as they are now (None where unread)."""
         try:
             version = services.registry_service.published_template(prompt_name)[0]
         except Exception:
             version = None
         try:
             _, records = services.catalog.eval_records(prompt_name, dataset)
-            digest = "digest:" + records_digest(records)[:8]
+            digest, cases = "digest:" + records_digest(records)[:8], len(records)
         except Exception:
-            digest = None
-        return version, digest
+            digest, cases = None, None
+        return version, digest, cases
 
     def agents_of(org_id: str):
         def read(model_key: str, use_case: str | None) -> list[dict]:
