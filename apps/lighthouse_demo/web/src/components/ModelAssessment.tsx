@@ -18,6 +18,8 @@ import {
   PromptSummary,
   ScoreRow,
 } from "../api";
+import { ACTIVE_POLL_MS } from "../lib/poller";
+import { usePolling } from "../lib/usePolling";
 import { announce } from "./a11y";
 import { ConfirmDialog } from "./Confirm";
 import { Card } from "./Page";
@@ -69,24 +71,13 @@ export function AssessEntry({ id, onRoute }: { id: string; onRoute: (parts: stri
       })
       .catch(setError);
   }, [id]);
+  const read = () => api.modelAssessments(id, size, offset).then((l) => (setList(l), setError(null)));
+  const watching = !!list?.assessments.some((a) => OPEN.includes(a.status));
+  const { update } = usePolling(read, () => (watching ? ACTIVE_POLL_MS : null));
   useEffect(() => {
-    let current = true;
-    const read = () =>
-      api
-        .modelAssessments(id, size, offset)
-        .then((l) => {
-          if (!current) return;
-          setList(l);
-          setError(null);
-        })
-        .catch((e) => current && setError(e));
-    read();
-    const timer = setInterval(() => list?.assessments.some((a) => OPEN.includes(a.status)) && read(), 4000);
-    return () => {
-      current = false;
-      clearInterval(timer);
-    };
-  }, [id, size, offset, again, list?.assessments.some((a) => OPEN.includes(a.status))]); // eslint-disable-line react-hooks/exhaustive-deps
+    read().catch(setError);
+  }, [id, size, offset, again]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => update(), [watching, update]);
   return (
     <>
       <button onClick={() => onRoute(["register"])} className={btn.back}>
@@ -325,20 +316,12 @@ export function Scorecard({ id, onRoute }: { id: string; onRoute: (parts: string
   const [stopping, setStopping] = useState(false);
   const [entering, setEntering] = useState<string | null>(null);
   const open = detail ? OPEN.includes(detail.assessment.status) : true;
+  const read = () => api.modelAssessment(id).then((d) => (setDetail(d), setError(null)));
+  const { update } = usePolling(read, () => (open ? ACTIVE_POLL_MS : null));
   useEffect(() => {
-    let current = true;
-    const read = () =>
-      api
-        .modelAssessment(id)
-        .then((d) => current && (setDetail(d), setError(null)))
-        .catch((e) => current && setError(e));
-    read();
-    const timer = setInterval(() => open && read(), 3000);
-    return () => {
-      current = false;
-      clearInterval(timer);
-    };
-  }, [id, open, again]);
+    read().catch(setError);
+  }, [id, again]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => update(), [open, update]);
   const back = (
     <button onClick={() => onRoute(["register", "assess", detail?.assessment.register_id ?? ""])} className={btn.back}>
       <ArrowLeft size={15} /> Assessments

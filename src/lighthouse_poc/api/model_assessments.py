@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import logging
 import re
+import threading
 import uuid
 from datetime import datetime, timezone
 
@@ -49,6 +50,8 @@ KEY = re.compile(r"^[a-z][a-z0-9_]{2,40}$")
 
 
 def install_model_assessments(app: FastAPI, services, log: logging.Logger) -> None:
+    starting = threading.Lock()  # the check for a running assessment and the new one are one step
+
     def store() -> AssessmentStore:
         return AssessmentStore(
             services.sql.read,
@@ -146,6 +149,7 @@ def install_model_assessments(app: FastAPI, services, log: logging.Logger) -> No
         except Exception:
             sets = []
             errors["datasets"] = "Each golden set needs a prompt name and a version number."
+        sets = list({(g.prompt_name, g.version, g.dataset): g for g in sets}.values())  # a golden set twice counts once
         if len(sets) > 6:
             errors["datasets"] = "Choose at most six golden sets."
         if errors:
@@ -191,14 +195,19 @@ def install_model_assessments(app: FastAPI, services, log: logging.Logger) -> No
         current()
         models = checked_models(reg_id, model, compare)
         db = store()
-        around = db.listed(register_id=reg_id, limit=50)[0]
-        reconcile(around)  # one whose job ended no longer stands in the way
-        if any(a["status"] in OPEN and a["model_key"] in models for a in around):
-            raise HTTPException(409, "An assessment of this model is already running. Wait for it or cancel it.")
         who = requester_of(request)
         shown = plan(services.profile, models, sets)
         assessment_id = "asm_" + uuid.uuid4().hex[:12]
         grant = new_grant(assessment_id)
+        with starting:
+            around = db.listed(register_id=reg_id, limit=50)[0]
+            reconcile(around)  # one whose job ended no longer stands in the way
+            if any(a["status"] in OPEN and a["model_key"] in models for a in around):
+                raise HTTPException(409, "An assessment of this model is already running. Wait for it or cancel it.")
+            _create(db, assessment_id, reg_id, model, compare, judge, sets, grant, shown, who, request)
+        return _enqueue(db, assessment_id, reg_id, model, compare, judge, sets, grant, who, request)
+
+    def _create(db, assessment_id, reg_id, model, compare, judge, sets, grant, shown, who, request):
         db.create(
             NewAssessment(
                 assessment_id,
@@ -215,6 +224,8 @@ def install_model_assessments(app: FastAPI, services, log: logging.Logger) -> No
                 who.org_id,
             )
         )
+
+    def _enqueue(db, assessment_id, reg_id, model, compare, judge, sets, grant, who, request):
         try:
             wanted = ModelAssess(
                 assessment_id=assessment_id,
@@ -352,6 +363,9 @@ def install_model_assessments(app: FastAPI, services, log: logging.Logger) -> No
             raise HTTPException(404, f"There is no assessment {assessment_id}.")
         if assessment["status"] not in OPEN:
             raise HTTPException(409, f"This assessment has ended ({assessment['status']}).")
+        if not assessment.get("job_id"):  # its job is not made yet: nothing runs, so it ends here
+            db.move(assessment_id, "cancelled")
+            return {"assessment_id": assessment_id, "status": "cancelled"}
         try:
             job = services.job_service.cancel(requester_of(request), assessment["job_id"])
         except JobError as exc:

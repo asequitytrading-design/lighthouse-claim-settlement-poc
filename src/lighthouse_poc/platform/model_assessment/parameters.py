@@ -232,6 +232,8 @@ def checked(current: Parameter, form: Mapping[str, Any]) -> tuple[float | None, 
             errors["limit"] = "Enter zero or more."
         elif current.unit == "%" and limit > 100:
             errors["limit"] = "A percentage is at most 100."
+        elif current.unit.startswith("score") and limit > 1:
+            errors["limit"] = "A score is between 0 and 1."
     if current.is_fact and "limit" in form and form.get("limit") not in (None, ""):
         errors["limit"] = "A fact has no limit."
     if errors:

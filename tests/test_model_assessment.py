@@ -820,7 +820,7 @@ def test_a_start_without_what_it_needs_is_refused_with_the_fields_to_fix(monkeyp
     fields = refused.json()["detail"]["fields"]
     assert {"register_id", "model_key", "datasets"} <= set(fields)
     assert admin.post(f"{ASSESSMENTS}/estimate", {}).status_code == 422
-    too_many = [{"prompt_name": "p", "version": "1"}] * 7
+    too_many = [{"prompt_name": f"p{i}", "version": "1"} for i in range(7)]
     assert admin.post(ASSESSMENTS, {"register_id": "r", "model_key": "m", "datasets": too_many}).status_code == 422
     assert fixture.sql == []
 
@@ -832,3 +832,62 @@ def test_every_new_route_is_declared_and_belongs_to_the_governance_feature():
     declared = {path for (_, path) in ROUTES if "model-assessments" in path or "model-parameters" in path}
     assert len(declared) == 7
     assert any("model-assessments" in p for p in API_PREFIXES["model_governance"])
+
+
+def test_a_score_limit_is_between_zero_and_one():
+    with pytest.raises(ParameterInvalid) as caught:
+        checked(_param(unit="score 0-1", limit=0.7), {"limit": 7})
+    assert "limit" in caught.value.fields
+    assert checked(_param(unit="score 0-1", limit=0.7), {"limit": 0.8})[0] == 0.8
+
+
+def test_the_grant_is_not_inherited_by_another_thread_or_task(job):
+    """Other jobs of the same worker process run in their own threads and tasks: the model stays closed to them."""
+    import threading
+
+    seen: list[bool] = []
+
+    def other():
+        seen.append(grants.allows("m1"))
+
+    with grants.holding(job.grant, job.memory.state, "person-1"):
+        job.memory.row.status = "running"
+        assert grants.allows("m1")
+        thread = threading.Thread(target=other)
+        thread.start()
+        thread.join()
+    assert seen == [False]
+
+
+def test_the_same_golden_set_twice_is_one_evaluation_and_one_screening_never_doubles(job):
+    job.request.datasets.append(job.request.datasets[0])
+    assessment_jobs.run_assessment(job.ctx, job.request)
+    kinds = [(p["model"], p["prompt_name"]) for _, p in job.queue.started]
+    assert sorted(kinds) == [
+        ("m1", "p"),
+        ("m1", "p"),
+        ("m2", "p"),
+        ("m2", "p"),
+    ]  # the route removes the copy (next test)
+
+
+def test_the_route_removes_a_golden_set_given_twice(monkeypatch):
+    fixture = _routes(monkeypatch)
+    admin = fixture.person("ap-admin")
+    twice = [{"prompt_name": "p", "version": "1"}, {"prompt_name": "p", "version": "1"}]
+    refused = admin.post(ASSESSMENTS, {"register_id": "r", "model_key": "m", "datasets": twice * 4})
+    detail = refused.json().get("detail")
+    fields = detail.get("fields", {}) if isinstance(detail, dict) else {}
+    assert "datasets" not in fields  # eight copies of one set are one set, not "too many"
+
+
+def test_cancelling_an_assessment_whose_job_is_not_made_yet_ends_it(monkeypatch):
+    fixture = _routes(monkeypatch)
+    from lighthouse_poc.platform.model_assessment.store import AssessmentStore
+
+    moves = []
+    row = {"assessment_id": "asm_1", "status": "queued", "job_id": None, "model_key": "m"}
+    monkeypatch.setattr(AssessmentStore, "get", lambda self, i: dict(row))
+    monkeypatch.setattr(AssessmentStore, "move", lambda self, i, status, **k: moves.append((i, status)))
+    answer = fixture.person("ap-admin").post(f"{ASSESSMENTS}/asm_1/cancel", {})
+    assert answer.status_code == 200 and answer.json()["status"] == "cancelled" and moves == [("asm_1", "cancelled")]
