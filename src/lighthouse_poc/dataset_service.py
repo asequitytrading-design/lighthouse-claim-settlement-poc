@@ -106,7 +106,7 @@ class DatasetService:
         self.time_travel = (
             time_travel
             if time_travel is not None
-            else (DeltaTimeTravel(query) if self.dialect.name == "databricks" else None)
+            else (DeltaTimeTravel(query) if self.dialect.supports_time_travel else None)
         )
         self._query, self._experiment_id = query, experiment_id
         self._execute = execute

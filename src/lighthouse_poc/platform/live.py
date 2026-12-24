@@ -117,7 +117,7 @@ def live_profile(
     from .runtime import platform_names, platform_sql
 
     query = (sql or platform_sql(profile, logger))[0]
-    quick = profile.platform.dialect == "postgres"
+    quick = dialect_for(profile).quick_reads
     options = {"ttl": 15.0 if quick else 600.0, "wait": quick if wait is None else wait}
     names = platform_names(profile)
     catalog = LiveCatalog(query, names.table, dialect_for(profile), logger, **options)

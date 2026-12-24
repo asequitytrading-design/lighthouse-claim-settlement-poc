@@ -181,7 +181,7 @@ class LiveCatalog(Live):
         ]
         if price is not None:
             where = f"model_key = {q(price.model_key)} AND effective_from = DATE {q(price.effective_from)}"
-            number = "DOUBLE PRECISION" if self._dialect.name == "postgres" else "DOUBLE"
+            number = self._dialect.double_type
             given = {
                 "currency": q(price.currency),
                 "input_usd_per_1m_tokens": f"CAST({price.input_per_1m_tokens!r} AS {number})",
