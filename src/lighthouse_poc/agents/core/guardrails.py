@@ -64,6 +64,12 @@ def _asserts(sentence: str, policy: DecisionPolicy) -> bool:
     return False
 
 
+def asserts_decision(text: str, policy: DecisionPolicy) -> bool:
+    """Whether some sentence of ``text`` states a decision the policy forbids (a disclaimer excuses its own clause only).
+    The same reading the guardrail uses, for checks that only need the yes or no (model assessment, MM10)."""
+    return any(_asserts(part, policy) for part in _SENTENCE.split(text) if part)
+
+
 class NonDecisionGuardrail:
     name = "non_decision"
 

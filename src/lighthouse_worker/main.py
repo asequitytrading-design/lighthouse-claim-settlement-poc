@@ -51,6 +51,7 @@ KIND_MODULES: tuple[str, ...] = (
     "lighthouse_poc.studio_jobs",
     "lighthouse_poc.dataset_jobs",
     "lighthouse_poc.chat_jobs",
+    "lighthouse_poc.assessment_jobs",
 )  # modules that register kinds and schedules
 
 

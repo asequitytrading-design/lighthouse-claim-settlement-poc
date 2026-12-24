@@ -771,6 +771,15 @@ RULES: tuple[ErrorRule, ...] = (
         types=("EvalTracesUnavailable",),
     ),
     ErrorRule(
+        "model_assessment_failed",
+        500,
+        "The model assessment stopped",
+        "The assessment could not be completed, so its scorecard may be partly empty. Nothing was approved or changed in the "
+        "register, and the model can no longer be called by this assessment.",
+        f"Please start the assessment again. If it fails again, please contact {ADMIN} with the reference.",
+        types=("AssessmentFailed",),
+    ),
+    ErrorRule(
         "eval_config_not_found",
         404,
         "Configuration not found",

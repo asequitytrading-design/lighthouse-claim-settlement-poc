@@ -594,6 +594,43 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     }),
+  modelParameters: () => json<ParameterList>("/api/platform/model-parameters"),
+  changeParameter: (key: string, body: { limit?: number | string; requirement?: string }) =>
+    json<{ key: string; version: number; changed: boolean }>(`/api/platform/model-parameters/${enc(key)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  addFactParameter: (body: { key: string; name: string; requirement: string; choices: string[] }) =>
+    json<{ key: string }>("/api/platform/model-parameters", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  modelAssessments: (registerId: string | null, limit: number, offset: number) =>
+    json<AssessmentList>(
+      `/api/platform/model-assessments?limit=${limit}&offset=${offset}${registerId ? `&register_id=${enc(registerId)}` : ""}`,
+    ),
+  modelAssessment: (id: string) => json<AssessmentDetail>(`/api/platform/model-assessments/${enc(id)}`),
+  estimateAssessment: (body: AssessmentRequest) =>
+    json<AssessmentEstimate>("/api/platform/model-assessments/estimate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  startAssessment: (body: AssessmentRequest) =>
+    json<JobStarted & { assessment_id: string }>("/api/platform/model-assessments", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  cancelAssessment: (id: string) => json<{ status: string }>(`/api/platform/model-assessments/${enc(id)}/cancel`, { method: "POST" }),
+  enterFacts: (id: string, model_key: string, facts: Record<string, { value: string; source: string }>) =>
+    json<{ saved: number }>(`/api/platform/model-assessments/${enc(id)}/facts`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model_key, facts }),
+    }),
   recordModelNotice: (key: string, body: NoticeFields) =>
     json<{ key: string; notice: ModelNotice | null }>(`/api/platform/models/${enc(key)}/notice`, {
       method: "PUT",
@@ -1221,6 +1258,86 @@ export type RegisterFields = {
   reference: string | null;
   conditions: string | null;
   note: string | null;
+};
+/** Model assessment (MM10): what a model is measured against, and one assessment's scorecard. */
+export type Parameter = {
+  key: string;
+  version: number;
+  name: string;
+  group: string;
+  unit: string;
+  kind: "measure" | "fact";
+  measure: string | null;
+  direction: "at_least" | "at_most";
+  limit: number | null;
+  requirement: "required" | "information";
+  choices: string[];
+  description: string;
+};
+export type ParameterList = { parameters: Parameter[]; can_edit: boolean };
+export type AssessmentRequest = {
+  register_id: string;
+  model_key: string;
+  compare_key: string | null;
+  judge: string | null;
+  datasets: { prompt_name: string; version: string }[];
+};
+export type AssessmentEstimate = {
+  screening_calls: number;
+  evaluations: number;
+  golden_set_cases: number;
+  golden_calls: number;
+  estimated_cost: number | null;
+  cost_note: string;
+  models: string[];
+  quality_note: string | null;
+};
+export type Assessment = {
+  assessment_id: string;
+  register_id: string;
+  model_key: string;
+  compare_key: string | null;
+  judge_key: string | null;
+  job_id: string | null;
+  status: "queued" | "running" | "completed" | "failed" | "cancelled";
+  calls_planned: number | null;
+  estimated_cost: number | null;
+  started_by_name: string | null;
+  created_at: string | null;
+  finished_at: string | null;
+};
+export type AssessmentList = { assessments: Assessment[]; total: number; limit: number; offset: number };
+export type ScoreCell = {
+  value: string | null;
+  state: "met" | "not_met" | "missing" | "information";
+  cases: number | null;
+  run_id: string | null;
+  reason: string | null;
+  source: string | null;
+  entered_by: string | null;
+  entered_at: string | null;
+  parameter_version: number;
+  limit_value: string | null;
+};
+export type ScoreRow = {
+  key: string;
+  name: string;
+  group: string;
+  unit: string;
+  kind: "measure" | "fact";
+  choices: string[];
+  requirement: "required" | "information";
+  direction: "at_least" | "at_most";
+  limit: string | null;
+  cells: Record<string, ScoreCell>;
+};
+export type AssessmentDetail = {
+  assessment: Assessment;
+  job: { job_id: string; status: JobStatus; progress: number | null; message: string | null } | null;
+  models: string[];
+  rows: ScoreRow[];
+  verdicts: Record<string, "meets" | "does_not_meet" | "incomplete">;
+  can_start: boolean;
 };
 export type RegisterSaved = { register_id: string; status: string; changed: boolean; reset: boolean };
 export type ModelList = { models: ModelInfo[]; can_edit: boolean; form: ModelOptions };
