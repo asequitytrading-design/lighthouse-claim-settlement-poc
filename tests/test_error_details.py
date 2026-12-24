@@ -91,3 +91,13 @@ def test_store_is_bounded_and_masks():
     assert store.get("aaaaaaaa") is None and store.get("cccccccc") is not None and len(store) == 2
     assert mask("Authorization: Bearer abcdefghijklmnop") == "Authorization: Bearer ***"
     assert mask("postgresql://user:pw123@host/db") == "postgresql://user:***@host/db"
+
+
+# The two tests below run in this order (X-114): a command-line test sets the platform logger to CRITICAL, and
+# left like that, the next test in the same process lost its warnings (the error details showed no log lines).
+def test_a_test_may_leave_the_platform_logger_silenced():
+    logging.getLogger("lighthouse_poc").setLevel(logging.CRITICAL)
+
+
+def test_the_next_test_still_logs_its_warnings():
+    assert LOG.isEnabledFor(logging.WARNING)
