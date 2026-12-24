@@ -290,7 +290,7 @@ def cloning(world):
             "prompt": {"registered": True, "versions": 2},
         }
     ]
-    services.playgrounds.known_records = lambda use_case: [
+    services.playgrounds.known_records = lambda use_case, owns=None: [
         {"inputs": {"letter": "Hello"}, "tags": {"case_id": "L1"}, "secret_column": 1}
     ]
     sets = Datasets()

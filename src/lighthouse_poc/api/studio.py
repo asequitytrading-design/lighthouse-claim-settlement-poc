@@ -35,7 +35,7 @@ from .auth import _notice
 from .dataset_routes import MAX_TEXT, dataset_of, read_upload
 from .errors import CATALOG
 from .job_routes import job_started, requester_of
-from .org_scope import locate
+from .org_scope import dataset_owner, locate
 from .studio_service import STUDIO_DATASET_PROMPT, STUDIO_SCORER_PROMPT
 
 
@@ -85,11 +85,11 @@ def install_studio(app: FastAPI, services, runtime: AccessRuntime, call: Callabl
             return {"can_draft": False, "notice": CATALOG.classify(exc).body()["detail"], "prompt_version": None}
 
     @app.get("/api/usecases/{name}/studio")
-    def studio(name: str):
+    def studio(name: str, request: Request):
         shape = shape_of(name)
         return {
             "starters": [starter_of(kind, shape) for kind in KINDS],
-            "suggestion": services.studio.scorer_suggestion(name, shape),
+            "suggestion": services.studio.scorer_suggestion(name, shape, dataset_owner(request)),
             **ready(STUDIO_SCORER_PROMPT),
             "records": {
                 **ready(STUDIO_DATASET_PROMPT),
@@ -109,7 +109,7 @@ def install_studio(app: FastAPI, services, runtime: AccessRuntime, call: Callabl
         shape_of(name)
         org_id = locate(runtime.store, "usecase", name)[0] if runtime.store is not None else DEFAULT_ORG_ID
         started = services.studio.start_scorer_draft(
-            requester_of(request), name, org_id, body.request, body.kind, body.current
+            requester_of(request), name, org_id, body.request, body.kind, body.current, dataset_owner(request)
         )
         return JSONResponse(job_started(services, started), status_code=202)
 

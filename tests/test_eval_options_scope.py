@@ -62,7 +62,8 @@ def test_another_organizations_golden_set_is_not_described():
     app, runtime = _world()
     owner = _owned(app, runtime)
     runtime.store.assign_resource("dataset", f"{SCHEMA}.{USE_CASE}_golden", GB)
-    assert "golden" not in owner.get(NAMED).json()["spec"]
+    spec = owner.get(NAMED).json()["spec"]
+    assert "golden" not in spec and spec["golden_unavailable"] is True
 
 
 def test_with_access_control_off_everything_is_offered():
