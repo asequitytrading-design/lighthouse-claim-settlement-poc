@@ -1,6 +1,6 @@
 # Vendor portability map
 
-**Version 1.43.0 · 2026-12-24 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
+**Version 1.44.0 · 2026-12-25 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
 
 What would have to change if the platform moved from Databricks to AWS or Snowflake, with MLflow
 staying the same. A living document: read it instead of re-assessing the codebase. Roadmap item
@@ -299,3 +299,4 @@ data-classification and retention checks before anything is copied.
 | 1.41.0 | 2026-12-24 | X-92: the API's SQL reads, writes and query cache moved from `api/services.py` to `api/warehouse.py`; no change to the SQL or to what is coupled. |
 | 1.42.0 | 2026-12-24 | X-116 to X-123: `api/services.py` split into one service per area (`api/*_service.py`) and `api/app.py` into routers (`api/*_routes.py`); code moves only, no change to what is coupled. |
 | 1.43.0 | 2026-12-24 | X-96: vendor checks moved behind `SqlDialect` (upsert, number type, capability flags); a new vendor sets its flags instead of being added to conditions. No change to the SQL any dialect produces. |
+| 1.44.0 | 2026-12-25 | X-128: a write's result now says how many rows it changed (`platform/dialect.py` `changed_rows`): Postgres counts them on the result, a Databricks SQL warehouse answers with `num_affected_rows`; where neither is given the access store reads the row back as before. The Databricks answer is not yet proven on a workspace. |

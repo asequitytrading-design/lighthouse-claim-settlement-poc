@@ -672,3 +672,9 @@ client's workspace is measured with PF9 (same script, profile with the Lakebase 
 | KPI | Definition | Unit | Collection point | Baseline / target | Owner |
 |---|---|---|---|---|---|
 | Failures of the stuck-lookup test | Runs in which `test_a_stuck_lookup_runs_on_a_daemon_thread_and_frees_its_slot` fails | count per month | CI runs of `dev` and pull requests | baseline 2 (2026-12-24); target 0 | Lead |
+
+## Concurrent person moves (X-128)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Moves reported done that changed nothing | Person moves answered as done although another move had already taken the person | count | audit: two `person.move` entries allowed for one move | baseline: possible across two server processes; target 0 | Lead |

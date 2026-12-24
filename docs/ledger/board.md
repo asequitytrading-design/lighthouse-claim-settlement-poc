@@ -8,7 +8,7 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 (`python3 scripts/ledger.py archive`, `python3 scripts/ledger.py find <item>`). Phase 2-3 items of
 `docs/spec-workspace-v2.md` (B4-B9, B7a, D1, E1) were dropped with S1, S2, B1, B2, B10 on 2026-12-20 (X-60).
 
-**Next free:** ADR-061, revision 0049, ops revision ops_0004, coupling map 1.43.0 (claim them in the item's *Notes*).
+**Next free:** ADR-061, revision 0049, ops revision ops_0004, coupling map 1.45.0 (claim them in the item's *Notes*).
 
 | Item | What | Owner | Status | Branch | Updated | Notes | Priority | Area |
 |---|---|---|---|---|---|---|---|---|
@@ -121,7 +121,7 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 | X-125 | Evaluation options follow the same organization and sharing rules as the prompt and dataset lists | Lead | done #254 | `fix/x-125-eval-options-scope` | 2026-12-24 | Code review 2026-12-24. Its own pull request; after X-123 (#249 moves the code); see the log entry | P0 | api |
 | X-126 | Saved cases in the Playground and for scorer trials follow the organization of their dataset, as the evaluation options do | Lead | done #267 | `fix/x-126-saved-cases-org` | 2026-12-24 | Review of #254. `api/playground_service.py`; see the log entry | P1 | api, web |
 | X-127 | Tests that sometimes fail because of timing made reliable (stuck lookup, large upload, error details) | Lead | done #269 | `fix/x-127-timing-tests` | 2026-12-24 | Seen in the checks of #238, #254 and #251; causes and tests in the log entry; also `test_many_runs_go_at_once_...` in `tests/test_playground_jobs.py` (asserts a time limit, seen in #253) and `test_a_stream_is_logged_...` in `tests/test_request_timing.py` (seen in #265); also the round-counting tests in `tests/test_schedules.py` (one failed on 2026-12-24) | P2 | api |
-| X-128 | A second move of a person made at the same moment is refused by the SQL store, not reported as done | Lead | in review #277 | `fix/x-128-concurrent-person-move` | 2026-12-25 | After #253 (its contract test pins the difference as a strict expected failure: remove the mark when fixed); `AccessStore.move_home_org` | P2 | core |
+| X-128 | A second move of a person made at the same moment is refused by the SQL store, not reported as done | Lead | in review #277 | `fix/x-128-concurrent-person-move` | 2026-12-25 | After #253 (its contract test pins the difference as a strict expected failure: remove the mark when fixed); `AccessStore.move_home_org`; coupling map 1.44.0 | P2 | core |
 | X-133 | Four answer types in `api.ts` say what the server really sends (a value that can be missing or empty) | Lead | open | – | 2026-12-24 | Found in the review of #265; the four types and the place to check in the log entry; after MM9; types only, except records without a case ID in `DatasetUpload.tsx` | P2 | web |
 | X-134 | Register file: an entry's history shows only versions that were current, and the own-proposal rule is tested on the import itself | SDE3 | open | – | 2026-12-24 | Follow-up of the second review of #268, see the log entry; after MM9; best before MM11, which uses the same rule | P1 | core, api |
 | X-135 | A scheduled round that is running when the worker stops is still recorded, so the next round is not held back | Lead | open | – | 2026-12-24 | Found in X-127 and reproduced: the work ran, no finish was recorded and the next claim was refused; steps in the log entry | P2 | worker |

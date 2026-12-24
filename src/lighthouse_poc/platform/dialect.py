@@ -538,3 +538,16 @@ def dialect_for(profile) -> SqlDialect:
     """The profile's dialect (``platform.dialect``; Databricks when unset)."""
     platform = getattr(profile, "platform", None)
     return dialect_named(getattr(platform, "dialect", None))
+
+
+def changed_rows(result: Any) -> int | None:
+    """How many rows a write changed, from its SQLAlchemy result; ``None`` when the database does not say.
+
+    Postgres counts them on the result; a Databricks SQL warehouse answers a DML statement with a row of counts.
+    """
+    if getattr(result, "returns_rows", False):
+        row = result.mappings().first()
+        value = row.get("num_affected_rows") if row else None
+        return None if value is None else int(value)
+    count = getattr(result, "rowcount", -1)
+    return count if count >= 0 else None

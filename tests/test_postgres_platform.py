@@ -457,6 +457,25 @@ def _access(pg, clock=None):
     )
 
 
+def test_the_writers_of_the_app_and_the_cli_say_how_many_rows_they_changed(pg, monkeypatch):
+    """X-128: the access store tells "this update moved the person" from "someone else already had" by that number."""
+    from lighthouse_poc.api.warehouse import Warehouse
+    from lighthouse_poc.platform import runtime
+
+    engine, names, _ = pg
+    autocommit = engine.execution_options(isolation_level="AUTOCOMMIT")  # as the platform's own engines are
+    monkeypatch.setattr(runtime, "platform_names", lambda profile: names)
+    monkeypatch.setattr(runtime, "warehouse_engine", lambda *args, **kwargs: autocommit)
+    warehouse = Warehouse(None, LOG)
+    warehouse._engine = autocommit
+    for number, write in enumerate((warehouse.execute_access, runtime.platform_sql(None, LOG)[1])):
+        table = f"{names.catalog}.{names.marketplace}.x128_{number}"
+        write(f"CREATE TABLE {table} (org TEXT)")
+        write(f"INSERT INTO {table} VALUES ('a')")
+        assert write(f"UPDATE {table} SET org = 'b' WHERE org = 'a'") == 1
+        assert write(f"UPDATE {table} SET org = 'b' WHERE org = 'a'") == 0
+
+
 def test_access_revision_backfills_existing_rows_into_agenticplatform(pg):
     """Rows written before 0010 join Platform Team; their prompts and datasets become its resources."""
     engine, names, migrator = pg
