@@ -9,7 +9,226 @@ import { reportRefused } from "./lib/session.ts";
  *  model that changes in the API changes this type, so a call that no longer matches fails the build. */
 export type RequestBody<K extends keyof components["schemas"]> = components["schemas"][K];
 const send = <K extends keyof components["schemas"]>(value: RequestBody<K>): string => JSON.stringify(value);
+/** An event of a chat stream: its ``type`` decides which other fields it has. */
 export type AgentEvent = { type: string; [key: string]: any };
+
+/** A JSON object whose keys the platform does not fix (record inputs, scorer settings, step details). */
+export type JsonObject = Record<string, unknown>;
+
+/** What a saved chat message carries besides its text. */
+export type MessageMeta = {
+  citations?: { [key: string]: unknown }[];
+  usage?: JsonObject;
+  guardrails?: string[];
+  tools?: { name: string; status: string; summary?: string; latency_ms?: number }[];
+};
+/** A golden record's expected answer and its labels; the keys beyond these are the use case's own. */
+export type Expectations = { expected_fields?: JsonObject; guidelines?: string[]; [key: string]: unknown };
+export type RecordTags = { case_id: string; [key: string]: string | undefined };
+
+/** Usage in the last ``hours`` (``/api/usage/summary``). */
+export type UsageSummary = {
+  hours: number;
+  by_model: {
+    model_key: string;
+    calls: number;
+    errors: number | null;
+    p50_ms: number | null;
+    p95_ms: number | null;
+    input_tokens: number | null;
+    output_tokens: number | null;
+    cost_usd: number | null;
+  }[];
+  by_activity: { activity: string; purpose: string; calls: number; cost_usd: number | null }[];
+  timeline: { hour: string; model_key: string; calls: number; cost_usd: number | null }[];
+  dashboard_url: string | null;
+};
+
+export type RecentCall = {
+  event_time: string;
+  activity: string;
+  purpose: string;
+  model_key: string;
+  status: string;
+  latency_ms: number | null;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  cost_usd: number | null;
+  run_id: string | null;
+  case_id: string | null;
+};
+
+export type ReleaseDecision = { decision: string; reviewer: string; decided_at: string; prompt_version: string };
+
+/** One evaluation run as the runs table and a prompt's history list it. */
+export type EvalRun = {
+  run_id: string;
+  experiment_id: string | null;
+  use_case_id?: string | null;
+  prompt_name: string;
+  prompt_version: string | number;
+  model_key: string;
+  model_service?: string | null;
+  judge_model_key: string | null;
+  dataset_name: string | null;
+  dataset_version: string | null;
+  eval_spec?: string | null;
+  scorer_version: string | null;
+  cases: number;
+  combined_score: number | null;
+  verdict: string;
+  git_commit?: string | null;
+  started_at?: string | null;
+  finished_at: string;
+  mlflow_url: string | null;
+  review: ReleaseDecision | null;
+};
+
+export type CriterionRate = { kind: string; criterion: string; cases: number; pass_rate: number | null; mean_score: number | null };
+
+export type CaseScores = {
+  case_id: string;
+  trace_id: string | null;
+  combined: number | null;
+  hard_pass: boolean;
+  failed: string[];
+  scores: Record<string, { value: unknown; score: number | null; passed: boolean | null }>;
+};
+
+/** One run in full (``/api/evals/runs/{id}``). */
+export type EvalRunDetail = {
+  run: EvalRun & { dataset_version_label?: string | null };
+  cases: {
+    case_id: string;
+    criterion: string;
+    kind: string;
+    value: unknown;
+    score: number | null;
+    passed: boolean | null;
+    trace_id: string | null;
+  }[];
+  criteria: CriterionRate[];
+  per_case: CaseScores[];
+  mlflow: {
+    status: string;
+    detail?: string;
+    run_name?: string;
+    state?: string;
+    params?: Record<string, string>;
+    metrics?: Record<string, number>;
+    tags?: Record<string, string>;
+    start_ms?: number;
+    end_ms?: number | null;
+  };
+  findings?: { level: string; text: string }[];
+};
+
+/** A chart row: its axis value and one number per series. */
+export type ChartRow = Record<string, string | number | null>;
+
+export type DashboardKpis = {
+  calls: number;
+  errors: number;
+  input_tokens: number;
+  output_tokens: number;
+  cost_usd: number;
+  avg_latency_ms: number | null;
+  gateway_confirmed: number;
+};
+
+/** One model call in the drill-down table. */
+export type DashboardCall = {
+  event_time: string;
+  model_key: string;
+  use_case_id: string | null;
+  activity: string | null;
+  purpose: string | null;
+  status: string;
+  status_code: number | string | null;
+  error_category: string | null;
+  latency_ms: number | null;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  total_cost_usd: number | null;
+  prompt_version: string | number | null;
+  case_id: string | null;
+  run_id: string | null;
+  gateway_confirmed: boolean | null;
+  app_recorded: boolean | null;
+};
+
+type DashboardCommon = {
+  page: string;
+  facets: Record<string, string[]>;
+  filters: Filters;
+  rows_in_window: number;
+  rows_filtered: number;
+  truncated: boolean;
+  kpis: DashboardKpis;
+  org_id: string | null;
+  window: { days: number | null; start: string | null; end: string | null };
+  dashboard_url: string | null;
+};
+export type DashboardOverview = DashboardCommon & {
+  models: string[];
+  statuses: string[];
+  calls_daily: ChartRow[];
+  cost_daily: ChartRow[];
+  by_status: ChartRow[];
+  by_model: (ChartRow & { model_key: string; calls: number })[];
+  latency: ChartRow[];
+  chargeback: ChartRow[];
+  rate_card: ChartRow[];
+};
+export type DashboardDrilldown = DashboardCommon & {
+  cost_by_purpose: ChartRow[];
+  purpose_models: string[];
+  calls_by_use_case: ChartRow[];
+  activities: string[];
+  calls_by_status_code: ChartRow[];
+  code_models: string[];
+  tokens_hourly: ChartRow[];
+  latency_hourly: ChartRow[];
+  hour_models: string[];
+  calls: DashboardCall[];
+  calls_total: number;
+};
+/** The page asked for fills its own fields; the other page's are absent. */
+export type DashboardData = DashboardOverview & DashboardDrilldown;
+
+/** Why a version may or may not be approved (``…/review``). */
+export type ReviewCheck = { name: string; passed: boolean; detail: string };
+export type ReviewResult = {
+  decision: string;
+  allowed: boolean;
+  checks: ReviewCheck[];
+  evidence: JsonObject & { run_id: string };
+  current_champion: unknown;
+};
+/** ``recorded: false``: the evidence does not support the decision and nothing was written. */
+export type DecisionResult = {
+  recorded: boolean;
+  checks: ReviewCheck[];
+  message?: string;
+  record_id: string;
+  decision: string;
+  reviewer: string;
+  decided_at: string;
+  published: boolean;
+  previous_version: string | number | null;
+  release?: unknown;
+};
+export type PublishResult = { version: string | number; previous_version: string | number | null; release?: unknown };
+export type DatasetDiff = {
+  from: string | number;
+  to: string | number;
+  from_ref: string;
+  to_ref: string;
+  added: (DatasetRecord & { key: string })[];
+  removed: (DatasetRecord & { key: string })[];
+  changed: { key: string; before: DatasetRecord; after: DatasetRecord }[];
+  unchanged: number;
+};
 
 export type Model = {
   key: string;
@@ -21,11 +240,22 @@ export type Model = {
   default: boolean;
 };
 
+/** One case's trace of an evaluation run, as the results page shows it. */
+export type Trace = {
+  case_id: string;
+  trace_id: string;
+  state: string;
+  latency_ms: number | null;
+  request: unknown;
+  response: { summary?: string; [key: string]: unknown } | string | null;
+  assessments: { name: string; value: unknown; rationale?: string | null; source?: string; kind?: string; error?: string | null }[];
+};
+
 /** A run's traces as the results page reads them (Q6): from the run's eval.traces job. */
 export type RunTraces = {
   status: string; // loading | ok | skipped
   detail?: string;
-  traces: any[];
+  traces: Trace[];
   job_id?: string;
   expected?: number | null;
   unreadable?: number;
@@ -98,7 +328,7 @@ function clientNotice(status: number): Notice | null {
 /** Turns a failed fetch Response into an ApiError (FastAPI {"detail": notice | text}). */
 export async function apiError(response: Response): Promise<ApiError> {
   const text = await response.text().catch(() => "");
-  let detail: any = text;
+  let detail: unknown = text;
   try {
     detail = JSON.parse(text).detail ?? detail;
   } catch {
@@ -106,7 +336,7 @@ export async function apiError(response: Response): Promise<ApiError> {
   }
   if (detail && typeof detail === "object" && "title" in detail && "message" in detail) {
     reportRefused(response.status, (detail as Notice).code); // the session may have ended while the page was open (X-69)
-    return new ApiError(response.status, detail as Notice, detail.message);
+    return new ApiError(response.status, detail as Notice, detail.message as string);
   }
   const plain = typeof detail === "string" ? detail : JSON.stringify(detail);
   const looksLikeText = plain && plain.length < 400 && !/^\s*</.test(plain) && !/Internal Server Error/i.test(plain);
@@ -120,14 +350,14 @@ export async function apiError(response: Response): Promise<ApiError> {
 async function json<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   const method = (init?.method ?? "GET").toUpperCase();
-  const headers = { "Content-Type": "application/json", ...(init?.headers as any) };
+  const headers = { "Content-Type": "application/json", ...(init?.headers as Record<string, string>) };
   const signal = init?.signal ?? scopedSignal(); // read before the first await: a card's calls are cancelled with it (PF4)
   try {
     const request = { ...init, headers, ...(signal ? { signal } : {}) };
     response = method === "GET" ? await fetch(path, request) : await sendChange(path, request);
-  } catch (e: any) {
-    if (e?.name === "AbortError") throw e;
-    throw new ApiError(0, clientNotice(0), String(e?.message ?? e));
+  } catch (e) {
+    if ((e as Partial<Error> | null)?.name === "AbortError") throw e;
+    throw new ApiError(0, clientNotice(0), String((e as Partial<Error> | null)?.message ?? e));
   }
   if (!response.ok) throw await apiError(response);
   return response.json() as Promise<T>;
@@ -281,8 +511,8 @@ export const access = {
     let response: Response;
     try {
       response = await sendChange(`/api/access/orgs/${enc(org)}/people/import${check ? "?check=1" : ""}`, { method: "POST", body });
-    } catch (e: any) {
-      throw new ApiError(0, clientNotice(0), String(e?.message ?? e));
+    } catch (e) {
+      throw new ApiError(0, clientNotice(0), String((e as Partial<Error> | null | undefined)?.message ?? e));
     }
     if (!response.ok) throw await apiError(response);
     const answer = await response.json();
@@ -339,7 +569,7 @@ export type QueueJob = {
   /** The catalogued notice of a job that ended badly (reference: the job ID). */
   notice?: Notice | null;
   result_ref: string | null;
-  result: any;
+  result: unknown;
   cancel_requested: boolean;
   queued_at: string | null;
   started_at: string | null;
@@ -392,7 +622,7 @@ async function ended<F extends { status: JobStatus; notice: Notice | null }>(
 }
 
 const isStarted = (answer: unknown): answer is JobStarted =>
-  !!answer && typeof (answer as any).job_id === "string" && typeof (answer as any).label === "string";
+  !!answer && typeof (answer as { job_id?: unknown }).job_id === "string" && typeof (answer as { label?: unknown }).label === "string";
 
 /** A request that answers at once when small and with a job when large (Q9, ``jobs.inline``): either way the answer. */
 async function orJob<T>(answer: Promise<T | JobStarted>, onStarted?: (id: string) => void): Promise<T> {
@@ -415,9 +645,11 @@ export type PlaygroundRunRow = {
     models: { model: string; status: string }[];
   } | null;
 };
+/** A stored run: its mode and one answer per model asked (each answer's fields are the model's). */
+export type PlaygroundResult = { mode?: string; results?: { [key: string]: any }[]; [key: string]: any };
 /** A run reopened: what each model answered (with the use case's gates on a prompt run); null while it runs or after
  * its result was cleared (kept_days). */
-export type PlaygroundRunItem = Omit<PlaygroundRunRow, "summary"> & { result: any | null; kept_days?: number };
+export type PlaygroundRunItem = Omit<PlaygroundRunRow, "summary"> & { result: PlaygroundResult | null; kept_days?: number };
 export type JobCounts = Record<JobStatus, number>;
 
 /** Job limits (X-68): what superadmins may change; empty (null) means the deployment's value. */
@@ -457,9 +689,9 @@ export const jobs = {
 
 export const api = {
   /** The full check (live settings, model connection, conversation store); never on the way to the shell (PF4). */
-  healthDeep: () => json<Record<string, any>>("/api/health/deep"),
+  healthDeep: () => json<JsonObject>("/api/health/deep"),
   warmup: () =>
-    json<{ steps: Record<string, { status: string; ms: number; detail: any }>; ready: boolean }>("/api/warmup", { method: "POST" }),
+    json<{ steps: Record<string, { status: string; ms: number; detail: unknown }>; ready: boolean }>("/api/warmup", { method: "POST" }),
   models: () => json<{ models: Model[] }>("/api/models").then((r) => r.models),
   sessions: (agent?: string) =>
     json<{ sessions: SessionSummary[] }>(`/api/sessions${agent ? `?agent=${encodeURIComponent(agent)}` : ""}`).then((r) => r.sessions),
@@ -468,7 +700,7 @@ export const api = {
       session_id: string;
       title: string;
       agent_id: string;
-      messages: { role: string; content: string; meta: any }[];
+      messages: { role: string; content: string; meta: MessageMeta | null }[];
       /** A reply still being made in the background (Q11). */
       turn: { turn_id: string; status: string; events: number } | null;
     }>(`/api/sessions/${id}`),
@@ -482,16 +714,18 @@ export const api = {
   playgroundHistory: (limit: number, offset: number) =>
     json<{ runs: PlaygroundRunRow[]; total: number }>(`/api/playground/history?limit=${limit}&offset=${offset}`),
   playgroundRun: (jobId: string) => json<PlaygroundRunItem>(`/api/playground/history/${enc(jobId)}`),
-  usage: (hours: number) => json<any>(`/api/usage/summary?hours=${hours}`),
+  usage: (hours: number) => json<UsageSummary>(`/api/usage/summary?hours=${hours}`),
   cache: () => json<{ entries?: number; hits?: number; backend: string }>("/api/cache"),
-  recent: (limit = 25) => json<{ calls: any[] }>(`/api/usage/recent?limit=${limit}`).then((r) => r.calls),
+  recent: (limit = 25) => json<{ calls: RecentCall[] }>(`/api/usage/recent?limit=${limit}`).then((r) => r.calls),
   // One page of the runs table: filters apply on the server before paging (R14)
   evalRunsPage: (limit: number, offset: number, filters: Filters) => {
     const q = new URLSearchParams({ limit: String(limit), offset: String(offset) });
     Object.entries(filters).forEach(([k, vs]) => vs.forEach((v) => q.append(k, v)));
-    return json<{ runs: any[]; total: number; limit: number; offset: number; facets: Record<string, string[]> }>(`/api/evals/runs?${q}`);
+    return json<{ runs: EvalRun[]; total: number; limit: number; offset: number; facets: Record<string, string[]> }>(
+      `/api/evals/runs?${q}`,
+    );
   },
-  evalRun: (id: string) => json<any>(`/api/evals/runs/${id}`),
+  evalRun: (id: string) => json<EvalRunDetail>(`/api/evals/runs/${id}`),
   /** Q6: read from the run's `eval.traces` job; while it loads, `status: "loading"` and its `job_id` to follow. */
   evalTraces: (id: string, reload = false) =>
     reload ? json<RunTraces>(`/api/evals/runs/${id}/traces/reload`, { method: "POST" }) : json<RunTraces>(`/api/evals/runs/${id}/traces`),
@@ -502,7 +736,7 @@ export const api = {
       if (window.end) q.set("end", window.end);
     } else q.set("days", String(window.days ?? 7));
     Object.entries(filters).forEach(([k, vs]) => vs.forEach((v) => q.append(k, v)));
-    return json<any>(`/api/dashboard?${q}`);
+    return json<DashboardData>(`/api/dashboard?${q}`);
   },
   dashboardCalls: (window: DashWindow, filters: Filters, limit: number, offset: number) => {
     const q = new URLSearchParams({ limit: String(limit), offset: String(offset) });
@@ -511,7 +745,7 @@ export const api = {
       if (window.end) q.set("end", window.end);
     } else q.set("days", String(window.days ?? 7));
     Object.entries(filters).forEach(([k, vs]) => vs.forEach((v) => q.append(k, v)));
-    return json<{ calls: any[]; total: number; limit: number; offset: number }>(`/api/dashboard/calls?${q}`);
+    return json<{ calls: DashboardCall[]; total: number; limit: number; offset: number }>(`/api/dashboard/calls?${q}`);
   },
   prompts: () => json<{ prompts: PromptSummary[] }>("/api/prompts").then((r) => r.prompts),
   promptShares: (name: string) => json<PromptShares>(`/api/prompts/${enc(name)}/shares`),
@@ -700,13 +934,14 @@ export const api = {
   retirePrompt: (name: string) =>
     json<{ name: string; versions: string[]; retired: boolean }>(`/api/prompts/${enc(name)}/retire`, { method: "POST" }),
   review: (name: string, version: string, run_id: string, decision = "approved") =>
-    json<any>(`/api/prompts/${enc(name)}/versions/${version}/review`, {
+    json<ReviewResult>(`/api/prompts/${enc(name)}/versions/${version}/review`, {
       method: "POST",
       body: send<"ReviewRequest">({ run_id, decision }),
     }),
   decide: (name: string, version: string, body: RequestBody<"DecisionRequest">) =>
-    json<any>(`/api/prompts/${enc(name)}/versions/${version}/decision`, { method: "POST", body: send<"DecisionRequest">(body) }),
-  publish: (name: string, version: string) => json<any>(`/api/prompts/${enc(name)}/versions/${version}/publish`, { method: "POST" }),
+    json<DecisionResult>(`/api/prompts/${enc(name)}/versions/${version}/decision`, { method: "POST", body: send<"DecisionRequest">(body) }),
+  publish: (name: string, version: string) =>
+    json<PublishResult>(`/api/prompts/${enc(name)}/versions/${version}/publish`, { method: "POST" }),
   registerVersion: (name: string, body: RequestBody<"RegisterRequest">) =>
     json<{ name: string; version: string; base_version: string | null }>(`/api/prompts/${enc(name)}/versions`, {
       method: "POST",
@@ -745,7 +980,7 @@ export const api = {
     json<{
       label: string;
       version: string;
-      records: { case_id: string; inputs: Record<string, any>; expectations: Record<string, any>; tags: Record<string, any> }[];
+      records: { case_id: string; inputs: JsonObject; expectations: Expectations; tags: RecordTags }[];
     }>(`/api/datasets/${enc(name)}`),
   createDataset: (body: { use_case: string; name: string; records: DatasetRecord[]; note?: string }, onStarted?: (id: string) => void) =>
     orJob<{ name: string; records: number }>(json("/api/datasets", { method: "POST", body: JSON.stringify(body) }), onStarted),
@@ -755,8 +990,9 @@ export const api = {
       onStarted,
     ),
   datasetVersions: (name: string) => json<{ versions: DatasetVersion[] }>(`/api/datasets/${enc(name)}/versions`).then((r) => r.versions),
-  datasetDiff: (name: string, from: string, to: string) => json<any>(`/api/datasets/${enc(name)}/diff?from=${enc(from)}&to=${enc(to)}`),
-  datasetChange: (name: string, body: { note: string; add: any[]; update: any[]; delete: string[]; base_version?: string }) =>
+  datasetDiff: (name: string, from: string, to: string) =>
+    json<DatasetDiff>(`/api/datasets/${enc(name)}/diff?from=${enc(from)}&to=${enc(to)}`),
+  datasetChange: (name: string, body: { note: string; add: unknown[]; update: unknown[]; delete: string[]; base_version?: string }) =>
     json<{ version: number; added: number; updated: number; removed: number }>(`/api/datasets/${enc(name)}/changes`, {
       method: "POST",
       body: JSON.stringify(body),
@@ -770,7 +1006,7 @@ export const api = {
   publishedPrompts: () => json<{ prompts: PublishedPrompt[] }>("/api/playground/prompts").then((r) => r.prompts),
   playgroundPrompts: () => json<{ prompts: PublishedPrompt[]; development: DevPrompt[] }>("/api/playground/prompts"),
   cases: (promptName?: string) =>
-    json<{ cases: { case_id: string; label: string; inputs?: Record<string, any> }[] }>(
+    json<{ cases: { case_id: string; label: string; inputs?: JsonObject }[] }>(
       `/api/playground/cases${promptName ? `?prompt_name=${enc(promptName)}` : ""}`,
     ).then((r) => r.cases),
   useCases: () => json<{ use_cases: UseCase[] }>("/api/usecases").then((r) => r.use_cases),
@@ -782,7 +1018,7 @@ export const api = {
     json<Experiment>(`/api/experiments/${enc(id)}/label`, { method: "POST", body: JSON.stringify({ label }) }),
   assignExperiment: (id: string, org_id: string) =>
     json<Experiment>(`/api/experiments/${enc(id)}/assign`, { method: "POST", body: JSON.stringify({ org_id }) }),
-  scorerFormat: () => json<{ starters: Record<string, string>; schema: any; builtin: Record<string, string> }>("/api/scorers/format"),
+  scorerFormat: () => json<{ starters: Record<string, string>; schema: unknown; builtin: Record<string, string> }>("/api/scorers/format"),
   validateScorer: (content: string) =>
     json<{ valid: boolean; errors: string[]; name?: string; content?: string; fields?: ScorerFields }>("/api/scorers/validate", {
       method: "POST",
@@ -838,7 +1074,7 @@ export const api = {
   createUseCase: (body: { name: string; label: string } & UseCaseSettings) =>
     json<Experiment>("/api/usecases", { method: "POST", body: JSON.stringify(body) }),
   useCaseSettings: (name: string, body: UseCaseSettings) =>
-    json<any>(`/api/usecases/${enc(name)}/settings`, { method: "POST", body: JSON.stringify(body) }),
+    json<unknown>(`/api/usecases/${enc(name)}/settings`, { method: "POST", body: JSON.stringify(body) }),
   configurations: (useCase: string) => json<{ configurations: EvalConfiguration[] }>(`/api/usecases/${enc(useCase)}/configurations`),
   configurationOptions: (useCase: string) => json<ConfigurationOptions>(`/api/usecases/${enc(useCase)}/configurations/options`),
   saveConfiguration: (useCase: string, body: NewConfiguration) =>
@@ -846,14 +1082,14 @@ export const api = {
   runConfiguration: (useCase: string, id: string) =>
     json<{ jobs: JobStarted[] }>(`/api/usecases/${enc(useCase)}/configurations/${enc(id)}/run`, { method: "POST" }),
   archiveConfiguration: (useCase: string, id: string) =>
-    json<any>(`/api/usecases/${enc(useCase)}/configurations/${enc(id)}/archive`, { method: "POST" }),
+    json<unknown>(`/api/usecases/${enc(useCase)}/configurations/${enc(id)}/archive`, { method: "POST" }),
   unassignExperiment: (id: string) => json<Experiment>(`/api/experiments/${enc(id)}/unassign`, { method: "POST" }),
   dataset: (name: string) =>
     json<{
       spec: string;
       label: string;
       version: string;
-      records: { case_id: string; inputs: Record<string, any>; expectations: Record<string, any>; tags: Record<string, any> }[];
+      records: { case_id: string; inputs: JsonObject; expectations: Expectations; tags: RecordTags }[];
     }>(`/api/usecases/${enc(name)}/dataset`),
   promptUseCases: () => json<{ use_cases: PromptUseCase[]; notice: Notice | null }>("/api/prompts/usecases"),
   createPrompt: (body: { use_case: string; template: string; change_note: string }) =>
@@ -1491,7 +1727,7 @@ export type PromptVersion = {
 // deleted_versions: removed from the registry before retiring replaced deleting; their history stays.
 export type PromptVersions = {
   versions: PromptVersion[];
-  eval_runs: any[];
+  eval_runs: EvalRun[];
   deleted_versions?: { version: string; by: string | null; at: string | null }[];
   can_edit?: boolean;
   can_retire?: boolean;
@@ -1556,9 +1792,9 @@ export type UseCaseShape = {
 };
 export type DatasetRecord = {
   dataset_record_id?: string;
-  inputs: Record<string, any>;
-  expectations: Record<string, any>;
-  tags: Record<string, any>;
+  inputs: JsonObject;
+  expectations: Expectations;
+  tags: RecordTags;
 };
 // What a prompt of this use case must use and contain. name_taken: another organization has a prompt of this name.
 export type PromptUseCase = UseCaseShape & {
@@ -1580,9 +1816,9 @@ export type ScorerFields = {
   kind: "rubric" | "judge";
   description?: string;
   weight?: number;
-  criterion?: Record<string, any> & { type: string };
+  criterion?: { type: string; field?: string; fields?: string[]; value?: unknown; [key: string]: unknown };
   judge?: { type: string; guidelines?: string[]; instructions?: string };
-  examples: { expected: "pass" | "fail"; inputs?: any; outputs: any }[];
+  examples: { expected: "pass" | "fail"; inputs?: unknown; outputs: unknown }[];
 };
 type StudioReady = { can_draft: boolean; notice: Notice | null; prompt_version: string | null };
 export type StudioInfo = StudioReady & {
@@ -1679,9 +1915,9 @@ export type UseCase = {
   } | null;
   dataset: { label: string; version: string; cases: number; source: string; input_variables: string[]; expectation_keys: string[] };
   output_fields: string[];
-  hard_gates: Record<string, any>[];
-  rubric: Record<string, any>[];
-  judges: Record<string, any>;
+  hard_gates: (JsonObject & { name: string; type: string })[];
+  rubric: (JsonObject & { name: string; type: string; weight: number })[];
+  judges: JsonObject;
   scoring: { rubric_weight: number; judge_weight: number; pass_threshold: number };
 };
 // A use case is an MLflow experiment (ADR-030). kind: spec = defined in the evaluation specs; system = the
@@ -1837,16 +2073,16 @@ export type PublishedPrompt = {
 };
 
 /** The notice to show for any caught error (ApiError, a chat error event, a network failure, text). */
-export function noticeOf(e: any): Notice | string {
+export function noticeOf(e: unknown): Notice | string {
   if (e instanceof ApiError) return e.notice ?? e.detail;
   if (e && typeof e === "object" && "title" in e && "message" in e) return e as Notice;
-  const text = String(e?.message ?? e);
+  const text = String((e as { message?: unknown } | null | undefined)?.message ?? e);
   if (/failed to fetch|networkerror|load failed|network request failed/i.test(text)) return clientNotice(0)!;
   return text;
 }
 
 /** One line for places that show text only (toasts, inline checks); pages use <ErrorNotice>. */
-export function errorText(e: any): string {
+export function errorText(e: unknown): string {
   const n = noticeOf(e);
   return typeof n === "string" ? n : `${n.title}. ${n.message} ${n.action}`.trim();
 }

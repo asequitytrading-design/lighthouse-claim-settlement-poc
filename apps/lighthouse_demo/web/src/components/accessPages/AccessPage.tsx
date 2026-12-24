@@ -1,3 +1,7 @@
+// Access & roles and Organizations (ADR-028, items AC6, UM2 and UM4). People, group mappings and the audit of the
+// active organization, its settings (self-approval, AC13) and the platform roles; organizations for platform administrators.
+// Lists page on the server; every change goes through the API's rules (who manages whom, UM-D6; nobody changes their own
+// roles; every org keeps an admin).
 import { Pencil } from "lucide-react";
 import { useEffect, useState } from "react";
 import { access, RoleInfo } from "../../api";

@@ -1,3 +1,8 @@
+// Use cases (evaluation specs) and their golden sets, read-only: how each use case is scored
+// (blocking gates, weighted rubric, LLM judges, threshold) and the cases it is scored on.
+// Specs are reviewed config (config/evals/*.yaml); prompt authors cannot weaken them from the app.
+// A use case is an MLflow experiment (ADR-030): experiments assigned to the organization list here too,
+// and administrators get a second tab with every experiment (label, assign to an organization).
 import { useEffect, useState } from "react";
 import { api, UseCaseList } from "../../api";
 import { Tabs } from "../ui";
