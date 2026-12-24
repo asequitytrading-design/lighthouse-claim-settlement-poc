@@ -119,12 +119,12 @@ class Flaky:
 )
 def test_a_read_is_retried_once_on_a_lost_connection_and_nothing_else_is(sql, fails, message, runs, raises):
     services = _services()
-    engine = services._engine = Flaky(fails, message)
+    engine = services.sql._engine = Flaky(fails, message)
     if raises:
         with pytest.raises(RuntimeError):
-            services._warehouse(sql)
+            services.sql._warehouse(sql)
     else:
-        assert services._warehouse(sql) == []
+        assert services.sql._warehouse(sql) == []
     assert engine.runs == runs
 
 
@@ -147,7 +147,7 @@ def test_identical_reads_that_arrive_together_run_once():
         return [{"n": 1}]
 
     services = _services(query=slow)
-    assert _together(6, lambda: services._query("SELECT a FROM t")) == [[{"n": 1}]] * 6
+    assert _together(6, lambda: services.sql.query("SELECT a FROM t")) == [[{"n": 1}]] * 6
     assert len(ran) == 1
 
 
@@ -164,14 +164,14 @@ def test_a_read_after_a_write_never_gets_the_answer_from_before_it():
 
     services = _services(query=query, execute=lambda sql: None)
     first: list = []
-    thread = threading.Thread(target=lambda: first.append(services._query("SELECT a FROM t")))
+    thread = threading.Thread(target=lambda: first.append(services.sql.query("SELECT a FROM t")))
     thread.start()
     started.wait(5)
-    services._invalidate(None, "write")
-    assert services._query("SELECT a FROM t") == ["new"]
+    services.sql.invalidate(None, "write")
+    assert services.sql.query("SELECT a FROM t") == ["new"]
     go.set()
     thread.join(5)
-    assert first == [["old"]] and services._query("SELECT a FROM t") == ["new"]  # the old answer was not cached
+    assert first == [["old"]] and services.sql.query("SELECT a FROM t") == ["new"]  # the old answer was not cached
 
 
 def test_a_failed_shared_read_fails_every_caller_and_the_next_one_tries_again():
@@ -185,8 +185,8 @@ def test_a_failed_shared_read_fails_every_caller_and_the_next_one_tries_again():
 
     services = _services(query=query)
     with pytest.raises(RuntimeError):
-        services._query("SELECT a FROM t")
-    assert services._query("SELECT a FROM t") == []
+        services.sql.query("SELECT a FROM t")
+    assert services.sql.query("SELECT a FROM t") == []
 
 
 def test_the_engine_is_built_once_when_requests_arrive_together(monkeypatch):
@@ -202,7 +202,7 @@ def test_the_engine_is_built_once_when_requests_arrive_together(monkeypatch):
     monkeypatch.setattr(runtime, "warehouse_engine", build)
     monkeypatch.setattr(runtime, "platform_names", lambda profile: None)
     services = _services()
-    assert len({id(e) for e in _together(8, services._warehouse_engine)}) == 1 and len(built) == 1
+    assert len({id(e) for e in _together(8, services.sql.engine)}) == 1 and len(built) == 1
 
 
 def test_the_datasets_listing_loads_the_use_cases_once():

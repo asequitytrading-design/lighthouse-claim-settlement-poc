@@ -55,14 +55,14 @@ def _app_with(services: AppServices) -> FastAPI:
 
     @app.get("/api/orgs/{org_id}/things")
     def things(org_id: str):  # a sync route: it runs in the thread pool, like the real ones
-        services._query("SELECT 1 /* cached */", ttl=60)  # a miss, a statement
-        services._query("SELECT 1 /* cached */", ttl=60)  # a hit
-        services._query_fn("SELECT 2")  # a statement that is not cached
+        services.sql.query("SELECT 1 /* cached */", ttl=60)  # a miss, a statement
+        services.sql.query("SELECT 1 /* cached */", ttl=60)  # a hit
+        services.sql._query_fn("SELECT 2")  # a statement that is not cached
         return {"ok": True}
 
     @app.post("/api/write")
     def write():
-        services._cache["x"] = rt.__dict__.get("CachedQuery") or type("C", (), {})()  # something to evict
+        services.sql._cache["x"] = rt.__dict__.get("CachedQuery") or type("C", (), {})()  # something to evict
         services.execute_all(["INSERT 1", "INSERT 2", "INSERT 3"])
         return {"ok": True}
 
