@@ -377,3 +377,33 @@ def test_an_org_admin_gives_no_role_to_a_superadmin_by_file_or_by_hand():
         headers={"x-lighthouse-csrf": admin.client.cookies.get("lh_csrf")},
     )
     assert preview.status_code == 200 and preview.json()["rows"][0]["fault"] == "managed by a superadmin"
+
+
+# ------------------------------------------------------------------ the API stays responsive (X-86)
+@pytest.mark.parametrize("check", [True, False])
+def test_a_file_is_read_and_applied_off_the_event_loop(monkeypatch, check):
+    """Reading rows and writing people block; on the event loop every other request would wait for them."""
+    import asyncio
+
+    from lighthouse_poc.access.onboarding import OnboardingPlan
+
+    on_the_loop = {}
+
+    def watched(name, real):
+        def call(*args, **kwargs):
+            try:
+                asyncio.get_running_loop()
+                on_the_loop[name] = True
+            except RuntimeError:  # a worker thread: free to block
+                on_the_loop[name] = False
+            return real(*args, **kwargs)
+
+        return call
+
+    app, runtime, _ = _app()
+    admin = Person(app, "ap-admin")
+    monkeypatch.setattr(PeopleFile, "parse", watched("parse", PeopleFile.parse))
+    step = "check" if check else "apply"
+    monkeypatch.setattr(OnboardingPlan, step, watched(step, getattr(OnboardingPlan, step)))
+    assert _upload(admin, AP, _file("new.person@example.com,New Person,developer"), check=check).status_code == 200
+    assert on_the_loop == {"parse": False, step: False}

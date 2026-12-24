@@ -205,7 +205,8 @@ def install_people_routes(
 
     # registered before ``people/{principal_id}``, which would take "import" for a person's ID
     @app.post("/api/access/orgs/{org_id}/people/import")
-    async def import_people(org_id: str, request: Request, file: UploadFile = File(...), check: int = Query(default=0)):
+    def import_people(org_id: str, request: Request, file: UploadFile = File(...), check: int = Query(default=0)):
+        # a plain function: it runs in a worker thread, so a large file holds nobody else up (X-86)
         ctx = ready(request)
         org = runtime.admin.visible_org(ctx.principal, org_id)
         actor = ctx.principal
@@ -214,7 +215,7 @@ def install_people_routes(
             declared = int(request.headers.get("content-length") or 0)
             if declared > MAX_BYTES + 16 * 1024:  # the file plus the multipart framing
                 raise PeopleFileInvalid(f"The file is larger than {MAX_BYTES // 1024} KB.", "too_large")
-            rows = PeopleFile.parse(await file.read(MAX_BYTES + 1))
+            rows = PeopleFile.parse(file.file.read(MAX_BYTES + 1))
         except PeopleFileInvalid as exc:
             runtime.store.record_event("person.import", actor.principal_id, org_id, "file", None, "deny", exc.reason)
             LOG.info(
