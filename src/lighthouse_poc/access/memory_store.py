@@ -337,13 +337,14 @@ class MemoryAccessStore:
 
     def retire_resource(self, resource_type, resource_name, actor) -> None:
         self.resources.setdefault((resource_type, resource_name), (DEFAULT_ORG_ID, None))
-        self.retired = {**getattr(self, "retired", {}), (resource_type, resource_name): actor}
+        self.retired = {**getattr(self, "retired", {}), (resource_type, resource_name): (actor, self.clock())}
 
     def resource_status(self, resource_type, resource_name):
         if (resource_type, resource_name) not in self.resources:
             return None
-        actor = getattr(self, "retired", {}).get((resource_type, resource_name), False)
-        return {"status": "active" if actor is False else "retired", "retired_at": None, "retired_by": actor or None}
+        retired = getattr(self, "retired", {}).get((resource_type, resource_name))
+        actor, at = retired or (None, None)
+        return {"status": "retired" if retired else "active", "retired_at": at, "retired_by": actor}
 
     def resource_map(self, resource_type: str) -> dict[str, tuple[str, str | None]]:
         return {n: v for (t, n), v in self.resources.items() if t == resource_type}
@@ -452,7 +453,7 @@ class MemoryAccessStore:
                 "action": action,
                 "org_id": org_id,
                 "target_type": target_type,
-                "target_id": target_id,
+                "target_id": None if target_id is None else str(target_id)[:200],  # as the SQL store keeps it
                 "outcome": outcome,
                 "reason": reason,
                 "request_id": request_id,

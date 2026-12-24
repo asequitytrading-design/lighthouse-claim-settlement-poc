@@ -21,7 +21,7 @@ from .signin import SignInService
 from .store import AccessStore
 
 if TYPE_CHECKING:
-    from .memory_store import MemoryAccessStore
+    from .ports import AccessStorePort
 
 
 @dataclass
@@ -30,7 +30,7 @@ class AccessRuntime:
     catalog: RoleCatalog
     authorizer: Authorizer
     provider: IdentityProvider | None
-    store: "AccessStore | MemoryAccessStore | None" = None
+    store: "AccessStorePort | None" = None
     signin: SignInService | None = None
     admin: AccessAdmin | None = None
     seed: "DevDirectory | None" = None  # orgs + group mappings to write for ``seed_issuer``
