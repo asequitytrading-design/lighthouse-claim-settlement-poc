@@ -568,6 +568,14 @@ export const api = {
       body: JSON.stringify(body),
     }),
   modelImpact: (key: string) => json<Impact>(`/api/platform/models/${enc(key)}/impact`),
+  modelDependents: (key: string, q: { kind?: DependentKind | null; limit: number; offset: number }) =>
+    json<ModelDependents>(
+      `/api/platform/models/${enc(key)}/dependents?${new URLSearchParams({
+        ...(q.kind ? { kind: q.kind } : {}),
+        limit: String(q.limit),
+        offset: String(q.offset),
+      })}`,
+    ),
   modelRegister: (limit: number, offset: number, filters: { q?: string; status?: string; provider?: string } = {}) => {
     const q = new URLSearchParams({ limit: String(limit), offset: String(offset) });
     for (const [k, v] of Object.entries(filters)) if (v) q.set(k, v);
@@ -1105,6 +1113,35 @@ export type ModelInfo = {
   allowed: { state: "allowed" | "not_allowed" | "cannot_tell"; reason: string } | null; // null: the register is off
   retire_note: string | null;
 }; // why it cannot be retired now
+/** Who depends on a model (MM2): one row per thing that uses it; only the person's own organization's rows. */
+export type DependentKind = "agent" | "default" | "configuration" | "published_prompt";
+export type ModelDependent = {
+  kind: DependentKind;
+  id: string;
+  name: string;
+  used_as: string; // model | judge | model_and_judge | follows_default | default_chat | default_app | default_judge | embeddings
+  use_case_id: string | null;
+  org_id: string | null; // null: the whole platform (a default)
+  org_name: string | null;
+  owner: string | null;
+  version: string | null;
+  agent_id: string | null;
+  blocks_retire: boolean;
+  replaceable: boolean; // an upgrade can replace it (app chat models only)
+  note: string | null;
+  prompt_hidden?: boolean; // a published prompt not shared with the person: counted, its name and version not sent
+};
+export type ModelDependents = {
+  model_key: string;
+  rows: ModelDependent[];
+  total: number;
+  limit: number;
+  offset: number;
+  counts: Record<DependentKind, number>;
+  blocks_retire: number;
+  missing: string[]; // agents | configurations | published_prompts: parts that could not be read
+  by_org: { org_id: string; name: string | null; count: number }[] | null; // catalog editors only
+};
 export type RegisterChoice = {
   register_id: string;
   label: string;
