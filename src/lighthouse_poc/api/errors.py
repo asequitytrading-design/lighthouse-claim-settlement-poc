@@ -315,6 +315,15 @@ RULES: tuple[ErrorRule, ...] = (
     ),
     # ---- the AI gateway's settings (ADR-039)
     ErrorRule(
+        "model_notices_unreadable",
+        503,
+        "The model notices could not be read",
+        "The notices of models are kept in the platform tables, which did not answer, so nothing was changed.",
+        f"Please try again in a minute. If it keeps happening, please contact {ADMIN} and mention the reference below.",
+        retryable=True,
+        patterns=(r"notices could not be read",),
+    ),
+    ErrorRule(
         "gateway_admin_off",
         409,
         "The gateway is managed elsewhere",
@@ -492,6 +501,14 @@ RULES: tuple[ErrorRule, ...] = (
         "Please reload the golden dataset and make your change again.",
         types=("DatasetChanged",),
     ),
+    ErrorRule(  # before dataset_not_saved: a subclass of it
+        "dataset_edit_undone",
+        503,
+        "Your change to the golden dataset was not saved",
+        "The change did not reach the storage. The records are as they were before it.",
+        "Please reload the golden dataset and make your change again.",
+        types=("DatasetEditUndone",),
+    ),
     ErrorRule(
         "dataset_not_saved",
         503,
@@ -500,6 +517,14 @@ RULES: tuple[ErrorRule, ...] = (
         f"Please try again in a moment. If it continues, please let {ADMIN} know and mention the reference below.",
         retryable=True,
         types=("DatasetNotSaved",),
+    ),
+    ErrorRule(
+        "dataset_not_restored",
+        500,
+        "The golden dataset was only partly changed",
+        "The change failed part way and some records could not be put back, so records may be missing.",
+        f"Please check the records before using this dataset, and let {ADMIN} know with the reference below.",
+        types=("DatasetNotRestored",),
     ),
     ErrorRule(
         "scorer_store_unavailable",

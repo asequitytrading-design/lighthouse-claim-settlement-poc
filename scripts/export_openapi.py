@@ -62,6 +62,14 @@ def contract(node, key: str | None = None):
     return node
 
 
+def no_workspace() -> None:
+    """Building the app starts background reads of the platform store. Run by hand, they must not sign in to a
+    Databricks workspace with the developer's own configuration: a schema export needs no workspace."""
+    for name in [n for n in os.environ if n.startswith("DATABRICKS_")]:
+        del os.environ[name]
+    os.environ["DATABRICKS_CONFIG_FILE"] = os.devnull
+
+
 def live_schema() -> dict:
     os.environ.setdefault("MLFLOW_DISABLE_AGENT_HINT", "1")
     src = str(ROOT / "src")
@@ -89,6 +97,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--check", action="store_true", help="Compare with the committed schema; write nothing")
     args = parser.parse_args()
+    no_workspace()
     if args.check:
         if not TARGET.exists() or not is_current(TARGET.read_text(encoding="utf-8")):
             print(

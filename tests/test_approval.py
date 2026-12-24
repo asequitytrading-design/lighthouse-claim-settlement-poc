@@ -38,10 +38,17 @@ def run(version="2", verdict=READY, gate_rate=1.0, status="FINISHED", kind="eval
                 "judge_model": "judge",
                 "dataset": "golden.jsonl",
                 "dataset_version": "1.0.0",
+                "dataset_cases": "11",
+                "dataset_total_cases": "11",
+                "judges_required": "safety,correctness",
                 "git_commit": "abc123",
             },
             tags={"lighthouse.kind": kind, "lighthouse.verdict": verdict},
-            metrics={"lighthouse/hard_gate_pass_rate": gate_rate, "lighthouse/combined_score": 0.91},
+            metrics={
+                "lighthouse/hard_gate_pass_rate": gate_rate,
+                "lighthouse/combined_score": 0.91,
+                "lighthouse/judge_errors": 0.0,
+            },
         ),
     )
 
@@ -70,6 +77,28 @@ def test_ready_run_of_the_same_version_passes_all_checks():
 )
 def test_approval_is_refused_without_matching_evidence(p, r, current, expected):
     assert failed(evidence_checks(p, r, current, APPROVE)) == expected
+
+
+@pytest.mark.parametrize(
+    "params,metrics,expected",
+    [
+        ({"dataset_cases": "2"}, {}, {"whole_dataset"}),  # a --limit run
+        ({"dataset_total_cases": None}, {}, {"whole_dataset"}),  # recorded before the size was
+        ({"judge_model": "not used"}, {}, {"judges_complete"}),  # a quick check
+        ({}, {"lighthouse/judge_errors": 1.0}, {"judges_complete"}),
+        ({}, {"lighthouse/judge_errors": None}, {"judges_complete"}),
+        ({"judges_required": None}, {}, {"judges_complete"}),  # recorded before the judges were
+        ({"judges_required": "none", "judge_model": "not used"}, {}, set()),  # the spec has no judge
+    ],
+)
+def test_approval_needs_the_whole_dataset_and_every_required_judge(params, metrics, expected):
+    evidence = run()
+    for values, changes in ((evidence.data.params, params), (evidence.data.metrics, metrics)):
+        values.update(changes)
+        for key in [k for k, v in changes.items() if v is None]:
+            del values[key]
+    assert failed(evidence_checks(prompt(), evidence, SPEC.scorer_version, APPROVE)) == expected
+    assert failed(evidence_checks(prompt(), evidence, SPEC.scorer_version, REJECT)) == set()
 
 
 def _spec_with(tmp_path, name, *changes):
@@ -144,6 +173,10 @@ class FakeClient:
 
     def set_tag(self, run_id, key, value):
         self.run_tags[key] = value
+
+    def get_prompt_version(self, name, version):
+        found = {key: v for (n, ver, key), v in self.version_tags.items() if (n, ver) == (name, str(version))}
+        return SimpleNamespace(tags=found)
 
     def set_prompt_version_tag(self, name, version, key, value):
         self.version_tags[(name, version, key)] = value

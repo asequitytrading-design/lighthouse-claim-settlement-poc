@@ -102,7 +102,8 @@ def test_the_model_list_is_fetched_in_one_place():
 
 def test_home_cards_are_planned_from_the_features_and_cancelled_on_leaving():
     home = _src("components/Home.tsx")
-    assert "homeLoads(" in home and "startLoad(" in home
+    assert "homeLoads(" in home and "returnqueued(fetcher" in home  # the effect returns the load's cancel
+    assert "startLoad(" in _src("lib/loadQueue.ts") and "cancel?.()" in _src("lib/loadQueue.ts")  # X-109
     assert "api.health" not in home
 
 

@@ -21,7 +21,6 @@ organization's person or organization answers "not found". Logs carry principal 
 
 from __future__ import annotations
 
-import logging
 from datetime import datetime
 from typing import Iterable
 
@@ -29,10 +28,11 @@ from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from .. import dataset_jobs
 from ..access.admin import holds_platform_role
 from ..access.errors import NotSignedIn, PermissionDenied
-from ..access.moves import MovePlan, prompt_names
 from ..access.model import Binding, Principal, Resource, Scope, ScopeType
+from ..access.moves import MovePlan, prompt_names
 from ..access.onboarding import (
     MAX_BYTES,
     OnboardingPlan,
@@ -46,10 +46,10 @@ from ..access.onboarding import (
 )
 from ..access.people import PeopleManagedByOrgAdmin
 from ..access.runtime import AccessRuntime
-from .. import dataset_jobs
-from ..jobs.errors import JobNotFound
-from .job_routes import job_started, requester_of
 from ..impact import Impact, count, named
+from ..jobs.errors import JobNotFound
+from ..logging_config import get_logger
+from .job_routes import job_started, requester_of
 
 _NEXT = {
     "self_change": "ask another superadmin",
@@ -60,7 +60,7 @@ _NEXT = {
     "org_suspended": "choose an active organization",
 }
 
-LOG = logging.getLogger(__name__)
+LOG = get_logger(__name__)
 ROLE = r"^[a-z_]{2,40}$"
 
 
@@ -205,7 +205,8 @@ def install_people_routes(
 
     # registered before ``people/{principal_id}``, which would take "import" for a person's ID
     @app.post("/api/access/orgs/{org_id}/people/import")
-    async def import_people(org_id: str, request: Request, file: UploadFile = File(...), check: int = Query(default=0)):
+    def import_people(org_id: str, request: Request, file: UploadFile = File(...), check: int = Query(default=0)):
+        # a plain function: it runs in a worker thread, so a large file holds nobody else up (X-86)
         ctx = ready(request)
         org = runtime.admin.visible_org(ctx.principal, org_id)
         actor = ctx.principal
@@ -214,7 +215,7 @@ def install_people_routes(
             declared = int(request.headers.get("content-length") or 0)
             if declared > MAX_BYTES + 16 * 1024:  # the file plus the multipart framing
                 raise PeopleFileInvalid(f"The file is larger than {MAX_BYTES // 1024} KB.", "too_large")
-            rows = PeopleFile.parse(await file.read(MAX_BYTES + 1))
+            rows = PeopleFile.parse(file.file.read(MAX_BYTES + 1))
         except PeopleFileInvalid as exc:
             runtime.store.record_event("person.import", actor.principal_id, org_id, "file", None, "deny", exc.reason)
             LOG.info(

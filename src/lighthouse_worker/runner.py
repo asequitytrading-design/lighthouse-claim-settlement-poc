@@ -32,9 +32,11 @@ from typing import Any, Callable
 from lighthouse_poc.jobs import JobContext, JobKindRegistry, JobResult, JobService, Requester
 from lighthouse_poc.jobs.context import JobCancelRequested, WorkerStopping
 from lighthouse_poc.jobs.errors import NOTICE_TIMED_OUT, JobPayloadInvalid, UnknownJobKind
+from lighthouse_poc.logging_config import get_logger
 from lighthouse_poc.usage import org_scope
 
 from .metrics import WorkerMetrics
+from lighthouse_poc import telemetry
 
 
 class Outcome(str, Enum):
@@ -75,7 +77,7 @@ class JobRunner:
         self.service = service
         self.kinds = kinds
         self.profile = profile
-        self.logger = logger or logging.getLogger("lighthouse_poc.worker")
+        self.logger = logger or get_logger("lighthouse_poc.worker")
         self.metrics = metrics or WorkerMetrics()
         self.hold_delay = hold_delay
         self.cancel_check = cancel_check
@@ -112,6 +114,17 @@ class JobRunner:
             return Verdict(Outcome.DONE, reason="runner_error")
 
     async def _run(
+        self,
+        job_id: str,
+        payload: bytes | None,
+        engine_cancelled: Callable[[], bool],
+        stopping: Callable[[], bool] = lambda: False,
+    ) -> Verdict:
+        parent = _traceparent(payload)
+        with telemetry.span("job", "job", parent=parent, new_trace=True, report_slow=False):
+            return await self._run_job(job_id, payload, engine_cancelled, stopping)
+
+    async def _run_job(
         self,
         job_id: str,
         payload: bytes | None,
@@ -201,7 +214,7 @@ class JobRunner:
             back = await self._call(self.service.hand_back, job_id)
             if back is not None and not back.status.open:  # cancelled by its person meanwhile: nothing to hand on
                 self.metrics.finished(kind.name, back.status.value, time.monotonic() - started)
-                self.logger.info(f"job {back.status.value}, worker stopping", extra=log)
+                self.logger.info("job_stopped_with_worker", extra={**log, "status": back.status.value})
                 return Verdict(Outcome.DONE, reason=back.status.value)
             self.metrics.finished(kind.name, "handed_back")
             self.logger.info("job handed back, worker stopping", extra=log)
@@ -228,7 +241,9 @@ class JobRunner:
         done = await self._call(self.service.succeed, job_id, result=result, result_ref=ref)
         status = done.status.value  # "cancelled" when a cancel won the race: the result is not kept
         self.metrics.finished(kind.name, status, time.monotonic() - started)
-        self.logger.info(f"job {status}", extra={**log, "duration_s": round(time.monotonic() - started, 3)})
+        self.logger.info(
+            "job_finished", extra={**log, "status": status, "duration_s": round(time.monotonic() - started, 3)}
+        )
         return Verdict(Outcome.DONE, reason=status)
 
     async def _end(self, job, status: str, started: float, log: dict, notice: str = "job_failed") -> Verdict:
@@ -238,17 +253,38 @@ class JobRunner:
             ended = await self._call(self.service.fail, job.job_id, notice)
         status = ended.status.value  # as stored: a finished job is never overwritten
         self.metrics.finished(job.kind, status, time.monotonic() - started)
-        self.logger.info(f"job {status}", extra={**log, "duration_s": round(time.monotonic() - started, 3)})
+        self.logger.info(
+            "job_finished", extra={**log, "status": status, "duration_s": round(time.monotonic() - started, 3)}
+        )
         return Verdict(Outcome.DONE, reason=status)
 
     async def _watch_cancel(self, job_id: str, asked: asyncio.Event) -> None:
         """A cancel asked through the API sets ``cancel_requested`` on our row; the handler sees it at its next
-        safe point (cooperative: a thread cannot be stopped from outside)."""
+        safe point (cooperative: a thread cannot be stopped from outside). A database that does not answer for a
+        moment is logged and asked again: the watching goes on for as long as the job runs (X-84)."""
+        answering = True
         while not asked.is_set():
             await asyncio.sleep(self.cancel_check)
-            job = await self._call(self.service.peek, job_id)
+            try:
+                job = await self._call(self.service.peek, job_id)
+            except Exception as exc:  # noqa: BLE001 - said once per outage; the next check asks again
+                if answering:
+                    self.logger.warning(
+                        "job_cancel_check_failed", extra={"job_id": job_id, "error_type": type(exc).__name__}
+                    )
+                answering = False
+                continue
+            answering = True
             if job is None or job.cancel_requested or not job.status.open:
                 asked.set()
+
+
+def _traceparent(payload: bytes | None) -> str | None:
+    try:
+        body = json.loads(payload or b"{}")
+    except ValueError:  # an unreadable payload is reported by the job itself
+        return None
+    return body.get("traceparent") if isinstance(body, dict) else None
 
 
 def _decode(payload: bytes | None) -> dict:

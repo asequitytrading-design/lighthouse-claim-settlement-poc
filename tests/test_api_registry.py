@@ -75,10 +75,17 @@ class Store:
                     "judge_model": "judge",
                     "dataset": "golden",
                     "dataset_version": "1.0.0",
+                    "dataset_cases": "6",
+                    "dataset_total_cases": "6",
+                    "judges_required": "safety",
                     "git_commit": "abc",
                 },
                 tags={"lighthouse.kind": "eval", "lighthouse.verdict": verdict},
-                metrics={"lighthouse/hard_gate_pass_rate": gate_rate, "lighthouse/combined_score": 0.9},
+                metrics={
+                    "lighthouse/hard_gate_pass_rate": gate_rate,
+                    "lighthouse/combined_score": 0.9,
+                    "lighthouse/judge_errors": 0.0,
+                },
             ),
         )
 
@@ -615,7 +622,7 @@ def test_stale_window_is_served_at_once_and_refreshed_in_background():
     client, _, seen, _ = _client()
     services = client.services
     client.get("/api/dashboard")
-    for entry in services._cache.values():
+    for entry in services.sql._cache.values():
         entry.expires = 0  # expire everything
     before = len(seen)
     assert client.get("/api/dashboard").json()["kpis"]["calls"] == 3  # served from the stale cache

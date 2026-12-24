@@ -23,15 +23,15 @@ from lighthouse_poc.config import Profile, load_profile
 from lighthouse_poc.jobs import (
     REGISTRY,
     SCHEDULES,
-    ScheduleRegistry,
-    build_schedule_store,
     InMemoryJobQueue,
     JobKindRegistry,
     JobService,
+    ScheduleRegistry,
     build_job_access,
     build_job_service,
+    build_schedule_store,
 )
-from lighthouse_poc.logging_config import configure_logging
+from lighthouse_poc.logging_config import configure_logging, get_logger
 from lighthouse_poc.platform.live import live_profile
 from lighthouse_poc.platform.ops_store import OpsStore
 
@@ -41,8 +41,9 @@ from .health import serve_health
 from .metrics import WorkerMetrics
 from .runner import JobRunner
 from .scheduler import Scheduler
+from lighthouse_poc import telemetry
 
-LOG = logging.getLogger("lighthouse_poc.worker")
+LOG = get_logger("lighthouse_poc.worker")
 KIND_MODULES: tuple[str, ...] = (
     "lighthouse_poc.platform.ops_jobs",
     "lighthouse_poc.eval_jobs",
@@ -173,7 +174,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m lighthouse_worker", description="Run background jobs.")
     parser.add_argument("--profile", help="profile name (default: LIGHTHOUSE_PROFILE)")
     args = parser.parse_args(argv)
-    configure_logging()
+    configure_logging(queued=True, service="lighthouse-worker")
+    telemetry.instrument_mlflow()
     profile = live_profile(load_profile(args.profile), LOG)  # models and the Kong connection saved in the app
     use_mlflow(profile)
     if profile.worker.mode == "off":

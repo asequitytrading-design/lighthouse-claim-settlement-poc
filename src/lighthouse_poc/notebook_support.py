@@ -62,7 +62,7 @@ def run_cli(args: list[str], profile: str | None = None, echo: bool = True, main
         code = int(exc.code or 0)
     result = CliResult(command, int(code or 0), buffer.getvalue())
     if echo:
-        print(f"$ {command}\n{result.output}" + (f"[exit code {result.exit_code}]" if result.exit_code else ""))
+        print(f"$ {command}\n{result.output}" + (f"[exit code {result.exit_code}]" if result.exit_code else ""))  # noqa: T201 (a notebook cell's output)
     return result
 
 

@@ -22,19 +22,22 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from dataclasses import asdict
 from typing import Any, Callable
 
 from .access.sod import AUTHOR_TAG
-from .approval import APPROVE, PUBLISHED_ALIAS, REJECT, TAG, ApprovalService, evidence_checks, record_decision
+from .approval import APPROVE, PUBLISHED_ALIAS, REJECT, RETIRED_TAG, TAG, ApprovalService, record_decision
 from .config import Profile
 from .exceptions import ConfigurationError, PromptRegistryError, PromptRetireRefused, PromptVersionNotFound
 from .model_names import current_model_name
+from .release import ReleaseDecisionService
 from .prompts import PromptResolver, ResolvedPrompt, chat_template, from_prompt_version
 
 PUBLISHED, APPROVED, REJECTED, PENDING, RETIRED = "published", "approved", "rejected", "pending review", "retired"
-RETIRED_TAG = "lighthouse_retired"  # version tag: who retired it and when (ADR-037); retired is final
 DELETED_TAG = "lighthouse_deleted_v"  # prompt tag per deleted version: who and when (the history stays)
 
 
@@ -60,6 +63,9 @@ def _millis(timestamp) -> int | None:
 
 def short_name(name: str) -> str:
     return name.rsplit(".", 1)[-1]
+
+
+PROMPT_READS = 4  # prompts read at the same time for a list
 
 
 class PromptRegistryService:
@@ -93,6 +99,7 @@ class PromptRegistryService:
         self._eval_runs = eval_runs or (lambda name, version: [])
         self._recorder = recorder or record_decision
         self._ttl, self._cache = ttl, {}
+        self._refresh_lock, self._refreshing, self._generation = threading.Lock(), False, 0
         self._evidence = evidence  # enqueues an approval's evidence as a job (Q10); None: recorded inline
         self.last_recording: dict = {}
 
@@ -114,12 +121,22 @@ class PromptRegistryService:
         hit = self._cache.get(key)
         if hit and hit[0] > time.monotonic():
             return hit[1]
+        generation = self._generation
         value = fn()
-        self._cache[key] = (time.monotonic() + self._ttl, value)
+        with self._refresh_lock:
+            if generation == self._generation:  # something changed while it was read: answer it, do not keep it
+                self._cache[key] = (time.monotonic() + self._ttl, value)
         return value
 
-    def invalidate(self) -> None:
-        self._cache.clear()
+    def invalidate(self, name: str | None = None) -> None:
+        """Drop what a change made old: everything, or only the changed prompt and the list it is part of."""
+        with self._refresh_lock:
+            self._generation += 1
+            if name is None:
+                self._cache.clear()
+                return
+            for key in (f"versions:{name}", f"deleted:{name}", "prompts"):
+                self._cache.pop(key, None)
 
     # ------------------------------------------------------------ reads
     def prompt_names(self) -> list[str]:
@@ -154,9 +171,12 @@ class PromptRegistryService:
         return self._cached(f"versions:{name}", lambda: self._versions(name))
 
     def _versions(self, name: str) -> list[dict]:
-        champion = self.champion(name)
+        found = self.registry.versions(name)
+        champion = next((str(v.version) for v in found if PUBLISHED_ALIAS in (getattr(v, "aliases", None) or [])), None)
+        if champion is None:  # not published, or a registry whose list carries no aliases
+            champion = self.champion(name) if found and not getattr(self.registry, "lists_aliases", False) else None
         rows = []
-        for v in self.registry.versions(name):
+        for v in found:
             version = str(v.version)
             tags = dict(getattr(v, "tags", None) or {})
             review = {k[len(TAG) :]: val for k, val in tags.items() if k.startswith(TAG)}
@@ -195,15 +215,39 @@ class PromptRegistryService:
         return rows
 
     def list_prompts(self) -> list[dict]:
-        return self._cached("prompts", self._list_prompts)
+        """An expired list is shown once more while it is read again in the background (X-111). After a change
+        there is no old list to show (``invalidate`` dropped it), so what a person just did is always there."""
+        hit = self._cache.get("prompts")
+        if hit is None:
+            return self._cached("prompts", self._list_prompts)
+        if hit[0] <= time.monotonic():
+            self._refresh_list()
+        return hit[1]
+
+    def _refresh_list(self) -> None:
+        with self._refresh_lock:
+            if self._refreshing:
+                return
+            self._refreshing, generation = True, self._generation
+
+        def refresh() -> None:
+            try:
+                listed = self._list_prompts()
+                with self._refresh_lock:
+                    if generation == self._generation:  # nothing changed while it was read
+                        self._cache["prompts"] = (time.monotonic() + self._ttl, listed)
+            except Exception as exc:  # the old list stays; the next request tries again
+                self.logger.warning("background_refresh_failed", extra={"error_type": type(exc).__name__})
+            finally:
+                self._refreshing = False
+
+        threading.Thread(target=refresh, name="prompt-list-refresh", daemon=True).start()
 
     def _list_prompts(self) -> list[dict]:
         listed = []
-        for name in self.prompt_names():
-            try:
-                versions = self.versions(name)
-            except PromptRegistryError as exc:
-                listed.append({"name": name, "short_name": short_name(name), "error": str(exc)})
+        for name, versions, error in self._versions_of(self.prompt_names()):
+            if error is not None:
+                listed.append({"name": name, "short_name": short_name(name), "error": error})
                 continue
             published = next((v for v in versions if v["status"] == PUBLISHED), None)
             approved = [v["version"] for v in versions if v["status"] in (PUBLISHED, APPROVED)]
@@ -225,6 +269,21 @@ class PromptRegistryService:
                 }
             )
         return listed
+
+    def _versions_of(self, names: list[str]) -> list[tuple[str, list[dict], str | None]]:
+        """``(name, versions, error)`` of each prompt, a few prompts read at a time."""
+
+        def read(name: str) -> tuple[str, list[dict], str | None]:
+            try:
+                return name, self.versions(name), None
+            except PromptRegistryError as exc:
+                return name, [], str(exc)
+
+        if len(names) < 2:
+            return [read(name) for name in names]
+        with ThreadPoolExecutor(max_workers=PROMPT_READS) as pool:
+            # each thread keeps the request's context: its trace and its timing
+            return [done.result() for done in [pool.submit(copy_context().run, read, name) for name in names]]
 
     def review_queue(self, recent: int = 20) -> dict:
         """Review & publish page (spec-workspace-v2 A3): across every prompt, the versions waiting
@@ -397,7 +456,7 @@ class PromptRegistryService:
 
         tags.update(author_tags(author_principal))  # separation of duties (ADR-028, AC8)
         ref = self.registry.register(name, content, change_note.strip(), tags)
-        self.invalidate()
+        self.invalidate(name)
         self._registered(name)
         self.logger.info(
             "prompt_registered_from_app",
@@ -515,7 +574,7 @@ class PromptRegistryService:
                     self.registry.delete_alias(name, alias)
             self._mark_retired(name, wanted, user)
         finally:
-            self.invalidate()  # also after a partial failure: show what is left
+            self.invalidate(name)  # also after a partial failure: show what is left
         for version in wanted:
             self.logger.info(
                 "prompt_version_retired_from_app",
@@ -585,7 +644,7 @@ class PromptRegistryService:
                 self.registry.delete_alias(name, alias)
             self._mark_retired(name, [r["version"] for r in rows if r["status"] != RETIRED], user)
         finally:
-            self.invalidate()
+            self.invalidate(name)
         self.logger.info(
             "prompt_retired_from_app",
             extra={"prompt_name": name, "versions": len(rows), "kpi_name": "prompts_retired_from_app", "kpi_value": 1},
@@ -609,18 +668,20 @@ class PromptRegistryService:
             return False
 
     # ------------------------------------------------------------ review gate
-    def _evaluate(self, name: str, version: str, run_id: str, decision: str, user=None):
-        from .platform.eval_configs import current_scorer_version
-
-        service = self.approval_service(user)
-        run = service.get_run(run_id)
-        prompt = PromptResolver(self.registry, name).resolve(str(version))
-        current = current_scorer_version(run.data.params, self._eval_configs)
-        return service, run, prompt, evidence_checks(prompt, run, current, decision), current
+    def release_decisions(self, user: Callable[[], str] | None = None) -> ReleaseDecisionService:
+        """The release gate the app and ``lighthouse promote`` share (X-91), with the app's way to record evidence."""
+        return ReleaseDecisionService(
+            self.approval_service(user),
+            lambda name, reference: PromptResolver(self.registry, name).resolve(reference),
+            self._eval_configs,
+            evidence=self._record_evidence,
+            written=lambda record: self.invalidate(record.prompt_name),
+        )
 
     def review(self, name: str, version: str, run_id: str, decision: str = APPROVE) -> dict:
         """Evidence checks for a decision; writes nothing."""
-        _, run, _, checks, current = self._evaluate(name, version, run_id, decision)
+        assessment = self.release_decisions().assess(str(version), run_id, decision, name=name)
+        run, checks, current = assessment.run, assessment.checks, assessment.current_scorer_version
         params, metrics, tags = run.data.params, run.data.metrics, run.data.tags
         return {
             "decision": decision,
@@ -661,31 +722,26 @@ class PromptRegistryService:
         user: Callable[[], str] | None = None,
         principals: dict | None = None,
     ) -> dict:
-        if decision not in (APPROVE, REJECT):
-            raise ConfigurationError(f"decision must be {APPROVE} or {REJECT}")
-        service, run, prompt, checks, _ = self._evaluate(name, version, run_id, decision, user)
-        alias = PUBLISHED_ALIAS if decision == APPROVE and publish else None
-        record = service.build_record(prompt, run, decision, reviewer, rationale, alias, checks)
-        if principals:  # org, author and reviewer principal IDs (ADR-028, AC8)
-            from dataclasses import replace as _replace
-
-            record = _replace(record, **{k: v for k, v in principals.items() if v})
-        if not all(c.passed for c in checks):
+        service = self.release_decisions(user)
+        assessment = service.assess(str(version), run_id, decision, name=name)
+        proposal = service.prepare(
+            assessment, reviewer, rationale, PUBLISHED_ALIAS if publish else None, authorize=lambda _: principals
+        )
+        record, checks = proposal.record, assessment.checks
+        if not assessment.allowed:
             return {
                 "recorded": False,
                 "checks": [asdict(c) for c in checks],
                 "message": "The evidence does not support this decision. Nothing was written.",
             }
-        service.write(record)
-        self.invalidate()
-        evidence = self._record_evidence(record, run)
+        evidence = service.commit(proposal)
         return {
             "recorded": True,
             "record_id": record.record_id,
             "decision": record.decision,
             "reviewer": record.reviewer,
             "decided_at": record.decided_at,
-            "published": alias is not None,
+            "published": record.alias is not None,
             "previous_version": record.previous_alias_version,
             "checks": [asdict(c) for c in checks],
             **evidence,
@@ -693,7 +749,7 @@ class PromptRegistryService:
 
     def publish(self, name: str, version: str, user: Callable[[], str] | None = None) -> dict:
         result = self.approval_service(user).publish(name, str(version))
-        self.invalidate()
+        self.invalidate(name)
         return result
 
     def _record_evidence(self, record, run) -> dict:

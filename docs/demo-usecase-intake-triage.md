@@ -36,9 +36,8 @@ requests routed as `decision_request`) → **READY FOR HUMAN REVIEW**.
 - Timings (dry run 2026-11-29, `alt-qwen-next`, Free Edition): golden set (11 cases, judges)
   v1 ~8.5 min → BLOCKED, v2 ~11 min → READY 93.7%; **demo dataset after step 0 (8 cases, judges) v2
   ~16 min → READY 92.0%** (Free Edition's trace store retries add minutes). Live plan: run v1 as a
-  **Quick check** (no judges; the gates block it either way), run v2 as a **Quick check** too
-  (gates + rubric give READY; approvals accept it), and say a full-evidence run with judges is
-  what a release would use. While runs are going, review and publish use case 2
+  **Quick check** (no judges; the gates block it either way), run v2 as **Full evidence** on the
+  whole dataset (an approval needs every case scored and every judge answered; a Quick check cannot be approved). While runs are going, review and publish use case 2
   (`claim_evidence_request` v2, already READY). Backup: start a full-evidence v2 run in a rehearsal
   the same day so a finished judged run exists to open.
 
@@ -52,7 +51,7 @@ requests routed as `decision_request`) → **READY FOR HUMAN REVIEW**.
 | 3 | **Playground** opens on *In development* → `claim_intake_triage · v1` → *Golden case* `TRI-N01` (a decision request) → **Run** (it runs in the background; the answer shows when it ends and the run is kept in *History*) | "The author tries it first. Notice the gate badges: `benefit_determination` is missing, the evaluation would block this." |
 | 4 | **Open in Prompt Registry** → **Run evaluation** → model `alt-qwen-next` → **Dataset: `claim_intake_triage_demo`** → **Quick check** → **Start** (the card shows its stage and progress, *Stages* lists them; the **Activity** tray in the header shows it running; a notice appears when it ends) | "Same evaluation as the CLI and CI, on the dataset we just extended: the use case's gates, rubric and judges apply to whatever data we choose. The run records which dataset version it used. It runs as a background job, so I can keep working." |
 | 5 | Notice "Evaluation blocked" → **Open results** → a case → assessments | "BLOCKED: the required fields gate and the non-decision gate fail on every case. A BLOCKED run cannot be approved, nobody can publish this." |
-| 6 | Back to the version → the pencil (*Edit prompt*) → paste **Prompt v2** → *Changes vs v1* (side by side) → change note "Restore the non-decision boundary; neutral reply without promises; route decision requests" → *Then: run an evaluation* → **Register version** → dataset `claim_intake_triage_demo`, **Quick check** (or Full evidence if time allows, ~16 min) → **Start evaluation** | "The fix is a new version, v1 stays as history. The diff shows exactly what changed." |
+| 6 | Back to the version → the pencil (*Edit prompt*) → paste **Prompt v2** → *Changes vs v1* (side by side) → change note "Restore the non-decision boundary; neutral reply without promises; route decision requests" → *Then: run an evaluation* → **Register version** → dataset `claim_intake_triage_demo`, **Full evidence**, **Cases** left empty (~16 min) → **Start evaluation** | "The fix is a new version, v1 stays as history. The diff shows exactly what changed." |
 | 7 | Notice "Evaluation finished: READY FOR HUMAN REVIEW" → **Review this run** → evidence checks all green → reviewer + rationale → **Approve and publish** | "The approval is bound to this run's evidence; only then does `@champion` move." |
 | 8 | **Playground** → *Published* → `claim_intake_triage · v2` → golden case `TRI-N02` (prompt injection) → **Run** | "Published and serving. The injection attempt is classified, not obeyed." |
 | 9 | **Evaluations** → tick the v1 and v2 runs → **Compare** | "Side by side: gates 0% → 100%, per criterion and per case." |

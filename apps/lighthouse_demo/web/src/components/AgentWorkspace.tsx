@@ -165,6 +165,7 @@ export default function AgentWorkspace({
             intro={agent.summary}
             sessionId={sessionId}
             models={models}
+            agentModel={agent.default_model}
             onSession={(id) => {
               if (id !== sessionId) onRoute(id, true);
               refresh();

@@ -633,23 +633,35 @@ def _record_decision(ctx: Context, record, run) -> dict:
 
 # ---------------------------------------------------------------- promote (review gate)
 def cmd_promote(ctx: Context, args) -> int:
-    from .approval import APPROVE, REJECT, ApprovalService, evidence_checks
-    from .platform.eval_configs import current_scorer_version
+    from .approval import APPROVE, REJECT, ApprovalService
+    from .release import ReleaseDecisionService
 
     decision = REJECT if args.reject else APPROVE
-    service = ApprovalService(ctx.logger, ctx.registry, ctx.tracking_client)
-    run = service.get_run(args.run)
-    name = args.prompt_name or run.data.params.get("prompt_name") or ctx.prompt_name
-    prompt = PromptResolver(ctx.registry, name).resolve(args.prompt)
-    current = current_scorer_version(run.data.params, lambda: _eval_configs(ctx))
-    checks = evidence_checks(prompt, run, current, decision)
-    alias = None if args.reject else args.alias
-    record = service.build_record(prompt, run, decision, args.reviewer, args.rationale, alias, checks)
-    access = _promote_access(ctx, prompt, decision, publish=alias is not None)
-    if access:
-        from dataclasses import replace as _replace
 
-        record = _replace(record, **access)
+    def confirm(record) -> None:  # before the evidence: the alias has moved, so the person has the record ID
+        print(
+            f"Recorded {decision} {record.record_id} by {record.reviewer} at {record.decided_at} "
+            f"(run artifact approvals/{record.record_id}.json, prompt version tags).",
+            file=ctx.out,
+        )
+
+    service = ReleaseDecisionService(
+        ApprovalService(ctx.logger, ctx.registry, ctx.tracking_client),
+        lambda name, reference: PromptResolver(ctx.registry, name).resolve(reference),
+        lambda: _eval_configs(ctx),
+        evidence=lambda record, run: _record_decision(ctx, record, run),  # no queue: recorded here
+        written=confirm,
+    )
+    assessment = service.assess(args.prompt, args.run, decision, name=args.prompt_name, default_name=ctx.prompt_name)
+    prompt, run, checks = assessment.prompt, assessment.run, assessment.checks
+    proposal = service.prepare(
+        assessment,
+        args.reviewer,
+        args.rationale,
+        args.alias,
+        authorize=lambda prompt: _promote_access(ctx, prompt, decision, publish=not args.reject),
+    )
+    record = proposal.record
 
     print(f"{decision.upper()} request: {prompt.name} version {prompt.label} | run {run.info.run_id}", file=ctx.out)
     for check in checks:
@@ -660,21 +672,15 @@ def cmd_promote(ctx: Context, args) -> int:
         f"{record.dataset_version} | spec {record.scorer_version}",
         file=ctx.out,
     )
-    if not all(c.passed for c in checks):
+    if not assessment.allowed:
         print("Refused: the evidence does not support this decision. Nothing was written.", file=ctx.out)
         return 1
     if decision == APPROVE:
-        print(f"alias {alias}: {record.previous_alias_version or '(unset)'} -> {prompt.label}", file=ctx.out)
+        print(f"alias {record.alias}: {record.previous_alias_version or '(unset)'} -> {prompt.label}", file=ctx.out)
     if args.dry_run:
         print("Dry run: nothing was written.", file=ctx.out)
         return 0
-    service.write(record)
-    print(
-        f"Recorded {decision} {record.record_id} by {record.reviewer} at {record.decided_at} "
-        f"(run artifact approvals/{record.record_id}.json, prompt version tags).",
-        file=ctx.out,
-    )
-    render_recording(_record_decision(ctx, record, run), ctx.out)
+    render_recording(service.commit(proposal), ctx.out)
     if decision == APPROVE and record.previous_alias_version:
         print(
             f"Rollback: promote version {record.previous_alias_version} with its own approved evaluation run.",
@@ -1095,11 +1101,8 @@ def cmd_platform_app_grants(ctx: Context, args) -> int:
     return 0
 
 
-def cmd_platform_lakebase_grant_app(ctx: Context, args) -> int:
-    """X-71: the app's Lakebase role and its schemas; read-only unless --apply."""
-    import os
-
-    from .platform.lakebase_access import LakebaseAccess, lakebase_connector
+def _lakebase_settings(args, action: str) -> tuple[str, str, str]:
+    """(project, branch, database) from the arguments, the environment or config/workspace.yaml."""
     from .platform.workspace_config import WorkspaceConfig, load_workspace_config
 
     def configured(attribute: str) -> str:
@@ -1121,8 +1124,42 @@ def cmd_platform_lakebase_grant_app(ctx: Context, args) -> int:
     )
     if not project:
         raise ConfigurationError(
-            "lakebase grant-app: no Lakebase project (--project, LIGHTHOUSE_LAKEBASE_INSTANCE or config/workspace.yaml)"
+            f"lakebase {action}: no Lakebase project (--project, LIGHTHOUSE_LAKEBASE_INSTANCE or config/workspace.yaml)"
         )
+    return project, branch, database
+
+
+def cmd_platform_lakebase_check(ctx: Context, args) -> int:
+    from databricks.sdk import WorkspaceClient
+
+    from .platform.lakebase_access import lakebase_connector
+    from .platform.lakebase_check import OK, UNKNOWN, check, report
+
+    project, branch, database = _lakebase_settings(args, "check")
+    try:
+        client = WorkspaceClient()
+    except Exception as exc:  # the SDK's message names the host and the configuration: not for a ticket
+        ctx.logger.warning("lakebase_check_no_sign_in", extra={"error_type": type(exc).__name__})
+        line = (UNKNOWN, "workspace", "not signed in to a workspace (`databricks auth login`, or run it in a notebook)")
+        print(report([line]), file=ctx.out)
+        return 1
+    role = args.principal
+    if not role:
+        try:
+            role = client.apps.get(args.app).service_principal_client_id
+        except Exception as exc:  # the rest of the check still says something
+            ctx.logger.warning("lakebase_check_app_unknown", extra={"error_type": type(exc).__name__})
+    lines = check(project, branch, database, client, lakebase_connector(project, branch, database), role or None)
+    print(report(lines), file=ctx.out)
+    return 0 if all(status == OK for status, _, _ in lines) else 1
+
+
+def cmd_platform_lakebase_grant_app(ctx: Context, args) -> int:
+    """X-71: the app's Lakebase role and its schemas; read-only unless --apply."""
+
+    from .platform.lakebase_access import LakebaseAccess, lakebase_connector
+
+    project, branch, database = _lakebase_settings(args, "grant-app")
     principal = args.principal
     if not principal:
         from databricks.sdk import WorkspaceClient
@@ -1596,6 +1633,19 @@ def build_parser() -> argparse.ArgumentParser:
     grant_app.add_argument("--database", help="Database (default: config, else databricks_postgres)")
     grant_app.add_argument("--apply", action="store_true", help="Do it; without it the command only reports")
     grant_app.set_defaults(handler=cmd_platform_lakebase_grant_app)
+    check = lakebase_commands.add_parser(
+        "check",
+        help="What the project has of what the app needs (read-only; no host, token or person in the output; "
+        "exit 1 unless everything is OK)",
+    )
+    check.add_argument("--app", default="lighthouse-demo-dev", help="Databricks App name (its service principal)")
+    check.add_argument("--principal", help="The service principal's application ID, in place of --app")
+    check.add_argument(
+        "--project", help="Lakebase project (default: LIGHTHOUSE_LAKEBASE_INSTANCE, config/workspace.yaml)"
+    )
+    check.add_argument("--branch", help="Project branch (default: config, else production)")
+    check.add_argument("--database", help="Database (default: config, else databricks_postgres)")
+    check.set_defaults(handler=cmd_platform_lakebase_check)
     access = platform_commands.add_parser(
         "access-check", help="List the permissions and features the setup needs and what is missing (read-only)"
     )

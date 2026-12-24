@@ -33,6 +33,7 @@ from typing import Any, Callable, Iterator, Mapping
 
 from ..config import OpsStoreConfig
 from ..exceptions import ConfigurationError, LighthouseError
+from ..telemetry import instrument_engine
 
 SCRIPT_LOCATION = Path(__file__).with_name("alembic_ops")
 VERSION_TABLE = "ops_alembic_version"
@@ -193,7 +194,7 @@ class OpsStore:
         from sqlalchemy import create_engine
 
         if self.config.kind == "postgres":
-            return create_engine(sqlalchemy_url(self.config.url or ""), pool_pre_ping=True)
+            return instrument_engine(create_engine(sqlalchemy_url(self.config.url or ""), pool_pre_ping=True))
         target = self._lakebase()
 
         def connect():
@@ -202,7 +203,7 @@ class OpsStore:
             with self._forget_token_on_failure():
                 return psycopg.connect(**target, password=self._password(), sslmode="require")
 
-        return create_engine("postgresql+psycopg://", creator=connect, pool_pre_ping=True)
+        return instrument_engine(create_engine("postgresql+psycopg://", creator=connect, pool_pre_ping=True))
 
     def connect(self):
         """A psycopg connection in autocommit (PgQueuer's driver requires it); a transaction is opened explicitly

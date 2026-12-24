@@ -7,6 +7,7 @@ its own schema (our chain at head plus PgQueuer's tables) and drops it afterward
 import logging
 import os
 import threading
+import time
 import uuid
 
 import pytest
@@ -255,7 +256,11 @@ def test_a_change_made_by_another_process_reaches_the_stream_through_notify(ops)
                 break
             await asyncio.sleep(0.05)
         assert feed.wakeups.listening
-        assert not feed.wakeups.notified  # no NOTIFY yet on this connection: not yet trusted
+        for _ in range(50):  # the listener's own notification proves the path, with no job at all (X-110)
+            if feed.wakeups.notified:
+                break
+            await asyncio.sleep(0.05)
+        assert feed.wakeups.notified
         started = time.monotonic()
         await asyncio.to_thread(worker.start, job.job_id)
         try:
@@ -287,3 +292,59 @@ def test_a_kind_deduped_only_while_open_gives_its_key_up_when_it_succeeds(ops):
     jobs.start(run.job_id)
     jobs.succeed(run.job_id, result_ref="r")
     assert jobs.enqueue(Requester(*A), "evaluation.run", {"use_case": "w", "dataset": "1"}).job.job_id == run.job_id
+
+
+def test_a_job_waiting_at_a_restart_is_run_by_the_next_process(ops):
+    """X-107: what a store is for. One process takes the job and ends before any worker ran; a new one runs it."""
+    from dataclasses import replace
+
+    from lighthouse_poc.config import WorkerConfig, load_profile
+    from lighthouse_poc.jobs import (
+        JobKind,
+        JobKindRegistry,
+        JobService,
+        JobStatus,
+        PgQueuerJobQueue,
+        PostgresJobStore,
+        Requester,
+    )
+    from lighthouse_worker.embedded import EmbeddedWorker
+    from lighthouse_worker.main import build_worker
+
+    kinds = JobKindRegistry(
+        (JobKind("restart.check", Request, permission="eval.run", handler=lambda context, payload: {"done": True}),)
+    )
+
+    def process() -> JobService:  # nothing shared with an earlier one but the database
+        return JobService(PostgresJobStore(ops.connect, ops.schema), PgQueuerJobQueue(ops.schema, ops.prefix), kinds)
+
+    who = Requester(*A)
+    job = process().enqueue(who, "restart.check", {"use_case": "u", "dataset": "d"}).job
+    after = process()
+    profile = replace(
+        load_profile("local", env={}),
+        ops_store=ops.config,
+        worker=WorkerConfig(dequeue_timeout=0.1, heartbeat_timeout=1, idle_stop=0, schedules=False),
+    )
+    worker = EmbeddedWorker(build_worker(profile, service=after, kinds=kinds).engine)
+    worker.wake()
+    try:
+        deadline = time.monotonic() + 15
+        while after.get(who, job.job_id).status != JobStatus.SUCCEEDED and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert after.get(who, job.job_id).status == JobStatus.SUCCEEDED
+    finally:
+        worker.stop()
+    assert queue_rows(ops) == []
+
+
+def test_a_set_of_jobs_over_the_waiting_limit_leaves_no_row_and_no_queue_entry(ops):
+    """X-87 on the real tables and PgQueuer."""
+    from lighthouse_poc.jobs import Requester
+    from lighthouse_poc.jobs.errors import JobLimitReached
+    from lighthouse_poc.jobs.service import FairUse
+
+    jobs = service(ops, fair_use=FairUse(queued_per_person=1))
+    with pytest.raises(JobLimitReached):
+        jobs.enqueue_all(Requester(*A), "evaluation.run", [{"use_case": "uc1", "dataset": d} for d in ("a", "b")])
+    assert queue_rows(ops) == [] and jobs.list(Requester(*A)).total == 0

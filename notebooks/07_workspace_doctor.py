@@ -60,7 +60,7 @@
 
 # COMMAND ----------
 
-# MAGIC %pip install --quiet --upgrade "databricks-sdk" "pyyaml>=6"
+# MAGIC %pip install --quiet --upgrade "databricks-sdk>=0.95" "pyyaml>=6"
 
 # COMMAND ----------
 

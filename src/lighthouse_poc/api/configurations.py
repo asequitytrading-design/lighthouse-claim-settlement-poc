@@ -116,6 +116,15 @@ def install_configurations(app: FastAPI, services, runtime: AccessRuntime) -> No
             for p in listed
         ]  # never offer a retired one
 
+    def golden_of_another(dataset: str, org_id: str) -> bool:
+        """With access enforced, a golden set recorded for another organization (unrecorded: Platform Team's),
+        as on the dataset routes (X-77). ``golden:<use case>`` is the seed file in the repository, not a saved set."""
+        return (
+            runtime.enforced
+            and not dataset.startswith("golden:")
+            and locate(runtime.store, "dataset", dataset)[0] != org_id
+        )
+
     def datasets_of(use_case: str, org_id: str) -> list[dict]:
         """Saved versions that have their own copy of the records."""
         if not services.datasets_available():
@@ -123,6 +132,8 @@ def install_configurations(app: FastAPI, services, runtime: AccessRuntime) -> No
         store, found = services.datasets_service, []
         for d in store.list([use_case], strict=True):
             golden = d["name"] == store.golden_name(use_case)
+            if golden and golden_of_another(d["name"], org_id):
+                continue
             # names only share a prefix: "intake" would also find the sets of "intake_triage"
             if not golden and (
                 runtime.store is None
@@ -200,7 +211,12 @@ def install_configurations(app: FastAPI, services, runtime: AccessRuntime) -> No
         from ..prompt_eval import check_variables
         from ..prompts import PromptResolver
 
-        ready = configs().prepare(configs().get(org_of(name), name, config_id))
+        saved = configs().get(org_of(name), name, config_id)
+        if golden_of_another(saved.dataset_name, saved.org_id):  # before any record is read
+            raise EvalConfigInvalid(
+                ["golden dataset: it is not available to your organization; save a configuration with one of your own"]
+            )
+        ready = configs().prepare(saved)
         config = ready.config
         if not works_on(request)(config.prompt_name):
             raise HTTPException(
@@ -226,9 +242,9 @@ def install_configurations(app: FastAPI, services, runtime: AccessRuntime) -> No
         from .job_routes import job_started, requester_of
 
         who = requester_of(request)
-        jobs = [
-            services.start_evaluation(
-                who,
+        jobs = services.start_evaluations(  # all of them or none: a waiting limit leaves nothing queued (X-87)
+            who,
+            [
                 {
                     "prompt_name": config.prompt_name,
                     "version": label,
@@ -237,11 +253,11 @@ def install_configurations(app: FastAPI, services, runtime: AccessRuntime) -> No
                     "dataset": config.dataset_name,
                     "config_id": config.config_id,
                     "config_name": config.name,
-                },
-            )
-            for label in prompts
-            for model in config.models
-        ]
+                }
+                for label in prompts
+                for model in config.models
+            ],
+        )
         return JSONResponse({"jobs": [job_started(services, j) for j in jobs]}, 202)
 
     @app.post("/api/usecases/{name}/configurations/{config_id}/archive")

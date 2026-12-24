@@ -20,6 +20,8 @@ def _reference(name: str, version) -> PromptReference:
 
 
 class MLflowPromptRegistry:
+    lists_aliases = True  # ``versions`` answers each version with its aliases: no extra call for the published one
+
     def __init__(self, logger: logging.Logger):
         self._logger = logger
 
@@ -68,7 +70,47 @@ class MLflowPromptRegistry:
                 return []
             self._logger.exception("prompt_versions_lookup_failed", extra={"prompt_name": name})
             raise PromptRegistryError(f"Could not list versions of {name}") from exc
-        return sorted(self._with_details(client, name, versions), key=lambda v: int(v.version), reverse=True)
+        return sorted(self._completed(client, name, versions), key=lambda v: int(v.version), reverse=True)
+
+    def _completed(self, client, name: str, versions: list) -> list:
+        """The search results with what they lack, in as few calls as possible (X-111).
+
+        A search answers a version's template and tags but, on the MLflow server, no aliases: those come from one
+        read of the prompt's alias map. A version is fetched by itself only when the search left out its template
+        or tags, or when the alias map cannot be read.
+        """
+        if not versions or getattr(client, "get_prompt_version", None) is None:
+            return versions
+        aliases: dict[str, list[str]] | None = {}
+        if any(getattr(v, "aliases", None) for v in versions):
+            aliases = None  # the search filled them in
+        else:
+            aliases = self._alias_map(client, name)
+            if aliases is None:
+                return self._with_details(client, name, versions)
+        completed = []
+        for version in versions:
+            if aliases is not None:
+                version.aliases = aliases.get(str(version.version), [])
+            if not getattr(version, "template", None) or not getattr(version, "tags", None):
+                found = self._with_details(client, name, [version])[0]
+                if aliases is not None and not getattr(found, "aliases", None):
+                    found.aliases = version.aliases
+                version = found
+            completed.append(version)
+        return completed
+
+    def _alias_map(self, client, name: str) -> dict[str, list[str]] | None:
+        """``{version: [alias]}`` of one prompt, or None when the backend cannot answer it in one call."""
+        try:
+            found = client._get_registry_client().get_registered_model(name).aliases
+            by_version: dict[str, list[str]] = {}
+            for alias, version in dict(found).items():
+                by_version.setdefault(str(version), []).append(alias)
+            return by_version
+        except Exception as exc:  # Unity Catalog may answer prompts only through the version calls
+            self._logger.info("prompt_alias_map_unread", extra={"prompt_name": name, "error_type": type(exc).__name__})
+            return None
 
     def _with_details(self, client, name: str, versions: list) -> list:
         """search_prompt_versions omits aliases (MLflow server); fetch each version fully."""

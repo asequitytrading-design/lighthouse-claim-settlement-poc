@@ -4788,7 +4788,7 @@
       "name": "timeout",
       "required": false,
       "schema": {
-       "default": 300.0,
+       "default": 270.0,
        "title": "Timeout",
        "type": "number"
       }
@@ -5477,6 +5477,134 @@
    "get": {
     "description": "What retiring the model needs first; how many saved configurations it would stop.",
     "operationId": "impact_api_platform_models__key__impact_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "key",
+      "required": true,
+      "schema": {
+       "maxLength": 100,
+       "pattern": "^[A-Za-z0-9_.\\-]+$",
+       "title": "Key",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Impact"
+   }
+  },
+  "/api/platform/models/{key}/notice": {
+   "delete": {
+    "operationId": "withdraw_api_platform_models__key__notice_delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "key",
+      "required": true,
+      "schema": {
+       "maxLength": 100,
+       "pattern": "^[A-Za-z0-9_.\\-]+$",
+       "title": "Key",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Withdraw"
+   },
+   "put": {
+    "operationId": "record_api_platform_models__key__notice_put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "key",
+      "required": true,
+      "schema": {
+       "maxLength": 100,
+       "pattern": "^[A-Za-z0-9_.\\-]+$",
+       "title": "Key",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "additionalProperties": true,
+        "title": "Body",
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Record"
+   }
+  },
+  "/api/platform/models/{key}/notice/impact": {
+   "get": {
+    "description": "What withdrawing the notice changes.",
+    "operationId": "impact_api_platform_models__key__notice_impact_get",
     "parameters": [
      {
       "in": "path",

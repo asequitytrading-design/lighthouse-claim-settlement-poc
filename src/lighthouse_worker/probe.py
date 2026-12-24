@@ -27,9 +27,9 @@ from pydantic import BaseModel
 
 from lighthouse_poc.config import load_profile
 from lighthouse_poc.jobs import JobKind, JobKindRegistry, OpenJobAccess, Requester, build_job_service
-from lighthouse_poc.logging_config import configure_logging
+from lighthouse_poc.logging_config import configure_logging, get_logger
 
-LOG = logging.getLogger("lighthouse_poc.worker")
+LOG = get_logger("lighthouse_poc.worker")
 KIND = "worker.probe"
 REPORT_MARK = "WORKER_PROBE_REPORT "
 WORK_SECONDS = 0.05
@@ -129,8 +129,8 @@ def main(argv: list[str] | None = None) -> int:
     configure_logging()
     profile = load_profile(args.profile)
     report = asyncio.run(run_probe(profile, burst=args.burst, spaced=args.spaced, logger=LOG))
-    print(json.dumps(report, indent=2))
-    print(REPORT_MARK + json.dumps(report, sort_keys=True), flush=True)  # one line a log reader can find
+    print(json.dumps(report, indent=2))  # noqa: T201 (the probe's report)
+    print(REPORT_MARK + json.dumps(report, sort_keys=True), flush=True)  # noqa: T201 (one line a log reader can find)
     return 0 if report["succeeded"] == report["jobs"] else 1
 
 

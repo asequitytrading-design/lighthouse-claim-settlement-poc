@@ -27,6 +27,7 @@ Line numbers are for the commit this file ships with. If a file changes, re-run
 | 13 | `app_name` | `lighthouse-demo-dev` | doctor and access check; must equal the app the bundle creates (`lighthouse-demo-<target>`, `resources/lighthouse.yml:23`) | access check inspects another app |
 | 15 | `lakebase.project` | `lighthouse-demo` | bundle variable `lakebase_instance` via `bundle-vars`; doctor | deploy fails on the `lakebase` resource |
 | 16 | `lakebase.branch` | `main` | doctor placeholder check only | doctor MISSING |
+| 16a | `lakebase.database_id` (environment file; only with `bind_as_app_resource: postgres`) | `db-…`, from `lighthouse platform lakebase check` | `scripts/lh_env.py` (app resource in `resources/generated/lakebase.yml`) | `render` refuses the placeholder |
 | 17 | `lakebase.database` | `databricks_postgres` | bundle variable `lakebase_database` via `bundle-vars` (database inside the instance) | app falls back to sqlite (Lakebase card says so) |
 | 18 | `experiment` | `/Workspace/Users/jane@corp.com/lighthouse-claim-settlement-poc-uc-dev` | overrides `mlflow.experiment` of the Databricks profiles (`config.py` `_apply_workspace`); evaluations and traces | not writable: traces and eval runs fail |
 | 28 | `model_routes.small` | `databricks-gpt-oss-20b` | **serving endpoint name** for the small app model | model call 404 |

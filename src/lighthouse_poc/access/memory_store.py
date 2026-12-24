@@ -13,9 +13,8 @@ from dataclasses import replace
 from datetime import datetime
 from typing import Callable, Sequence
 
+from ..logging_config import get_logger
 from .errors import AccessError
-from .names import OrgNameTaken, org_name_key, validate_org_name
-from .people import ACTIVE, INVITED, SUSPENDED, EmailTaken
 from .model import (
     DEFAULT_ORG_ID,
     DEFAULT_ORG_NAME,
@@ -27,18 +26,20 @@ from .model import (
     Resource,
     Scope,
     Share,
+    utcnow,
 )
+from .names import OrgNameTaken, org_name_key, validate_org_name
+from .people import ACTIVE, INVITED, SUSPENDED, EmailTaken
 from .store import (
+    ORG_STATUSES,
+    SELF_APPROVAL,
     SLUG,
     DuplicateOrg,
     GroupMapping,
     Organization,
     OrgNotFound,
     SessionRecord,
-    ORG_STATUSES,
-    SELF_APPROVAL,
 )
-from .model import utcnow
 
 
 class MemoryAccessStore:
@@ -48,7 +49,7 @@ class MemoryAccessStore:
         clock: Callable[[], datetime] = utcnow,
         new_id: Callable[[], str] = lambda: uuid.uuid4().hex,
     ):
-        self.logger = logger or logging.getLogger("lighthouse_poc.access")
+        self.logger = logger or get_logger("lighthouse_poc.access")
         self.clock, self.new_id = clock, new_id
         self._lock = threading.RLock()
         self.orgs = {DEFAULT_ORG_ID: Organization(DEFAULT_ORG_ID, DEFAULT_ORG_ID, DEFAULT_ORG_NAME)}

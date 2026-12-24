@@ -30,6 +30,8 @@ def cosine(a: list[float], b: list[float]) -> float:
 
 
 class MemorySemanticCache:
+    fallback_reason: str | None = None  # why this stands in for the Postgres cache (X-103)
+
     def __init__(self, ttl_seconds: float = 24 * 3600, max_entries: int = 500):
         self._entries: list[dict] = []
         self._ttl, self._max = ttl_seconds, max_entries

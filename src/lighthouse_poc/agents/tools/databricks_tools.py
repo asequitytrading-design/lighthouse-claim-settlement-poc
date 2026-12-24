@@ -1,14 +1,13 @@
-"""Agent tools backed by Databricks managed MCP servers (synthetic claims data, guidance, Genie).
+"""Agent tools backed by Databricks managed MCP servers. Each takes its definition (name and wording) from the agent.
 
-  get_claim_case    UC function <prefix>ai_claims.get_claim_case via the UC-functions MCP server
-  search_guidance   the knowledge index via the Vector Search MCP server; the query is embedded
-                    through Unity Gateway (tracked) because the index uses self-managed
-                    embeddings; passages below the similarity floor are not returned, so the
-                    model gets "no relevant guidance" instead of off-topic text (grounding,
-                    see platform/grounding.py)
-  ask_portfolio     the claims Genie space via the Genie MCP server (polls until complete)
+  RecordTool          one record by its ID, from the UC function named like the tool, via the UC-functions MCP server
+  GuidanceSearchTool  a knowledge index via the Vector Search MCP server; the query is embedded through Unity Gateway
+                      (tracked) because the index uses self-managed embeddings; passages below the similarity floor are
+                      not returned, so the model gets "no relevant guidance" instead of off-topic text (grounding,
+                      see platform/grounding.py)
+  PortfolioTool       a Genie space via the Genie MCP server (polls until complete)
 
-The MCP tool names are discovered once (tools/list) and mapped to these stable names.
+The MCP tool names are discovered once (tools/list) and mapped to the agent's names.
 """
 
 from __future__ import annotations
@@ -30,65 +29,45 @@ def _discover(client: McpHttpClient, suffix: str) -> str:
     raise McpError(f"no MCP tool matching {suffix!r} at {client.url}", "mcp_tool_missing")
 
 
-class ClaimCaseTool:
-    spec = ToolSpec(
-        "get_claim_case",
-        "Fetch one synthetic claim case file by case ID (e.g. CSET-LTD-002): product line, status, "
-        "dates, a short summary and every document with its status (received, missing, "
-        "conflicting). Use it before saying anything about a specific claim.",
-        {
-            "type": "object",
-            "properties": {"case_id": {"type": "string", "description": "Claim case ID, e.g. CSET-LTD-002"}},
-            "required": ["case_id"],
-        },
-    )
+class RecordTool:
+    """One record by its ID. The UC function carries the tool's name; ``key`` is the ID argument."""
 
-    def __init__(self, client: McpHttpClient):
-        self._client = client
+    def __init__(self, client: McpHttpClient, spec: ToolSpec, key: str, label: str = "ID", noun: str = "record"):
+        self._client, self.spec = client, spec
+        self._key, self._label, self._noun = key, label, noun
         self._tool: str | None = None
 
     def run(self, arguments: dict) -> ToolResult:
         def call() -> ToolResult:
-            case_id = str(arguments.get("case_id", "")).strip()
-            if not case_id:
-                return ToolResult(self.spec.name, "error", {"error": "case_id is required"}, "no case ID")
-            self._tool = self._tool or _discover(self._client, "__get_claim_case")
-            text = self._client.call_tool(self._tool, {"case_id": case_id})
+            record_id = str(arguments.get(self._key, "")).strip()
+            if not record_id:
+                return ToolResult(self.spec.name, "error", {"error": f"{self._key} is required"}, f"no {self._label}")
+            self._tool = self._tool or _discover(self._client, f"__{self.spec.name}")
+            text = self._client.call_tool(self._tool, {self._key: record_id})
             rows = json.loads(text).get("rows") or [[None]]
-            case = json.loads(rows[0][0]) if rows[0][0] else {"error": "case not found"}
-            if "error" in case:
-                return ToolResult(self.spec.name, "empty", case, f"{case_id}: not found")
-            docs = case.get("documents") or []
+            record = json.loads(rows[0][0]) if rows[0][0] else {"error": f"{self._noun} not found"}
+            if "error" in record:
+                return ToolResult(self.spec.name, "empty", record, f"{record_id}: not found")
+            docs = record.get("documents") or []
             missing = sum(d.get("status") == "missing" for d in docs)
             return ToolResult(
                 self.spec.name,
                 "ok",
-                case,
-                f"{case['case_id']}: {len(docs)} documents, {missing} missing",
-                data={"case_id": case["case_id"]},
+                record,
+                f"{record[self._key]}: {len(docs)} documents, {missing} missing",
+                data={self._key: record[self._key]},
             )
 
         return timed(self.spec.name, call)
 
 
 class GuidanceSearchTool:
-    spec = ToolSpec(
-        "search_guidance",
-        "Search the claims examiner guidance (evidence checklists per product, handoff format). "
-        "Returns passages with their source document; returns nothing when the guidance does "
-        "not cover the question.",
-        {
-            "type": "object",
-            "properties": {"query": {"type": "string", "description": "What to look up, in plain words"}},
-            "required": ["query"],
-        },
-    )
-
     # floor 0.52: measured 2026-11-27, off-topic questions 0.42-0.52, sample questions 0.53-0.72
     def __init__(
         self,
         client: McpHttpClient,
         embedder: Any,
+        spec: ToolSpec,
         floor: float = 0.52,
         k: int = 3,
         answerer: Any = None,
@@ -98,8 +77,9 @@ class GuidanceSearchTool:
     ):
         """answerer: platform.grounding.GroundedAnswerer. When set, the passages must actually
         answer the question (model check + verbatim quotes), else the tool returns no guidance:
-        retrieval alone lets look-alikes through (pet insurance scores like a claims question)."""
+        retrieval alone lets look-alikes through (a question outside the guidance scores like one inside it)."""
         self._client, self._embedder, self._floor, self._k = client, embedder, floor, k
+        self.spec = spec
         self._answerer = answerer
         self._cache, self._namespace, self._threshold = cache, cache_namespace, cache_threshold
         self._tool: str | None = None
@@ -210,21 +190,15 @@ class GuidanceSearchTool:
 
 
 class PortfolioTool:
-    spec = ToolSpec(
-        "ask_portfolio",
-        "Answer aggregate questions across all synthetic claims (counts, lists, statuses, missing "
-        "documents by product) by asking the claims Genie space, which writes and runs SQL on "
-        "Unity Catalog. Not for a single claim's details (use get_claim_case).",
-        {
-            "type": "object",
-            "properties": {"question": {"type": "string", "description": "The aggregate question"}},
-            "required": ["question"],
-        },
-    )
-
     def __init__(
-        self, client: McpHttpClient, poll_seconds: float = 2.0, max_wait_seconds: float = 60.0, sleep=time.sleep
+        self,
+        client: McpHttpClient,
+        spec: ToolSpec,
+        poll_seconds: float = 2.0,
+        max_wait_seconds: float = 60.0,
+        sleep=time.sleep,
     ):
+        self.spec = spec
         self._client, self._poll, self._max_wait, self._sleep = client, poll_seconds, max_wait_seconds, sleep
         self._query_tool: str | None = None
         self._poll_tool: str | None = None

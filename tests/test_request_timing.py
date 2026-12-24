@@ -13,6 +13,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from lighthouse_poc import telemetry
 from lighthouse_poc.api import request_timing as rt
 from lighthouse_poc.api.request_timing import RequestTimingMiddleware
 from lighthouse_poc.api.services import AppServices
@@ -54,14 +55,14 @@ def _app_with(services: AppServices) -> FastAPI:
 
     @app.get("/api/orgs/{org_id}/things")
     def things(org_id: str):  # a sync route: it runs in the thread pool, like the real ones
-        services._query("SELECT 1 /* cached */", ttl=60)  # a miss, a statement
-        services._query("SELECT 1 /* cached */", ttl=60)  # a hit
-        services._query_fn("SELECT 2")  # a statement that is not cached
+        services.sql.query("SELECT 1 /* cached */", ttl=60)  # a miss, a statement
+        services.sql.query("SELECT 1 /* cached */", ttl=60)  # a hit
+        services.sql._query_fn("SELECT 2")  # a statement that is not cached
         return {"ok": True}
 
     @app.post("/api/write")
     def write():
-        services._cache["x"] = rt.__dict__.get("CachedQuery") or type("C", (), {})()  # something to evict
+        services.sql._cache["x"] = rt.__dict__.get("CachedQuery") or type("C", (), {})()  # something to evict
         services.execute_all(["INSERT 1", "INSERT 2", "INSERT 3"])
         return {"ok": True}
 
@@ -143,21 +144,31 @@ def test_the_line_has_the_route_template_and_no_identity_cookie_query_or_sql(cap
             headers={"cookie": secret, "authorization": "Bearer SECRETBEARER", "x-request-id": "req-42"},
         )
     (line,) = _records(caplog)
-    assert line.route == "/api/orgs/{org_id}/things" and line.method == "GET" and line.status == 200
-    assert line.request_id == "req-42"
+    assert line.http_route == "/api/orgs/{org_id}/things" and line.http_method == "GET" and line.http_status == 200
+    assert "req-42" not in str(vars(line))  # the trace ID replaces a request ID of the caller's choosing
     everything = json.dumps({k: str(v) for k, v in vars(line).items()})
     for leak in ("SECRETSESSION", "SECRETQUERY", "SECRETBEARER", "org-secret-id", "jane@example.com", "SELECT"):
         assert leak not in everything
     assert "org-secret-id" not in caplog.text and "SELECT" not in caplog.text
 
 
-def test_a_request_id_from_outside_is_used_only_when_it_is_plain(caplog):
+def test_the_trace_of_a_request_is_taken_from_traceparent_or_started_afresh(caplog):
     client = TestClient(_app_with(_services()))
+    seen = []
+
+    class Ids(logging.Handler):
+        def emit(self, record):
+            if record.getMessage() == "request_timing":
+                seen.append(telemetry.current_ids())
+
+    LOG.addHandler(Ids())
     with caplog.at_level(logging.INFO, logger=LOG.name):
-        client.get("/api/orgs/a/things", headers={"x-request-id": "bad id with spaces and <html>"})
+        client.get("/api/orgs/a/things", headers={"traceparent": f"00-{'a' * 32}-{'b' * 16}-01"})
+        client.get("/api/orgs/a/things", headers={"traceparent": "00-<html>-x-01"})
         client.get("/api/orgs/a/things")
-    first, second = _records(caplog)
-    assert len(first.request_id) == 12 and len(second.request_id) == 12 and first.request_id != second.request_id
+    LOG.handlers.clear()
+    assert seen[0][0] == "a" * 32 and seen[0][1] != "b" * 16  # the caller's trace, a span of our own
+    assert len({trace for trace, _ in seen}) == 3
 
 
 def test_only_api_and_auth_paths_are_logged_but_every_response_has_the_header(caplog):
@@ -172,7 +183,7 @@ def test_a_path_no_route_matched_is_logged_as_unmatched_never_as_itself(caplog):
     with caplog.at_level(logging.INFO, logger=LOG.name):
         assert client.get("/api/orgs/xyz-secret/missing").status_code == 404
     (line,) = _records(caplog)
-    assert line.route == "unmatched" and line.status == 404 and "xyz-secret" not in str(vars(line))
+    assert line.http_route == "unmatched" and line.http_status == 404 and "xyz-secret" not in str(vars(line))
 
 
 def test_the_middleware_leaves_other_scopes_alone():
@@ -426,10 +437,11 @@ def test_the_json_the_server_prints_carries_the_timing_fields_and_nothing_else_a
     (line,) = _records(caplog)
     printed = JsonFormatter().format(line)
     event = json.loads(printed)
-    assert event["route"] == "/api/orgs/{org_id}/things" and event["sql_statements"] == 2 and event["status"] == 200
-    assert {"request_id", "total_ms", "access_ms", "sql_ms", "cache_hits", "cache_misses", "cache_evicted"} <= set(
-        event
-    )
+    fields = event["attributes"]
+    assert fields["http.route"] == "/api/orgs/{org_id}/things" and fields["http.response.status_code"] == 200
+    assert fields["lighthouse.sql_statements"] == 2
+    names = {"total_ms", "access_ms", "sql_ms", "cache_hits", "cache_misses", "cache_evicted"}
+    assert {f"lighthouse.{name}" for name in names} <= set(fields)
     assert not any(leak in printed for leak in ("SECRET", "org-secret-id", "SELECT"))
 
 

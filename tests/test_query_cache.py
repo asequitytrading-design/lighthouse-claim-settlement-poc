@@ -116,11 +116,11 @@ class Warehouse:
 
 def _warm(services: AppServices, *queries: str) -> None:
     for sql in queries:
-        services._query(sql, 300)
+        services.sql.query(sql, 300)
 
 
 def _cached(services: AppServices) -> set[str]:
-    return set(services._cache)
+    return set(services.sql._cache)
 
 
 def test_a_session_touch_and_an_audit_write_leave_a_cached_dashboard_read_in_place():
@@ -133,7 +133,7 @@ def test_a_session_touch_and_an_audit_write_leave_a_cached_dashboard_read_in_pla
     write(f"INSERT INTO {MKT}.role_binding (binding_id) VALUES ('b')")
     assert _cached(services) == {USAGE, EVALS, AGENTS}
     assert len(warehouse.writes) == 3 and len(warehouse.reads) == 3  # written, and nothing read again
-    services._query(USAGE, 300)
+    services.sql.query(USAGE, 300)
     assert len(warehouse.reads) == 3  # the dashboard stayed warm
 
 
@@ -141,7 +141,7 @@ def test_a_prompt_write_clears_prompt_reads_only():
     warehouse = Warehouse()
     services = warehouse.services()
     _warm(services, USAGE, EVALS, RELEASES, AGENTS)
-    services._execute(f"INSERT INTO {MKT}.prompt_release (prompt_name, alias) VALUES ('p', 'champion')")
+    services.sql.execute(f"INSERT INTO {MKT}.prompt_release (prompt_name, alias) VALUES ('p', 'champion')")
     assert _cached(services) == {USAGE, EVALS, AGENTS}
 
 
@@ -158,7 +158,7 @@ def test_a_prompt_write_clears_prompt_reads_only():
 def test_a_feature_write_clears_the_reads_of_its_own_domain(write, dropped):
     services = Warehouse().services()
     _warm(services, USAGE, EVALS, RELEASES, AGENTS)
-    services._execute(write)
+    services.sql.execute(write)
     assert _cached(services) == {USAGE, EVALS, RELEASES, AGENTS} - dropped
 
 
@@ -166,10 +166,10 @@ def test_what_is_not_known_is_dropped_by_everything_and_drops_everything():
     services = Warehouse().services()
     unknown_read = f"SELECT * FROM {MKT}.some_new_table"
     _warm(services, USAGE, EVALS, unknown_read)
-    services._execute(f"UPDATE {MKT}.agent SET status = 'x' WHERE agent_id = 'a'")  # a known write
+    services.sql.execute(f"UPDATE {MKT}.agent SET status = 'x' WHERE agent_id = 'a'")  # a known write
     assert _cached(services) == {USAGE, EVALS}  # the unknown read went with it
     _warm(services, unknown_read)
-    services._execute(f"INSERT INTO {MKT}.some_new_table (a) VALUES (1)")  # an unknown write
+    services.sql.execute(f"INSERT INTO {MKT}.some_new_table (a) VALUES (1)")  # an unknown write
     assert _cached(services) == set()
 
 
@@ -177,7 +177,7 @@ def test_a_write_to_a_view_of_two_domains_clears_what_reads_either():
     services = Warehouse().services()
     cost = f"SELECT * FROM {OBS}.v_model_call_cost"
     _warm(services, cost, USAGE, EVALS)
-    services._execute(f"UPDATE {MKT}.model_price SET usd = 1")
+    services.sql.execute(f"UPDATE {MKT}.model_price SET usd = 1")
     assert _cached(services) == {USAGE, EVALS}  # the cost view reads prices
 
 
@@ -205,8 +205,8 @@ def test_a_finished_evaluation_clears_the_evaluation_reads_only():
 def test_expiry_still_ends_a_cached_read(monkeypatch):
     warehouse = Warehouse()
     services = warehouse.services()
-    services._query(USAGE, ttl=0.0)
-    services._query(USAGE, ttl=0.0)
+    services.sql.query(USAGE, ttl=0.0)
+    services.sql.query(USAGE, ttl=0.0)
     assert len(warehouse.reads) == 2
     assert services.cache_stats()["query_cache"]["evictions"] == {"expired": 1}
 
@@ -214,10 +214,10 @@ def test_expiry_still_ends_a_cached_read(monkeypatch):
 def test_the_counters_give_hits_misses_and_every_eviction_with_its_reason():
     services = Warehouse().services()
     _warm(services, USAGE, EVALS, RELEASES)  # 3 misses
-    services._query(USAGE, 300)
-    services._query(EVALS, 300)  # 2 hits
-    services._execute(f"INSERT INTO {MKT}.prompt_release (prompt_name) VALUES ('p')")  # 1 dropped: write:prompts
-    services._execute(f"INSERT INTO {MKT}.some_new_table (a) VALUES (1)")  # 2 dropped: write:unknown
+    services.sql.query(USAGE, 300)
+    services.sql.query(EVALS, 300)  # 2 hits
+    services.sql.execute(f"INSERT INTO {MKT}.prompt_release (prompt_name) VALUES ('p')")  # 1 dropped: write:prompts
+    services.sql.execute(f"INSERT INTO {MKT}.some_new_table (a) VALUES (1)")  # 2 dropped: write:unknown
     services.access_sql()[1](f"UPDATE {MKT}.auth_session SET last_seen_at = now()")  # none dropped
     stats = services.cache_stats()["query_cache"]
     assert (stats["hits"], stats["misses"], stats["entries"]) == (2, 3, 0)
@@ -230,7 +230,7 @@ def test_the_request_log_line_names_why_entries_were_dropped(caplog):
     timing = rt.RequestTiming()
     token = rt._CURRENT.set(timing)
     try:
-        services._execute(f"INSERT INTO {MKT}.prompt_release (prompt_name) VALUES ('p')")
+        services.sql.execute(f"INSERT INTO {MKT}.prompt_release (prompt_name) VALUES ('p')")
         services.access_sql()[1](f"UPDATE {MKT}.auth_session SET last_seen_at = now()")
     finally:
         rt._CURRENT.reset(token)
@@ -244,7 +244,9 @@ def test_the_json_the_server_prints_carries_the_reasons():
 
     record = logging.LogRecord("x", logging.INFO, __file__, 1, "request_timing", (), None)
     record.cache_evict_reasons = "write:prompts=1"
-    assert json.loads(JsonFormatter().format(record))["cache_evict_reasons"] == "write:prompts=1"
+    assert (
+        json.loads(JsonFormatter().format(record))["attributes"]["lighthouse.cache_evict_reasons"] == "write:prompts=1"
+    )
 
 
 def test_the_features_own_stores_write_through_a_writer_that_drops_their_domains():
@@ -272,5 +274,5 @@ def test_the_app_gives_the_access_store_the_narrow_writer(monkeypatch):
     monkeypatch.setattr(AccessRuntime, "build", staticmethod(build))
     with pytest.raises(RuntimeError, match="stop here"):
         create_app(services)
-    assert seen["factory"]()[1] == services._execute_access
-    assert services.platform_sql()[1] == services._execute and services._execute != services._execute_access
+    assert seen["factory"]()[1] == services.sql.execute_access
+    assert services.platform_sql()[1] == services.sql.execute and services.sql.execute != services.sql.execute_access

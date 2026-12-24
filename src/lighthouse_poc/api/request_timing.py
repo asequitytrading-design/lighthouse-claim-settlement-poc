@@ -10,7 +10,7 @@ At the end of the response it becomes:
 - the ``Server-Timing`` response header (``total``, ``access``, ``sql`` with its statement count, ``cache``), read by
   ``scripts/perf_probe.py`` and by the browser's network tab; ``total`` is the time until the response starts;
 - one ``request_timing`` log line with the route *template* (never the path with its IDs), method, status, the
-  durations and counts, and a request ID. ``ttfb_ms`` is the time until the response starts (the header's ``total``);
+  durations and counts; like every line of the request it carries the request's ``trace_id`` (X-113). ``ttfb_ms`` is the time until the response starts (the header's ``total``);
   ``total_ms`` is until it ends, which for a stream (chat, job updates) is the stream's lifetime: route latency is
   read from ``ttfb_ms``. No cookie, token, identity, query string or SQL text goes anywhere.
 
@@ -20,18 +20,19 @@ At the end of the response it becomes:
 from __future__ import annotations
 
 import logging
-import re
 import threading
 import time
-import uuid
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterator
 
-LOG = logging.getLogger("lighthouse_poc.api.timing")
+from .. import telemetry
+from ..logging_config import get_logger
+
+LOG = get_logger("lighthouse_poc.api.timing")
 HEADER = "server-timing"
-_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+OUTSIDE = ("db_connect", "mlflow", "lakebase", "gateway")  # outside calls summed per request (X-113)
 LOGGED_PREFIXES = ("/api", "/auth")  # the UI's own files are served and measured but not logged
 
 
@@ -46,12 +47,18 @@ class RequestTiming:
     cache_evicted: int = 0
     cache_evict_reasons: dict[str, int] = field(default_factory=dict)  # why entries were dropped (PF3)
     first_byte_seconds: float | None = None  # when the response started (a stream then runs on)
+    outside: dict[str, tuple[int, float]] = field(default_factory=dict)  # kind -> calls, seconds
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
 
     def add_sql(self, seconds: float, statements: int = 1) -> None:
         with self._lock:
             self.sql_statements += statements
             self.sql_seconds += seconds
+
+    def add_outside(self, kind: str, seconds: float) -> None:
+        with self._lock:
+            calls, total = self.outside.get(kind, (0, 0.0))
+            self.outside[kind] = (calls + 1, total + seconds)
 
     def add_access(self, seconds: float) -> None:
         with self._lock:
@@ -77,11 +84,21 @@ class RequestTiming:
                 f"access;dur={ms(self.access_seconds)}",
                 f'sql;dur={ms(self.sql_seconds)};desc="{self.sql_statements} statements"',
                 f'cache;desc="hits={self.cache_hits} misses={self.cache_misses} evicted={self.cache_evicted}"',
+                *(f'{kind};dur={ms(sec)};desc="{calls} calls"' for kind, (calls, sec) in sorted(self.outside.items())),
             ]
         )
 
 
 _CURRENT: ContextVar[RequestTiming | None] = ContextVar("request_timing", default=None)
+
+
+def _span_ended(kind: str, name: str, seconds: float) -> None:
+    timing = _CURRENT.get()
+    if timing is not None and kind in OUTSIDE:  # SQL is counted by ``sql_timer``, per statement
+        timing.add_outside(kind, seconds)
+
+
+telemetry.on_span_end(_span_ended)
 
 
 def current() -> RequestTiming | None:
@@ -129,13 +146,8 @@ def timed_sql(fn: Callable[..., Any]) -> Callable[..., Any]:
     return counted
 
 
-def _request_id(scope: dict) -> str:
-    for name, value in scope.get("headers", ()):
-        if name == b"x-request-id":
-            text = value.decode("latin-1")
-            if _ID.match(text):
-                return text
-    return uuid.uuid4().hex[:12]
+def _header(scope: dict, wanted: bytes) -> str | None:
+    return next((value.decode("latin-1") for name, value in scope.get("headers", ()) if name == wanted), None)
 
 
 def _route_template(scope: dict) -> str:
@@ -147,14 +159,23 @@ def _route_template(scope: dict) -> str:
 class RequestTimingMiddleware:
     """Pure ASGI (no body buffering, streams untouched). Outermost, so it measures every other middleware too."""
 
-    def __init__(self, app: Any, logger: logging.Logger = LOG):
+    def __init__(self, app: Any, logger: logging.Logger = LOG, report: bool = True):
         self.app = app
         self.logger = logger
+        self.report = report  # False: the trace context only, no header and no line
 
     async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
+        parent = _header(scope, b"traceparent")
+        with telemetry.span("request", "request", parent=parent, new_trace=True, report_slow=False):
+            if self.report:
+                await self._timed(scope, receive, send)
+            else:
+                await self.app(scope, receive, send)
+
+    async def _timed(self, scope: dict, receive: Any, send: Any) -> None:
         timing = RequestTiming()
         token = _CURRENT.set(timing)
         status = 500
@@ -175,15 +196,18 @@ class RequestTimingMiddleware:
             if str(scope.get("path", "")).startswith(LOGGED_PREFIXES):
                 self._log(scope, timing, status)
 
+    @staticmethod
+    def _outside_ms(timing: RequestTiming, kind: str) -> float:
+        return round(timing.outside.get(kind, (0, 0.0))[1] * 1000, 1)
+
     def _log(self, scope: dict, timing: RequestTiming, status: int) -> None:
         self.logger.info(
             "request_timing",
             extra={
                 "kpi_name": "request_timing",
-                "request_id": _request_id(scope),
-                "route": _route_template(scope),
-                "method": scope.get("method", ""),
-                "status": status,
+                "http_route": _route_template(scope),
+                "http_method": scope.get("method", ""),
+                "http_status": status,
                 "ttfb_ms": round((timing.first_byte_seconds or timing.elapsed()) * 1000, 1),
                 "total_ms": round(timing.elapsed() * 1000, 1),
                 "access_ms": round(timing.access_seconds * 1000, 1),
@@ -193,5 +217,10 @@ class RequestTimingMiddleware:
                 "cache_misses": timing.cache_misses,
                 "cache_evicted": timing.cache_evicted,
                 "cache_evict_reasons": ",".join(f"{r}={n}" for r, n in sorted(timing.cache_evict_reasons.items())),
+                "connect_ms": self._outside_ms(timing, "db_connect"),
+                "mlflow_calls": timing.outside.get("mlflow", (0, 0.0))[0],
+                "mlflow_ms": self._outside_ms(timing, "mlflow"),
+                "lakebase_ms": self._outside_ms(timing, "lakebase"),
+                "gateway_ms": self._outside_ms(timing, "gateway"),
             },
         )

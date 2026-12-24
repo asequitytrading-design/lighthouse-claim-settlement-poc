@@ -17,7 +17,7 @@
 
 Model calls go through GatewayChatClient.complete_with_tools, so each one is tagged and recorded
 by the active usage tracker. Logs carry tool names, statuses and latencies, never tool arguments
-or results (they can hold case facts).
+or results (they can hold personal facts).
 """
 
 from __future__ import annotations
@@ -51,7 +51,7 @@ class AgentConfig:
 
 class Verifier(Protocol):
     """Checks a draft answer before guardrails; a returned message sends the draft back to the
-    model once (e.g. "these case IDs are not in any tool result: use the tools"). A verifier may set
+    model once (e.g. "these IDs are not in any tool result: use the tools"). A verifier may set
     ``withheld_answer``: the reply when the draft still fails after the correction."""
 
     name: str
@@ -78,10 +78,8 @@ class TurnContext:
     user_message: str = ""
 
 
-UNVERIFIED_ANSWER = (
-    "I could not verify those case details with the tools, so I will not state them. "
-    "Ask me to look up the claim and I will fetch its file."
-)
+# the reply when a draft still fails its check and the verifier brought no wording of its own
+UNVERIFIED_ANSWER = "I could not verify those details with the tools, so I will not state them."
 
 # error category -> seconds to wait before the single retry of a model round
 RETRYABLE = {"empty_response": 0.0, "rate_limit": 2.0}

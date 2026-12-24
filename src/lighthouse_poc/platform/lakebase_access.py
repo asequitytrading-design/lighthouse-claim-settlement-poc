@@ -1,8 +1,8 @@
 """The app's access to Lakebase (X-71).
 
-An app's service principal reaches Lakebase only as a Postgres role of its own, and an autoscaling project cannot be
-bound to the app as a database resource, so Databricks does not make that role. Without it the app's conversation
-store falls back to SQLite ("password authentication failed") and conversations are lost at every restart. This module
+An app's service principal reaches Lakebase only as a Postgres role of its own. Databricks makes that role where the
+database is bound to the app as a resource (for an autoscaling project: ``postgres``, X-104); an app that is not bound
+has none until this module makes it. Without it the app's conversation store falls back to SQLite ("password authentication failed") and conversations are lost at every restart. This module
 works out, and with ``apply`` does, what the app needs, run once per workspace as a person who may manage the project:
 
 - the app's role (``databricks_create_role``, extension ``databricks_auth``);
@@ -44,6 +44,7 @@ class AccessState:
     role_exists: bool
     app_schema: SchemaState
     ops_schema: SchemaState
+    vector: bool = True  # the pgvector extension (the semantic cache needs it)
 
 
 @dataclass
@@ -96,6 +97,11 @@ def plan(
         result.notes.append(
             f"{app_schema}: {app.others} objects belong to another person; they run this command too, or drop them"
         )
+    if not state.vector:
+        result.notes.append(
+            "vector: the extension is not installed (the semantic cache runs in memory); the project's owner runs "
+            "`CREATE EXTENSION vector` once in this database"
+        )
     ops = state.ops_schema
     if ops.exists:
         result.steps.append((f"let the app run jobs in {ops_schema}", ops_grant_statements(ops_schema, role)))
@@ -131,7 +137,8 @@ def read_state(connection: Any, role: str, app_schema: str = APP_SCHEMA, ops_sch
         return SchemaState(exists=True, owned_by_app=row[0] == role, mine=mine, others=others)
 
     exists = connection.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (role,)).fetchone() is not None
-    return AccessState(role_exists=exists, app_schema=schema(app_schema), ops_schema=schema(ops_schema))
+    vector = connection.execute("SELECT 1 FROM pg_extension WHERE extname = 'vector'").fetchone() is not None
+    return AccessState(role_exists=exists, app_schema=schema(app_schema), ops_schema=schema(ops_schema), vector=vector)
 
 
 class LakebaseAccess:
@@ -162,19 +169,20 @@ class LakebaseAccess:
 
 
 def lakebase_connector(project: str, branch: str, database: str) -> Callable[[], Any]:
-    """A connection to the project's endpoint (direct host) as the person signed in to the Databricks CLI or
-    notebook, with their workspace token (accepted by Lakebase for a person's role)."""
+    """A connection to the project's read-write endpoint (direct host) as the person signed in to the Databricks
+    CLI or notebook, with a database credential for that endpoint."""
 
     def connect():
         import psycopg
         from databricks.sdk import WorkspaceClient
 
-        from ..sessions.postgres import _endpoint_host
+        from ..sessions.lakebase import read_write_endpoint
 
         client = WorkspaceClient()
-        token = client.config.authenticate()["Authorization"].split(" ", 1)[1]
+        endpoint = read_write_endpoint(project, branch, client)
+        token = client.postgres.generate_database_credential(endpoint=endpoint.name).token
         return psycopg.connect(
-            host=_endpoint_host(project, branch),
+            host=endpoint.host,
             dbname=database,
             user=client.current_user.me().user_name,
             password=token,

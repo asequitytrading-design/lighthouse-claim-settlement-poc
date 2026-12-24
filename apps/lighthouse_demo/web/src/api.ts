@@ -2,6 +2,7 @@
 import { PRODUCT } from "./brand";
 import type { components } from "./generated/openapi";
 import { scopedSignal } from "./lib/abortScope.ts";
+import { sendChange } from "./lib/csrf.ts";
 import { reportRefused } from "./lib/session.ts";
 
 /** A request body as the API's OpenAPI schema defines it (openapi.json → src/generated/openapi.ts, Q12). A request
@@ -116,19 +117,14 @@ export async function apiError(response: Response): Promise<ApiError> {
   );
 }
 
-/** The double-submit token (cookie lh_csrf, ADR-028) every change must echo once access control is on. */
-export function csrfHeaders(): Record<string, string> {
-  const m = document.cookie.match(/(?:^|;\s*)lh_csrf=([^;]+)/);
-  return m ? { "X-Lighthouse-CSRF": decodeURIComponent(m[1]) } : {};
-}
-
 async function json<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   const method = (init?.method ?? "GET").toUpperCase();
-  const headers = { "Content-Type": "application/json", ...(method === "GET" ? {} : csrfHeaders()), ...(init?.headers as any) };
+  const headers = { "Content-Type": "application/json", ...(init?.headers as any) };
   const signal = init?.signal ?? scopedSignal(); // read before the first await: a card's calls are cancelled with it (PF4)
   try {
-    response = await fetch(path, { ...init, headers, ...(signal ? { signal } : {}) });
+    const request = { ...init, headers, ...(signal ? { signal } : {}) };
+    response = method === "GET" ? await fetch(path, request) : await sendChange(path, request);
   } catch (e: any) {
     if (e?.name === "AbortError") throw e;
     throw new ApiError(0, clientNotice(0), String(e?.message ?? e));
@@ -284,11 +280,7 @@ export const access = {
     body.append("file", file);
     let response: Response;
     try {
-      response = await fetch(`/api/access/orgs/${enc(org)}/people/import${check ? "?check=1" : ""}`, {
-        method: "POST",
-        body,
-        headers: csrfHeaders(),
-      });
+      response = await sendChange(`/api/access/orgs/${enc(org)}/people/import${check ? "?check=1" : ""}`, { method: "POST", body });
     } catch (e: any) {
       throw new ApiError(0, clientNotice(0), String(e?.message ?? e));
     }
@@ -576,6 +568,14 @@ export const api = {
       body: JSON.stringify(body),
     }),
   modelImpact: (key: string) => json<Impact>(`/api/platform/models/${enc(key)}/impact`),
+  recordModelNotice: (key: string, body: NoticeFields) =>
+    json<{ key: string; notice: ModelNotice | null }>(`/api/platform/models/${enc(key)}/notice`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  modelNoticeImpact: (key: string) => json<Impact>(`/api/platform/models/${enc(key)}/notice/impact`),
+  withdrawModelNotice: (key: string) => json<{ key: string }>(`/api/platform/models/${enc(key)}/notice`, { method: "DELETE" }),
   agentImpact: (agentId: string) => json<Impact>(`/api/agents/marketplace/${enc(agentId)}/impact`),
   promptImpact: (name: string, versions?: string[]) =>
     json<Impact>(`/api/prompts/${enc(name)}/impact${versions ? `?versions=${versions.join(",")}` : ""}`),
@@ -1032,6 +1032,27 @@ export type AgentForm = {
   notes: string;
   tools: ToolSpec[];
 };
+/** A provider's announcement that a model is deprecated or ends (MM1). Information only: nothing is retired by it. */
+export type ModelNotice = {
+  kind: "deprecated" | "retiring";
+  cutoff_on: string | null;
+  days_left: number | null;
+  ended: boolean;
+  replacement_key: string | null;
+  source: string | null;
+  note: string | null;
+  edited_by: string | null; // only for people who may edit the catalog
+  valid_from: string | null;
+  replacement_ends_on?: string | null; // the replacement has a notice of its own that ends it
+  replacement_retired?: boolean;
+};
+export type NoticeFields = {
+  kind: string;
+  cutoff_on: string | null;
+  replacement_key: string | null;
+  source: string | null;
+  note: string | null;
+};
 export type ModelInfo = {
   key: string;
   task: string;
@@ -1057,6 +1078,7 @@ export type ModelInfo = {
   gateway_route: string | null;
   changed_by: string | null;
   changed_at: string | null;
+  notice: ModelNotice | null;
   retire_note: string | null;
 }; // why it cannot be retired now
 export type ModelOptions = { gateway: string; tasks: string[]; statuses: string[]; price_sources: string[] };
@@ -1571,9 +1593,9 @@ export async function streamChat(
   onEvent: (e: AgentEvent) => void,
   signal?: AbortSignal,
 ) {
-  const response = await fetch("/api/chat", {
+  const response = await sendChange("/api/chat", {
     method: "POST",
-    headers: { "Content-Type": "application/json", ...csrfHeaders() },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
     signal,
   });

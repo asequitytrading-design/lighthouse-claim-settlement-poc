@@ -34,15 +34,12 @@ from typing import Callable
 
 import yaml
 
+from ..agents.runtimes import RUNTIMES  # agents this app can run (others are listed only)
 from ..exceptions import ConfigurationError
 from .agent_options import agent_options
 
 DEFAULT_AGENT_ID = "claims_copilot"
 SEED_USER = "lighthouse-seed"
-RUNTIMES = {
-    "lighthouse_poc.agents.claims_copilot": "chat",  # agents this app can run (others are listed
-    "lighthouse_poc.agents.use_case_studio": "use_case",
-}  # only) -> the interface each one opens in
 
 AGENT_COLUMNS = [
     "agent_id",

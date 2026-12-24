@@ -78,6 +78,7 @@ EXCLUDE = (
     "scripts/setup_local.py",
     "docker/",
     "tests/test_setup_local.py",
+    "tests/test_demo_env_warmup.py",  # tests demo_env.py, which is not shipped
     "scripts/kit_sync_check.py",
     "tests/test_agent_kits.py",  # our own kit sync (X-52)
     "scripts/ledger.py",
@@ -262,31 +263,51 @@ Follow `docs/deployment-runbook.md` (route B: workspace UI and notebooks only).
 
 ## What is new in this release
 
-Apply platform revision 0037 and the background-job store (`lighthouse platform ops upgrade`, only when
-`lakebase.ops_store: lakebase`) with or before this code (runbook *Upgrade*).
+**Before you upgrade from the previous release (v10)**
 
-- **Background jobs**: evaluations, Playground runs, Studio drafts, scorer trials, dataset uploads and imports,
-  people files, chat turns and platform operations (doctor, gateway check, usage collection) run as jobs. The page
-  answers at once; the work finishes when the person leaves it. **Activity** (header tray and page) shows every job
-  with its progress, a notice when it ends, and cancel. Jobs stay in the app's memory by default; with
-  `lakebase.ops_store: lakebase` they are kept in Lakebase and survive a restart (a stopping app hands its running
-  jobs back).
-- **Job limits** (superadmins, *Admin → Job limits*): how many jobs of each type run at once per person and per
-  organization and how many may wait; saved without a restart.
-- **Conversations on Lakebase that survive a restart**: the app finds the Lakebase project's host itself (no
-  database resource needed for an autoscaling project) and health says which store it uses
-  (`/api/health/deep` → `conversation_store`).
-- **Lakebase access for the app**: `lighthouse platform lakebase grant-app --app <app>` (read-only report; `--apply`
-  to do it), also notebook 00 step 3b: the app's role, its schema and job grants. Without it the app keeps
-  conversations in a file and loses them at every restart.
-- **Faster pages**: one start call, lighter first load (pages load when opened, compressed and cached files),
-  polling only while something runs, one access read per request.
-- **Sign-in**: a session that ends while a page is open (expired, or signed out in another tab) opens the sign-in
-  page and returns to the page afterwards; signing out in one tab signs out the others.
-- **Deploy fixes**: the features setting is never empty (Databricks refuses an empty app setting), and
-  `python scripts/lh_env.py render` names any empty setting before a deploy.
-- **GitHub Copilot**: the setup guide and the `databricks-setup` skill include the Lakebase access step and the
-  conversation-store check.
+- No new platform revision: the schema stays at 0038. From a release before v10, apply revision 0038 first
+  (runbook *Upgrade*).
+- The app needs `databricks-sdk` 0.95 or later, `opentelemetry-api` and `opentelemetry-sdk` 1.30 or later and
+  `pgqueuer` (all in `requirements.txt`).
+- **Keep your own settings** (`config/workspace.yaml` and `config/environments/<env>.local.yaml`), your Lakebase
+  settings among them.
+- **Log lines changed** to the OpenTelemetry log data model. Anything that reads the old keys needs updating: the
+  time is `timestamp`, the event name is `body`, the level is `severity_text`, fields are under `attributes`
+  (ours as `lighthouse.<name>`), and lines of one request or job share a `trace_id`.
+
+**Changes**
+
+- **Lakebase setup check**: `lighthouse platform lakebase check` reads the project, endpoint, database, the app's
+  role and the `vector` extension, and changes nothing. An autoscaling project can optionally be bound to the app
+  (`bind_as_app_resource: postgres`); the default stays as before.
+- **Stronger non-decision guardrail**: more wordings of a coverage or payment decision are removed from the Claims
+  Copilot's answers. A check of wording cannot catch every phrasing, so the human review stays.
+- **Faster pages**: fewer warehouse and prompt registry calls, and Home loads its main cards first. The prompt list
+  and review queue may show an older copy once after five minutes, while they reload; decisions are checked fresh.
+- **Open tabs** wait for job updates instead of asking repeatedly. Access removed from an idle tab takes effect
+  within a minute.
+- **Background jobs that survive a restart** (optional, off by default): runbook A7b. Signed in,
+  `/api/health/deep` names the queue in use under `job_queue`.
+- **Agents**: the shared agent code is free of claims wording; the Claims Copilot brings its own rules.
+
+## Check conversations on Lakebase
+
+1. The app needs `LIGHTHOUSE_SESSION_STORE=lakebase`, `LIGHTHOUSE_LAKEBASE_INSTANCE` (the project's name),
+   `LIGHTHOUSE_LAKEBASE_BRANCH` (default `production`) and `LIGHTHOUSE_LAKEBASE_DATABASE` (default
+   `databricks_postgres`). A deployment tool that keeps an app's earlier settings may not pass them: check them in the
+   app's environment.
+2. The app signs in with OAuth as its own service principal: no database password or secret goes into its settings.
+   Its Postgres role must be that service principal's (the role's name is its client ID), of the OAuth kind, not a
+   native password role. Leave `PGUSER` unset, or set it to that client ID.
+3. Give the role its rights (`lighthouse platform lakebase grant-app --app <app>` reports; `--apply` does it; or
+   notebook 00 step 3b). A role that already exists is kept and gets only what is missing. The project's owner
+   creates the `vector` extension once in that database.
+4. Restart the app, sign in and open `/api/health/deep`. In `conversation_store`, `in_use: lakebase` and
+   `fallback: false` mean it works. Otherwise `step` and `reason` name what failed: project, endpoint, credential,
+   connection, role, database, schema or extension. `cache_fallback` means conversations are fine and only the
+   semantic cache runs in memory.
+5. Start a conversation, restart the app and check that it is still there.
+
 - Earlier releases: organizations and people, the superadmin, people files, moving a person, demo data in
   `seed/demo`, the access check, the Claims Copilot, portability (Postgres as a second target).
 

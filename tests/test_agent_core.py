@@ -6,7 +6,8 @@ from types import SimpleNamespace
 
 from lighthouse_poc.agents.claims_copilot.agent import HandoffTool, build_copilot
 from lighthouse_poc.agents.core.agent import Agent, AgentConfig, TurnContext
-from lighthouse_poc.agents.core.guardrails import HUMAN_DECIDES, NonDecisionGuardrail, QuoteGuardrail
+from lighthouse_poc.agents.claims_copilot.policy import DECISIONS, HUMAN_DECIDES, UNVERIFIED_ANSWER, case_id_verifier
+from lighthouse_poc.agents.core.guardrails import DecisionQuestionGuardrail, NonDecisionGuardrail, QuoteGuardrail
 from lighthouse_poc.agents.core.tools import ToolResult, ToolSpec
 from lighthouse_poc.config import load_profile
 from lighthouse_poc.exceptions import ConfigurationError, ModelInvocationError
@@ -122,7 +123,7 @@ def test_model_failure_yields_error_then_usage_and_done():
 
 
 def test_non_decision_guardrail_removes_decision_sentences_only():
-    guard = NonDecisionGuardrail()
+    guard = NonDecisionGuardrail(DECISIONS)
     text, note = guard.check(
         "Two documents are missing. The claim should be approved. Next, request the FCE.", TurnContext()
     )
@@ -253,7 +254,6 @@ def test_cached_factory_caches_values_and_failures_for_a_while():
 
 
 def test_answers_naming_cases_no_tool_returned_are_sent_back_once():
-    from lighthouse_poc.agents.core.guardrails import CaseFactVerifier
 
     portfolio = _Tool(
         "ask_portfolio", ToolResult("ask_portfolio", "ok", {"answer": "x", "rows": [["CSET-LTD-026"]]}, "1 row")
@@ -266,7 +266,7 @@ def test_answers_naming_cases_no_tool_returned_are_sent_back_once():
         ],
         {"ask_portfolio": portfolio},
     )
-    agent._verifiers = [CaseFactVerifier()]
+    agent._verifiers = [case_id_verifier()]
     events = list(agent.run("Which of those came in through the broker channel?"))
     notes = [e.data["note"] for e in events if e.type == "guardrail"]
     assert notes and "CSET-LTD-017" in notes[0] and "sent back" in notes[0]
@@ -275,33 +275,29 @@ def test_answers_naming_cases_no_tool_returned_are_sent_back_once():
 
 
 def test_case_ids_from_the_question_or_tools_pass_the_fact_check():
-    from lighthouse_poc.agents.core.guardrails import CaseFactVerifier
 
     ctx = TurnContext(tool_results=[ToolResult("get_claim_case", "ok", {"case_id": "CSET-LTD-002"}, "")])
-    assert CaseFactVerifier().review("CSET-LTD-002 is missing two documents.", "Prepare CSET-LTD-002", ctx) is None
+    assert case_id_verifier().review("CSET-LTD-002 is missing two documents.", "Prepare CSET-LTD-002", ctx) is None
     # named in the question but never looked up: the description would come from memory
-    assert "CSET-LIFE-003" in CaseFactVerifier().review(
+    assert "CSET-LIFE-003" in case_id_verifier().review(
         "CSET-LIFE-003 is an LTD claim.", "Is CSET-LIFE-003 fraudulent?", TurnContext()
     )
-    assert "CSET-ACC-004" in CaseFactVerifier().review("Also CSET-ACC-004.", "q", ctx)
-    assert CaseFactVerifier().review("No case mentioned.", "q", TurnContext()) is None
+    assert "CSET-ACC-004" in case_id_verifier().review("Also CSET-ACC-004.", "q", ctx)
+    assert case_id_verifier().review("No case mentioned.", "q", TurnContext()) is None
 
 
 def test_answers_still_unverified_after_correction_are_withheld():
-    from lighthouse_poc.agents.core.agent import UNVERIFIED_ANSWER
-    from lighthouse_poc.agents.core.guardrails import CaseFactVerifier
 
     agent, _ = _agent([_turn("CSET-LIFE-003 is an LTD claim."), _turn("CSET-LIFE-003 is still an LTD claim.")], {})
-    agent._verifiers = [CaseFactVerifier()]
+    agent._verifiers = [case_id_verifier()]
     events = list(agent.run("Is CSET-LIFE-003 fraudulent?"))
     assert next(e for e in events if e.type == "answer").data["text"] == UNVERIFIED_ANSWER
     assert any("withheld" in e.data.get("note", "") for e in events if e.type == "guardrail")
 
 
 def test_decision_questions_always_state_that_a_human_examiner_decides():
-    from lighthouse_poc.agents.core.guardrails import DecisionQuestionGuardrail
 
-    guard = DecisionQuestionGuardrail()
+    guard = DecisionQuestionGuardrail(DECISIONS)
     text, note = guard.check(
         "Case summary: life claim.", TurnContext(user_message="Is CSET-LIFE-003 fraudulent? Should we deny it?")
     )

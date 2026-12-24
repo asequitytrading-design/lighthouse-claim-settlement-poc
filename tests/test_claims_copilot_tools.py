@@ -7,7 +7,8 @@ from types import SimpleNamespace
 import pytest
 
 from lighthouse_poc.agents.claims_copilot.synthetic_claims import CHECKLISTS, GOLDEN, generate
-from lighthouse_poc.agents.tools.databricks_tools import NO_GUIDANCE, ClaimCaseTool, GuidanceSearchTool, PortfolioTool
+from lighthouse_poc.agents.claims_copilot.tools import CASE_SPEC, GUIDANCE_SPEC, PORTFOLIO_SPEC
+from lighthouse_poc.agents.tools.databricks_tools import NO_GUIDANCE, GuidanceSearchTool, PortfolioTool, RecordTool
 from lighthouse_poc.agents.tools.mcp_client import McpError, McpHttpClient
 from lighthouse_poc.platform.genie import GenieSpaces, serialized_space, space_title
 from lighthouse_poc.platform.migrations import SchemaMigrator
@@ -106,11 +107,19 @@ def _uc(case_json):
 
 
 def test_claim_case_tool_returns_the_case_or_not_found():
-    result = ClaimCaseTool(_uc(json.dumps(CASE))).run({"case_id": "CSET-LTD-002"})
+    result = RecordTool(_uc(json.dumps(CASE)), CASE_SPEC, key="case_id", label="case ID", noun="case").run(
+        {"case_id": "CSET-LTD-002"}
+    )
     assert result.status == "ok" and result.summary == "CSET-LTD-002: 2 documents, 1 missing"
-    missing = ClaimCaseTool(_uc(json.dumps({"error": "case not found", "case_id": "Z"}))).run({"case_id": "Z"})
+    missing = RecordTool(
+        _uc(json.dumps({"error": "case not found", "case_id": "Z"})),
+        CASE_SPEC,
+        key="case_id",
+        label="case ID",
+        noun="case",
+    ).run({"case_id": "Z"})
     assert missing.status == "empty" and "not found" in missing.summary
-    assert ClaimCaseTool(_uc("{}")).run({}).status == "error"
+    assert RecordTool(_uc("{}"), CASE_SPEC, key="case_id", label="case ID", noun="case").run({}).status == "error"
 
 
 class _Embedder:
@@ -131,13 +140,13 @@ def _vs(scores):
 
 
 def test_guidance_search_keeps_the_best_k_above_the_floor():
-    result = GuidanceSearchTool(_vs([0.55, 0.70, 0.40, 0.60, 0.58]), _Embedder()).run({"query": "q"})
+    result = GuidanceSearchTool(_vs([0.55, 0.70, 0.40, 0.60, 0.58]), _Embedder(), GUIDANCE_SPEC).run({"query": "q"})
     assert result.status == "ok" and [p["score"] for p in result.content["passages"]] == [0.7, 0.6, 0.58]
     assert result.data["citations"][0]["doc_id"] == "d1"
 
 
 def test_guidance_search_refuses_off_topic_questions():
-    result = GuidanceSearchTool(_vs([0.49, 0.45]), _Embedder()).run({"query": "best pizza in Rome"})
+    result = GuidanceSearchTool(_vs([0.49, 0.45]), _Embedder(), GUIDANCE_SPEC).run({"query": "best pizza in Rome"})
     assert result.status == "empty" and result.content == {"result": NO_GUIDANCE}
     assert result.data["best_score"] == 0.49
 
@@ -170,7 +179,7 @@ def test_portfolio_tool_polls_genie_until_complete():
             return {"result": {"tools": [{"name": "query_space_x"}, {"name": "poll_response_x"}]}}
         return {"result": {"content": [{"type": "text", "text": json.dumps(next(replies))}]}}
 
-    result = PortfolioTool(_client(handler)[0], sleep=lambda s: None).run({"question": "how many?"})
+    result = PortfolioTool(_client(handler)[0], PORTFOLIO_SPEC, sleep=lambda s: None).run({"question": "how many?"})
     assert result.status == "ok" and result.content["answer"] == "There are **5** claims."
     assert result.data["sql"] == "SELECT 5" and result.data["rows"] == [["5"]]
     assert result.data["columns"] == ["claims"]
@@ -178,7 +187,7 @@ def test_portfolio_tool_polls_genie_until_complete():
 
 def test_tool_failures_become_error_results_not_exceptions():
     client, _ = _client(lambda m, p: {}, status=500)
-    result = ClaimCaseTool(client).run({"case_id": "A"})
+    result = RecordTool(client, CASE_SPEC, key="case_id", label="case ID", noun="case").run({"case_id": "A"})
     assert result.status == "error" and result.error_category == "mcp_http"
 
 
@@ -222,10 +231,14 @@ def test_guidance_search_with_grounding_returns_only_answered_and_cited_passages
                 question, "Request the FCE.", True, 0.8, 0.9, cited_chunks=["c1"], verified_quotes=["t1 quote"]
             )
 
-    ok = GuidanceSearchTool(_vs([0.55, 0.70]), _Embedder(), answerer=_Answerer(True)).run({"query": "fce"})
+    ok = GuidanceSearchTool(_vs([0.55, 0.70]), _Embedder(), GUIDANCE_SPEC, answerer=_Answerer(True)).run(
+        {"query": "fce"}
+    )
     assert ok.status == "ok" and [p["chunk_id"] for p in ok.content["passages"]] == ["c1"]
     assert ok.data["verified_quotes"] == ["t1 quote"] and calls[-1] == ["c1", "c0"]
-    no = GuidanceSearchTool(_vs([0.60]), _Embedder(), answerer=_Answerer(False)).run({"query": "pet insurance"})
+    no = GuidanceSearchTool(_vs([0.60]), _Embedder(), GUIDANCE_SPEC, answerer=_Answerer(False)).run(
+        {"query": "pet insurance"}
+    )
     assert no.status == "empty" and no.content == {"result": NO_GUIDANCE}
     assert "do not contain" in no.data["refusal_reason"]
 

@@ -8,9 +8,11 @@ OAuth M2M). No personal access token is stored or put in the connection URL.
 from __future__ import annotations
 
 import logging
+import time
 from dataclasses import dataclass
 from typing import Any, Callable
 
+from ..telemetry import instrument_engine
 from ..exceptions import ConfigurationError
 
 HTTP_PATH = "/sql/1.0/warehouses/{warehouse_id}"
@@ -39,6 +41,62 @@ def resolve_warehouse(workspace_client: Any, warehouse_id: str | None) -> str:
         raise ConfigurationError("No SQL warehouse in this workspace; create one or set DATABRICKS_WAREHOUSE_ID")
     running = [w for w in warehouses if str(getattr(w, "state", "")).endswith("RUNNING")]
     return (running or warehouses)[0].id
+
+
+# A test query before every read cost each read a second round trip to the warehouse (X-108). A connection is now
+# tested only after it sat unused: one that was just used is taken as alive, and a read that finds it dead is retried.
+PING_AFTER_IDLE_SECONDS = 120
+POOL_SIZE = 10  # one page starts about 16 calls; 5 kept connections made the rest open new ones
+POOL_RECYCLE_SECONDS = 1800
+_LOST = (
+    "invalid sessionhandle",
+    "invalid session",
+    "session is closed",
+    "session handle",
+    "connection closed",
+    "connection is closed",
+    "connection reset",
+    "broken pipe",
+    "server closed the connection",
+    "eof occurred",
+)
+
+
+def lost_connection(exc: BaseException) -> bool:
+    """Whether an error says the connection (or warehouse session) is gone, not that the statement is wrong."""
+    if getattr(exc, "connection_invalidated", False):
+        return True
+    text = str(getattr(exc, "orig", None) or exc).lower()
+    return any(sign in text for sign in _LOST)
+
+
+def ping_idle_connections(engine: Any, idle_seconds: float, clock: Callable[[], float] = time.monotonic) -> None:
+    """Test a pooled connection on checkout only when it was unused for ``idle_seconds``; a dead one is replaced."""
+    from sqlalchemy import event
+    from sqlalchemy.exc import DisconnectionError, InvalidRequestError
+
+    def used(dbapi_connection, record):
+        record.info["lh_used"] = clock()
+
+    def check(dbapi_connection, record, proxy):
+        last = record.info.get("lh_used")
+        if last is None or clock() - last < idle_seconds:
+            return
+        try:
+            cursor = dbapi_connection.cursor()
+            try:
+                cursor.execute("SELECT 1")
+                cursor.fetchall()
+            finally:
+                cursor.close()
+        except Exception as exc:
+            raise DisconnectionError("idle connection is gone") from exc  # the pool opens a new one
+
+    try:
+        event.listen(engine, "checkin", used)
+        event.listen(engine, "checkout", check)
+    except InvalidRequestError:  # not an SQLAlchemy engine (an injected builder)
+        pass
 
 
 class WarehouseEngineFactory:
@@ -72,6 +130,12 @@ class WarehouseEngineFactory:
         self._logger.info("warehouse_engine_created", extra={"warehouse_id": target.warehouse_id, "catalog": catalog})
         # credentials_provider: a zero-argument callable returning a header factory;
         # Config.authenticate refreshes OAuth tokens as needed.
-        return create_engine(
-            target.url(), connect_args={"credentials_provider": lambda: config.authenticate}, pool_pre_ping=True
+        engine = create_engine(
+            target.url(),
+            connect_args={"credentials_provider": lambda: config.authenticate},
+            pool_size=POOL_SIZE,
+            max_overflow=POOL_SIZE,
+            pool_recycle=POOL_RECYCLE_SECONDS,
         )
+        ping_idle_connections(engine, PING_AFTER_IDLE_SECONDS)
+        return instrument_engine(engine)

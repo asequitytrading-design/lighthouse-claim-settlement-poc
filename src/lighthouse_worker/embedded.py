@@ -13,13 +13,15 @@ import logging
 import threading
 from typing import Any, Callable
 
+from lighthouse_poc.logging_config import get_logger
+
 from .engines import IDLE, Engine
 
 
 class EmbeddedWorker:
     def __init__(self, engine: Engine, logger: logging.Logger | None = None):
         self.engine = engine
-        self.logger = logger or logging.getLogger("lighthouse_poc.worker")
+        self.logger = logger or get_logger("lighthouse_poc.worker")
         self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
         self._pending = False

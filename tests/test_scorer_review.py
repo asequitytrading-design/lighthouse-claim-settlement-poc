@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import mlflow
 import pytest
+from fastapi.testclient import TestClient
 from job_harness import Following
 from test_access_enforcement import Person as _Person
 from test_access_enforcement import _app
@@ -489,3 +490,37 @@ def test_a_scorer_is_tried_on_the_records_of_its_use_case(app):
     assert dev.get(BASE).json()["custom"] == []  # nothing is saved
     assert Person(app, "ap-viewer").post(f"{BASE}/trial", {"content": RUBRIC}).status_code == 403
     assert Person(app, "gb-admin").post(f"{BASE}/trial", {"content": RUBRIC}).status_code in (403, 404)
+
+
+# ------------------------------------------- a retired use case tells only those who may change it (X-85)
+def test_the_retired_answer_comes_after_the_access_check(app):
+    gb = Person(app, "gb-admin")
+    gb.post("/api/usecases", NEW)
+    assert gb.post("/api/usecases/dental_letters/retire", {}).status_code == 200
+    path, body = "/api/usecases/dental_letters/settings", {"variables": [], "output_fields": ["b"]}
+    assert TestClient(app).post(path, json=body).status_code == 401  # not signed in: nothing about the use case
+    for persona in ("ap-developer", "ap-admin"):  # may not change use cases; another organization's admin
+        refused = Person(app, persona).post(path, body)
+        assert refused.status_code in (403, 404) and "retired" not in refused.text
+    assert gb.client.post(path, json=body).status_code == 403  # no page token
+    assert "is retired" in gb.post(path, body).json()["detail"]
+
+
+def test_the_retired_check_does_not_hold_up_the_other_requests(app):
+    import asyncio
+
+    on_the_loop = []
+
+    def is_retired(name):
+        try:
+            asyncio.get_running_loop()
+            on_the_loop.append(True)
+        except RuntimeError:  # a worker thread: free to block
+            on_the_loop.append(False)
+        return False
+
+    gb = Person(app, "gb-admin")
+    gb.post("/api/usecases", NEW)
+    app.state.index.is_retired = is_retired
+    gb.post("/api/usecases/dental_letters/settings", {"output_fields": ["b"]})
+    assert on_the_loop and not any(on_the_loop)

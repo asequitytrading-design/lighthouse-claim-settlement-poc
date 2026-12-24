@@ -20,7 +20,7 @@
 
 # COMMAND ----------
 
-# MAGIC %pip install --quiet "mlflow[databricks]>=3.18,<4" "openai>=1.0" "pyyaml>=6" "alembic>=1.13,<2" "databricks-sqlalchemy>=2.0.8,<3" "databricks-vectorsearch>=0.57"
+# MAGIC %pip install --quiet "databricks-sdk>=0.95" "mlflow[databricks]>=3.18,<4" "openai>=1.0" "pyyaml>=6" "alembic>=1.13,<2" "databricks-sqlalchemy>=2.0.8,<3" "databricks-vectorsearch>=0.57"
 
 # COMMAND ----------
 
@@ -189,6 +189,7 @@ assert (
 lakebase_project = load_workspace_config().lakebase_project
 if lakebase_project and not lakebase_project.startswith("<"):
     assert lighthouse(["--profile", PROFILE, "platform", "lakebase", "grant-app", "--app", app.name, "--apply"]) == 0
+    lighthouse(["--profile", PROFILE, "platform", "lakebase", "check", "--app", app.name])  # read-only report
 else:
     print("no Lakebase project in config/workspace.yaml: skipped (the app keeps conversations in SQLite)")
 
