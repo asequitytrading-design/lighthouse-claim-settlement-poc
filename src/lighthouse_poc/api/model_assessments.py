@@ -37,7 +37,13 @@ from .person import person_name
 from .platform_scope import allowed_for_all, record_for_all, require_for_all
 
 ASSESS, MANAGE = "model.assess", "model.parameter.manage"
-ID = PathParam(max_length=40, pattern=r"^[A-Za-z0-9_\-]+$")
+
+
+def _id():
+    """A path parameter of its own for each route: one shared object keeps the name of the first route that used it."""
+    return PathParam(max_length=40, pattern=r"^[A-Za-z0-9_\-]+$")
+
+
 UNREADABLE = "The model parameters could not be read, so nothing was started or changed. Please try again in a minute."
 KEY = re.compile(r"^[a-z][a-z0-9_]{2,40}$")
 
@@ -103,7 +109,7 @@ def install_model_assessments(app: FastAPI, services, log: logging.Logger) -> No
         return {"key": parameter.key, "version": 1}
 
     @app.put("/api/platform/model-parameters/{key}")
-    def change_parameter(request: Request, key: str = ID, body: dict = Body(...)):
+    def change_parameter(request: Request, key: str = _id(), body: dict = Body(...)):
         require_for_all(request, MANAGE)
         found = current(strict=True)
         parameter = found.get(key)
@@ -312,7 +318,7 @@ def install_model_assessments(app: FastAPI, services, log: logging.Logger) -> No
         return next(r["direction"] for r in results if r["parameter_key"] == key)
 
     @app.get("/api/platform/model-assessments/{assessment_id}")
-    def one(request: Request, assessment_id: str = ID):
+    def one(request: Request, assessment_id: str = _id()):
         require_for_all(request, "registry.view")
         assessment = store().get(assessment_id)
         if assessment is None:
@@ -338,7 +344,7 @@ def install_model_assessments(app: FastAPI, services, log: logging.Logger) -> No
         }
 
     @app.post("/api/platform/model-assessments/{assessment_id}/cancel")
-    def cancel(request: Request, assessment_id: str = ID):
+    def cancel(request: Request, assessment_id: str = _id()):
         require_for_all(request, ASSESS)
         db = store()
         assessment = db.get(assessment_id)
@@ -356,7 +362,7 @@ def install_model_assessments(app: FastAPI, services, log: logging.Logger) -> No
         return {"assessment_id": assessment_id, "status": "cancelled" if not job.status.open else "cancelling"}
 
     @app.put("/api/platform/model-assessments/{assessment_id}/facts")
-    def facts(request: Request, assessment_id: str = ID, body: dict = Body(...)):
+    def facts(request: Request, assessment_id: str = _id(), body: dict = Body(...)):
         require_for_all(request, ASSESS)
         db = store()
         assessment = db.get(assessment_id)

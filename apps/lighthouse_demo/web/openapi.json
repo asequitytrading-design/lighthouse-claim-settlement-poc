@@ -5518,12 +5518,12 @@
     "parameters": [
      {
       "in": "path",
-      "name": "key",
+      "name": "assessment_id",
       "required": true,
       "schema": {
        "maxLength": 40,
        "pattern": "^[A-Za-z0-9_\\-]+$",
-       "title": "Key",
+       "title": "Assessment Id",
        "type": "string"
       }
      }
@@ -5557,12 +5557,12 @@
     "parameters": [
      {
       "in": "path",
-      "name": "key",
+      "name": "assessment_id",
       "required": true,
       "schema": {
        "maxLength": 40,
        "pattern": "^[A-Za-z0-9_\\-]+$",
-       "title": "Key",
+       "title": "Assessment Id",
        "type": "string"
       }
      }
@@ -5596,12 +5596,12 @@
     "parameters": [
      {
       "in": "path",
-      "name": "key",
+      "name": "assessment_id",
       "required": true,
       "schema": {
        "maxLength": 40,
        "pattern": "^[A-Za-z0-9_\\-]+$",
-       "title": "Key",
+       "title": "Assessment Id",
        "type": "string"
       }
      }

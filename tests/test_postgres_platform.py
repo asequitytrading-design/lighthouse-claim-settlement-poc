@@ -2095,3 +2095,143 @@ def test_model_register_keeps_history_decisions_and_catalog_columns_and_the_revi
     assert not {"register_id", "model_version", "platform"} & cols
     migrator.upgrade("head")
     assert live.refresh() == {}
+
+
+def test_model_assessment_tables_start_with_the_parameters_keep_versions_and_the_revision_round_trips(pg):
+    """0040 (MM10): the starter parameters are there, a changed limit is a new version and the old row stays, an assessment
+    and its results are written and read back (a grant ends when the status leaves *running*), and the revision
+    downgrades and upgrades again without losing the starter set."""
+    from datetime import datetime, timezone
+
+    from sqlalchemy import text
+
+    from lighthouse_poc.platform.dialect import PostgresDialect
+    from lighthouse_poc.platform.model_assessment import grant as grants
+    from lighthouse_poc.platform.model_assessment.parameters import ModelParameters
+    from lighthouse_poc.platform.model_assessment.store import AssessmentStore, NewAssessment
+
+    engine, names, migrator = pg
+    migrator.upgrade("head")
+    table = lambda n: f"{names.catalog}.{names.marketplace}.{n}"  # noqa: E731
+    dialect = PostgresDialect()
+
+    def execute(statements):
+        with engine.begin() as c:
+            for sql in statements:
+                c.execute(text(sql.replace(":", "\\:")))
+
+    query = lambda sql: _rows(engine, sql.replace(":", "\\:"))  # noqa: E731
+    live = ModelParameters(query, table, dialect, logging.getLogger("t"))
+    found = live.refresh()
+    assert len(found) == 19 and found["valid_output"].limit == 95.0 and found["failed_calls"].direction == "at_most"
+    assert found["quality"].limit == 0.7 and found["data_use"].choices == ("none", "service_only", "training_allowed")
+    assert found["region"].is_fact and found["region"].requirement == "required"
+    assert (
+        found["latency_p50"].requirement == "information" and found["repeat_consistency"].requirement == "information"
+    )
+
+    execute(live.statements(found["valid_output"], {"limit": 97, "requirement": "required"}, "ada"))
+    execute(
+        live.statements(found["valid_output"], {"limit": 99}, "ada")
+    )  # a second change of version 1: no second copy
+    changed = live.refresh()["valid_output"]
+    assert changed.version == 2 and changed.limit == 97.0
+    old = live.versions_used([("valid_output", 1)])[0]
+    assert old.limit == 95.0  # the version an earlier assessment used is still there
+    current = _rows(
+        engine,
+        f"SELECT COUNT(*) AS n FROM {table('model_parameter')} WHERE parameter_key = 'valid_output' AND is_current",
+    )
+    assert current[0]["n"] == 1
+    fact, statements = live.new_fact({"key": "data_region", "name": "Data region", "choices": ["eu", "us"]}, "ada")
+    execute(statements)
+    execute(statements)  # run again: still one row
+    assert live.refresh()["data_region"].choices == ("eu", "us") and fact.is_fact
+
+    store = AssessmentStore(query, lambda sql: execute([sql]), table, dialect)
+    grant = grants.new_grant("asm_1")
+    store.create(
+        NewAssessment(
+            "asm_1",
+            "rg-1",
+            "m1",
+            "m2",
+            "j",
+            '[{"prompt_name": "p", "version": "3"}]',
+            grants.hash_of(grant),
+            61,
+            0.5,
+            "person-1",
+            "Ada",
+            None,
+        ),
+        datetime(2026, 12, 24, tzinfo=timezone.utc),
+    )
+    store.set_job("asm_1", "job-9")
+    state = store.state("asm_1")
+    assert state.status == "queued" and state.models == ("m1", "m2") and state.started_by == "person-1"
+    assert grants.hash_of(grant) == state.grant_hash
+    store.move("asm_1", "running")
+    with grants.holding(grant, store.state, "person-1"):
+        assert grants.allows("m1")
+        store.put_results(
+            "asm_1",
+            [
+                {
+                    "model_key": "m1",
+                    "parameter_key": "valid_output",
+                    "parameter_version": 2,
+                    "direction": "at_least",
+                    "limit_value": "97",
+                    "requirement": "required",
+                    "value": "98.5",
+                    "state": "met",
+                    "cases": 40,
+                },
+                {
+                    "model_key": "m1",
+                    "parameter_key": "region",
+                    "parameter_version": 1,
+                    "direction": "at_least",
+                    "limit_value": None,
+                    "requirement": "required",
+                    "value": None,
+                    "state": "missing",
+                    "reason": "Not entered yet.",
+                },
+            ],
+        )
+        store.put_fact(
+            "asm_1",
+            "m1",
+            "region",
+            {
+                "parameter_version": 1,
+                "direction": "at_least",
+                "requirement": "required",
+                "value": "EU",
+                "state": "met",
+                "source": "contract 4.2",
+                "entered_by": "ada",
+                "entered_at": datetime(2026, 12, 24, tzinfo=timezone.utc),
+            },
+        )
+        store.put_results("asm_1", [])  # a job picked again: what a person entered stays
+        store.move("asm_1", "completed")
+        assert not grants.allows("m1")  # ended with the assessment
+    store.move("asm_1", "running")  # an ended assessment does not start again
+    assert store.get("asm_1")["status"] == "completed" and "grant_hash" not in store.get("asm_1")
+    results = {r["parameter_key"]: r for r in store.results("asm_1")}
+    assert (
+        set(results) == {"region"}
+        and results["region"]["value"] == "EU"
+        and results["region"]["source"] == "contract 4.2"
+    )
+    listed, total = store.listed(register_id="rg-1")
+    assert total == 1 and listed[0]["job_id"] == "job-9" and listed[0]["status"] == "completed"
+
+    migrator.downgrade("0039_model_register")
+    gone = f"SELECT table_name FROM information_schema.tables WHERE table_schema = '{names.marketplace}' AND table_name IN ('model_parameter', 'model_assessment', 'model_assessment_result')"
+    assert not _rows(engine, gone)
+    migrator.upgrade("head")
+    assert len(live.refresh()) == 19

@@ -6197,7 +6197,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                key: string;
+                assessment_id: string;
             };
             cookie?: never;
         };
@@ -6228,7 +6228,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                key: string;
+                assessment_id: string;
             };
             cookie?: never;
         };
@@ -6259,7 +6259,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                key: string;
+                assessment_id: string;
             };
             cookie?: never;
         };

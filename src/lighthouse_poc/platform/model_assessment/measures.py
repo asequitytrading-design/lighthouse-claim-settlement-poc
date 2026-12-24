@@ -57,9 +57,10 @@ class Measure(Protocol):
 REGISTRY: dict[str, Measure] = {}
 
 
-def register(measure: Measure) -> Measure:
-    REGISTRY[measure.name] = measure
-    return measure
+def register(cls: type) -> type:
+    """Class decorator: one instance of the measure is kept under its name."""
+    REGISTRY[cls.name] = cls()
+    return cls
 
 
 def _percent(good: int, total: int) -> float:
