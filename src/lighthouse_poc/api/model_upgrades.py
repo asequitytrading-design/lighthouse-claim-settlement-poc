@@ -290,7 +290,7 @@ def install_model_upgrades(app: FastAPI, services, log: logging.Logger) -> None:
         )
 
     def refused(exc: UpgradeInvalid) -> HTTPException:
-        return HTTPException(422, {"message": "Some fields need attention. Nothing was started.", "fields": exc.fields})
+        return HTTPException(422, {"message": "Some fields need attention. Nothing was changed.", "fields": exc.fields})
 
     # ------------------------------------------------------------ routes
     @app.post("/api/platform/model-upgrades", status_code=202)
@@ -424,7 +424,10 @@ def install_model_upgrades(app: FastAPI, services, log: logging.Logger) -> None:
 
     @app.post("/api/platform/model-upgrades/{upgrade_id}/items/{prompt}/decision")
     def decide(
-        request: Request, body: UpgradeDecisionRequest, upgrade_id: str = MIN_ID, prompt: str = PathParam(max_length=300)
+        request: Request,
+        body: UpgradeDecisionRequest,
+        upgrade_id: str = MIN_ID,
+        prompt: str = PathParam(max_length=300),
     ):
         from ..access.sod import decision_principals, require_decision, store_version_resource
 

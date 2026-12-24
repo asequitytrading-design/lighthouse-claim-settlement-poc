@@ -56,7 +56,7 @@ def test_approve_switch_and_roll_back_through_the_routes(monkeypatch):
     assert decided.status_code == 200
     item = _item(decided.json())
     assert item["state"] == "approved" and item["decision"] == "approved" and item["can"]["switch"]
-    assert evidence.calls[-1][3] == "approve"
+    assert evidence.calls[-1][3] == "approved"
     assert agents.agents["a1"]["model"] == "medium"  # nothing changed by deciding
     impact = admin.get(f"{base}/switch/impact").json()
     assert impact["blockers"] == [] and "A1" in str(impact["effects"])
@@ -176,3 +176,45 @@ def test_the_agents_adapter_finds_the_agents_of_the_prompt_that_run_on_the_model
     broken = type("S", (), {"fresh_agents": lambda self: ([], {"source": "none"})})()
     with pytest.raises(RuntimeError):
         AgentsAdapter(broken, lambda: None, writer=None).running_on(AP, "ws.s.uw", "medium")
+
+
+def test_where_self_approval_is_blocked_the_person_who_started_the_upgrade_cannot_approve_it_but_may_reject(
+    monkeypatch,
+):
+    fixture, agents, evidence, uid = _world(monkeypatch)
+    store = fixture.application.state.services.access_runtime.store
+    store.set_org_self_approval(AP, "blocked")
+    admin, base = fixture.person("ap-admin"), ITEM.format(uid)
+    refused = admin.post(f"{base}/decision", GOOD)  # the same person started it
+    assert refused.status_code == 403 and evidence.calls == []
+    assert _item(fixture.person("ap-reviewer").get(f"{PATH}/{uid}").json())["decision"] is None
+    assert (
+        admin.post(f"{base}/decision", {**GOOD, "decision": "rejected"}).status_code == 200
+    )  # a rejection is no approval
+
+
+def test_where_self_approval_is_blocked_a_colleague_may_approve(monkeypatch):
+    fixture, agents, evidence, uid = _world(monkeypatch)
+    fixture.application.state.services.access_runtime.store.set_org_self_approval(AP, "blocked")
+    answer = fixture.person("ap-reviewer").post(f"{ITEM.format(uid)}/decision", GOOD)  # not the starter
+    assert answer.status_code == 200 and _item(answer.json())["decided"]["self_approved"] is False
+
+
+def test_the_evidence_adapter_hands_the_decision_to_the_release_checks_as_they_name_it():
+    """Found by running it: the checks of a release know "approved" and "rejected" (approval.APPROVE, REJECT) and refuse
+    any other word, which a double that accepted anything had hidden."""
+    from lighthouse_poc.api.model_upgrade_agents import EvidenceAdapter
+    from lighthouse_poc.approval import APPROVE, REJECT
+
+    seen = []
+
+    class Registry:
+        def review(self, name, version, run_id, decision):
+            assert decision in (APPROVE, REJECT)
+            seen.append((name, version, run_id, decision))
+            return {"checks": [{"name": "eval_run", "passed": True, "detail": "ok"}, {"name": "x", "passed": False}]}
+
+    adapter = EvidenceAdapter(type("S", (), {"registry_service": Registry()})())
+    assert adapter.check("p", "3", "run-1", "approved") == [("eval_run", True, "ok"), ("x", False, "")]
+    adapter.check("p", "3", "run-1", "rejected")
+    assert [s[3] for s in seen] == ["approved", "rejected"]

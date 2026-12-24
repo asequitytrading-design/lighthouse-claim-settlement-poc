@@ -125,7 +125,7 @@ class UpgradeDecisions:
                     prompt,
                     view.item.prompt_version,
                     view.candidate_run or "",
-                    "approve" if decision == "approved" else "reject",
+                    decision,
                 )
                 if not passed
             ]
@@ -162,7 +162,7 @@ class UpgradeDecisions:
             )
         else:
             impact.effects.append(
-                f"{count(len(agents), 'agent')} get a new version with {up.replacement_key} as its model: {named(a.name for a in agents)}."
+                f"{count(len(agents), 'agent')} {'gets' if len(agents) == 1 else 'get'} a new version with {up.replacement_key} as its model: {named(a.name for a in agents)}."
             )
             impact.effects.append(
                 f"Their chat answers with {up.replacement_key} at once. A rollback gives them {up.model_key} again, "
@@ -226,7 +226,7 @@ class UpgradeDecisions:
             impact.block(problem, "Nothing to roll back.")
             return impact
         impact.effects.append(
-            f"{count(len(view.item.agents), 'agent')} get {view.upgrade.model_key} again, as one more version each."
+            f"{count(len(view.item.agents), 'agent')} {'gets' if len(view.item.agents) == 1 else 'get'} {view.upgrade.model_key} again, as one more version each."
         )
         return impact
 

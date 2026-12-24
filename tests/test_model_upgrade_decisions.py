@@ -117,6 +117,11 @@ class FakeEvidence:
         self.failing: list[str] = []
 
     def check(self, prompt_name, version, run_id, decision):
+        if decision not in (
+            "approved",
+            "rejected",
+        ):  # the real service refuses anything else (approval.APPROVE, REJECT)
+            raise ValueError("decision must be approved or rejected")
         self.calls.append((prompt_name, version, run_id, decision))
         checks = [
             ("eval_run", True, "run created by lighthouse eval"),
@@ -168,10 +173,10 @@ def test_a_decision_is_stored_on_the_item_with_its_reason_and_never_on_the_promp
     )
     assert view.state == "approved"
     assert mm5.evidence.calls == [
-        (UNDERWRITING, "3", "run-job-2", "approve")
+        (UNDERWRITING, "3", "run-job-2", "approved")
     ]  # the candidate run, as a release would be checked
     _decide(mm5, CLAIMS, "rejected", "It loses cases.")
-    assert mm5.evidence.calls[-1][3] == "reject" and mm5.store.items[("u1", CLAIMS)].decision == "rejected"
+    assert mm5.evidence.calls[-1][3] == "rejected" and mm5.store.items[("u1", CLAIMS)].decision == "rejected"
     assert mm5.agents.history == [] and mm5.agents.runs == 0  # a decision changes no agent
 
 
