@@ -1,7 +1,8 @@
 """Bulk onboarding of people from a CSV file (item UM3, ``docs/spec-user-org-management.md``).
 
 ``PeopleFile.parse`` turns the uploaded bytes into rows, or refuses the whole file (size, encoding, header, formula
-cells). ``OnboardingPlan`` then gives every row an outcome without writing (the preview) and applies the rows without a
+cells), with the shared reader of ``lighthouse_poc.csv_file`` (MM13): this module holds only what is about people.
+``OnboardingPlan`` then gives every row an outcome without writing (the preview) and applies the rows without a
 fault one by one through ``AccessAdmin.add_person``, which checks each again. Nothing is kept on disk. A person is
 never given an organization or a platform role by a file: the rows join the organization the upload was made for.
 Logs and the audit carry counts only, never e-mail addresses or names.
@@ -9,8 +10,6 @@ Logs and the audit carry counts only, never e-mail addresses or names.
 
 from __future__ import annotations
 
-import csv
-import io
 import json
 import threading
 import time
@@ -18,6 +17,9 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import Sequence
 
+from ..csv_file import CsvFileInvalid, CsvSpec, read_csv, write_csv
+from ..csv_file import FORMULA_START as FORMULA_START  # importable from here, as before MM13
+from ..csv_file import safe_cell as safe_cell  # importable from here, as before MM13
 from ..logging_config import get_logger
 from .admin import PLATFORM_PEOPLE_ROLES, AccessAdmin
 from .errors import AccessError, BindingChangeRefused, PermissionDenied
@@ -31,7 +33,7 @@ MAX_BYTES, MAX_ROWS = 256 * 1024, 500
 ROW_EVENT = "person.import.row"  # one audit event per row of a people-import job (Q9, ADR-052)
 COLUMNS = ("email", "display_name", "roles")
 UPLOADS_PER_HOUR = 10
-FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+SPEC = CsvSpec(COLUMNS, MAX_BYTES, MAX_ROWS, rows_word="people")
 EXAMPLES = (
     ("jane.doe@example.com", "Jane Doe", "developer"),
     ("sam.lee@example.com", "Sam Lee", "developer;reviewer"),
@@ -125,19 +127,11 @@ def summarize(results: Sequence[RowResult]) -> Summary:
 def template_csv(roles: Sequence[str]) -> str:
     """The template: the header and three example rows (made-up people at ``example.com``)."""
     allowed = list(roles)
-    out = io.StringIO()
-    writer = csv.writer(out, lineterminator="\r\n")
-    writer.writerow(COLUMNS)
+    rows = []
     for email, name, row_roles in EXAMPLES:
         wanted = [r for r in row_roles.split(";") if r in allowed] or allowed[:1]
-        writer.writerow((email, name, ";".join(wanted)))
-    return out.getvalue()
-
-
-def safe_cell(value: str) -> str:
-    """A cell as written back by the platform: a leading ``= + - @``, tab or carriage return would be run as a formula
-    by a spreadsheet, so a ``'`` goes in front of it."""
-    return "'" + value if value.startswith(FORMULA_START) else value
+        rows.append((email, name, ";".join(wanted)))
+    return write_csv(COLUMNS, rows)
 
 
 def rows_of_import(store, request_id: str, org_id: str) -> list[RowResult]:
@@ -164,13 +158,20 @@ def rows_of_import(store, request_id: str, org_id: str) -> list[RowResult]:
 
 
 def result_csv(results: Sequence[RowResult]) -> str:
-    out = io.StringIO()
-    writer = csv.writer(out, lineterminator="\r\n")
-    writer.writerow(("row", "email", "display_name", "roles", "outcome", "reason"))
-    for r in results:
-        outcome = r.applied or ("not added" if r.outcome == FAULT else r.outcome)
-        writer.writerow([r.number, *(safe_cell(c) for c in (r.email, r.display_name, r.roles, outcome, r.fault or ""))])
-    return out.getvalue()
+    return write_csv(
+        ("row", "email", "display_name", "roles", "outcome", "reason"),
+        (
+            (
+                r.number,
+                r.email,
+                r.display_name,
+                r.roles,
+                r.applied or ("not added" if r.outcome == FAULT else r.outcome),
+                r.fault or "",
+            )
+            for r in results
+        ),
+    )
 
 
 class PeopleFile:
@@ -178,45 +179,15 @@ class PeopleFile:
 
     @staticmethod
     def parse(data: bytes) -> list[FileRow]:
-        if len(data) > MAX_BYTES:
-            raise PeopleFileInvalid(f"The file is larger than {MAX_BYTES // 1024} KB.", "too_large")
         try:
-            text = data.decode("utf-8-sig")  # a byte order mark is accepted
-        except UnicodeDecodeError:
-            raise PeopleFileInvalid("The file is not UTF-8 text. Save it as CSV UTF-8.", "not_utf8") from None
-        if "\x00" in text:
-            raise PeopleFileInvalid("The file is not a CSV text file.", "binary")
-        try:
-            lines = list(csv.reader(io.StringIO(text, newline=""), strict=True))
-        except csv.Error:
-            raise PeopleFileInvalid("The file is not a well-formed CSV file.", "malformed") from None
-        if not lines:
-            raise PeopleFileInvalid("The file is empty.", "empty")
-        header = [c.strip().lower() for c in lines[0]]
-        if sorted(header) != sorted(COLUMNS):
-            raise PeopleFileInvalid(
-                f"The first row must name the columns {', '.join(COLUMNS)}, as in the template.", "header"
-            )
-        at = {name: header.index(name) for name in COLUMNS}
-        body = [(n, row) for n, row in enumerate(lines[1:], start=2) if any(c.strip() for c in row)]
-        if not body:
-            raise PeopleFileInvalid("The file has no people in it.", "no_rows")
-        if len(body) > MAX_ROWS:
-            raise PeopleFileInvalid(
-                f"The file has more than {MAX_ROWS} people. Split it into smaller files.", "too_many_rows"
-            )
+            found = read_csv(data, SPEC)
+        except CsvFileInvalid as exc:
+            raise PeopleFileInvalid(str(exc), exc.reason) from exc
         rows: list[FileRow] = []
-        for number, row in body:
-            if len(row) != len(COLUMNS):
-                raise PeopleFileInvalid(f"Row {number} does not have {len(COLUMNS)} columns.", "columns")
-            if any(cell.startswith(FORMULA_START) for cell in row):
-                raise PeopleFileInvalid(
-                    f"Row {number} has a cell that starts with = + - @ or a tab, which a spreadsheet "
-                    "would run as a formula.",
-                    "formula",
-                )
-            roles = tuple(r.strip() for r in row[at["roles"]].split(";") if r.strip())
-            rows.append(FileRow(number, row[at["email"]].strip(), row[at["display_name"]].strip(), roles))
+        for row in found:
+            cells = row.cells
+            roles = tuple(r.strip() for r in cells["roles"].split(";") if r.strip())
+            rows.append(FileRow(row.number, cells["email"].strip(), cells["display_name"].strip(), roles))
         return rows
 
 

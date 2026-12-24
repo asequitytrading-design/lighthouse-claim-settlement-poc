@@ -183,6 +183,20 @@ class JobRunner:
         def follow_up(kind_name: str, payload: dict[str, Any]) -> str:
             return self.service.enqueue(Requester(job.principal_id, job.org_id), kind_name, payload).job.job_id
 
+        who = Requester(job.principal_id, job.org_id)
+
+        def job_state(other: str):
+            try:
+                return self.service.get(who, other)
+            except Exception:  # a job that cannot be read is not a state; the caller waits and tries again
+                return None
+
+        def cancel_job(other: str) -> None:
+            try:
+                self.service.cancel(who, other)
+            except Exception:  # it has finished or is not ours to stop: nothing more to do
+                return
+
         ctx = JobContext(
             job,
             request,
@@ -192,6 +206,8 @@ class JobRunner:
             profile=self.profile,
             logger=self.logger,
             _follow_up=follow_up,
+            _job_state=job_state,
+            _cancel_job=cancel_job,
             _stopping=stopping,
         )
         watcher = asyncio.create_task(self._watch_cancel(job_id, asked))

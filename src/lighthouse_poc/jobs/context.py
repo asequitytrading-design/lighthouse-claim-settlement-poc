@@ -48,6 +48,9 @@ class JobContext:
     logger: logging.Logger = field(default_factory=lambda: get_logger("lighthouse_poc.worker"))
     # Enqueue another job as the person who asked for this one, on the service running it (Q6: an evaluation's traces).
     _follow_up: Callable[[str, dict[str, Any]], str] | None = None
+    # The state of a job this one started (a follow-up) and a request to stop it; None where no queue is at hand (MM10).
+    _job_state: Callable[[str], Job | None] | None = None
+    _cancel_job: Callable[[str], None] | None = None
     # True once the worker is shutting down: a handler that started a child process stops it (Q6 review).
     _stopping: Callable[[], bool] = lambda: False
 
@@ -76,6 +79,15 @@ class JobContext:
         """Start a job of ``kind`` as the person who asked for this one; its ID, or None where no queue is at hand.
         A sync handler may call it; an async one runs it in a thread (it is one database transaction)."""
         return self._follow_up(kind, payload) if self._follow_up else None
+
+    def job_state(self, job_id: str) -> Job | None:
+        """A job this one started, as the person who asked for it; None when it cannot be read."""
+        return self._job_state(job_id) if self._job_state else None
+
+    def cancel_job(self, job_id: str) -> None:
+        """Ask a job this one started to stop; one that has finished is left alone."""
+        if self._cancel_job:
+            self._cancel_job(job_id)
 
     def raise_if_cancelled(self) -> None:
         if self._cancelled():
