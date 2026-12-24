@@ -23,13 +23,15 @@ def test_a_draft_starts_at_once_and_only_its_author_reads_it():
     assert started.status_code == 202 and time.monotonic() - began < 1, started.text
     assert not model.sent  # nothing was asked of the model inside the request
     job_id = started.json()["job_id"]
-    with Worker(services) as worker:
-        studio_jobs_model = studio_jobs.chat_model
-        studio_jobs.chat_model = lambda profile, key, logger: services._model(key)
-        try:
+    real = studio_jobs.chat_model
+    studio_jobs.chat_model = lambda profile, key, logger: services._model(
+        key
+    )  # before the worker: the job waits already
+    try:
+        with Worker(services) as worker:
             worker.wait(job_id)
-        finally:
-            studio_jobs.chat_model = studio_jobs_model
+    finally:
+        studio_jobs.chat_model = real
     mine = dev.get(f"{URL}/jobs/{job_id}").json()
     assert mine["status"] == "succeeded" and mine["result"]["name"] == "no_amount" and mine["notice"] is None
     listed = next(j for j in dev.get("/api/jobs").json()["items"] if j["job_id"] == job_id)
