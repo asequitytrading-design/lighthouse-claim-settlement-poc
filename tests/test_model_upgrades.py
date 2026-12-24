@@ -1,0 +1,539 @@
+"""Model upgrades (MM3, revision 0041, ADR-055): the rules of a start (MM-D3, MM-D7, MM-D9), two evaluations of every prompt
+queued all or none, the state of an item read from its jobs and what is current, cancel, evaluating again, and the routes.
+Underwriting and a claims prompt are used side by side: nothing here is about one use case."""
+
+from __future__ import annotations
+
+import dataclasses
+import logging
+import threading
+from datetime import date, datetime, timezone
+
+import pytest
+
+from lighthouse_poc.jobs.model import Job, JobStatus
+from lighthouse_poc.platform.model_upgrades import (
+    CatalogFacts,
+    Context,
+    Item,
+    ModelUpgrades,
+    Pin,
+    Upgrade,
+    UpgradeClosed,
+    UpgradeConflict,
+    UpgradeInvalid,
+    UpgradeNoRoom,
+    UpgradeNotFound,
+    item_state,
+    replacement_problems,
+)
+from lighthouse_poc.platform.model_upgrades.records import OPEN
+
+LOG = logging.getLogger("test")
+ORG, OTHER = "org-a", "org-b"
+UNDERWRITING, CLAIMS = "ws.s.underwriting_triage", "ws.s.claim_settlement_review"
+WHO = type("Who", (), {"principal_id": "person-1", "org_id": ORG})()
+
+
+def _pin(version="3", use_case="underwriting_triage", dataset=None, digest="digest:aaaa1111"):
+    return Pin(version, use_case, dataset, digest, f"spec:{use_case}:1", "judge", 12)
+
+
+# ------------------------------------------------------------------ fakes
+class MemoryStore:
+    """What ``UpgradeStore`` keeps, in dicts, with the same refusals."""
+
+    def __init__(self):
+        self.upgrades: dict[str, Upgrade] = {}
+        self.items: dict[tuple[str, str], Item] = {}
+        self.fail_create = False
+
+    def create(self, upgrade, items):
+        if self.fail_create:
+            raise RuntimeError("the database refused")
+        if self.open_of_model(upgrade.org_id, upgrade.model_key):
+            return False
+        self.upgrades[upgrade.upgrade_id] = upgrade
+        self.items.update({(i.upgrade_id, i.prompt_name): i for i in items})
+        return True
+
+    def get(self, org_id, upgrade_id):
+        u = self.upgrades.get(upgrade_id)
+        if u is None or u.org_id != org_id:
+            return None
+        return u, sorted((i for (uid, _), i in self.items.items() if uid == upgrade_id), key=lambda i: i.prompt_name)
+
+    def listed(self, org_id, status=None, limit=10, offset=0):
+        rows = [u for u in self.upgrades.values() if u.org_id == org_id and (status is None or u.status == status)]
+        return rows[offset : offset + limit], len(rows)
+
+    def open_prompts(self, org_id):
+        return {
+            n: u
+            for (u, n), _ in self.items.items()
+            if self.upgrades[u].org_id == org_id and self.upgrades[u].status == OPEN
+        }
+
+    def open_of_model(self, org_id, model_key):
+        return next(
+            (u for u in self.upgrades.values() if (u.org_id, u.model_key, u.status) == (org_id, model_key, OPEN)), None
+        )
+
+    def repin(self, upgrade_id, prompt, pin, baseline, candidate):
+        old = self.items[(upgrade_id, prompt)]
+        self.items[(upgrade_id, prompt)] = dataclasses.replace(
+            old,
+            prompt_version=pin.prompt_version,
+            dataset_name=pin.dataset_name,
+            dataset_version=pin.dataset_version,
+            scorer_version=pin.scorer_version,
+            baseline_job_id=baseline,
+            candidate_job_id=candidate,
+            baseline_run_id=None,
+            candidate_run_id=None,
+            decision=None,
+        )
+
+    def set_runs(self, upgrade_id, prompt, *, baseline, candidate):
+        old = self.items[(upgrade_id, prompt)]
+        self.items[(upgrade_id, prompt)] = dataclasses.replace(
+            old, baseline_run_id=baseline or old.baseline_run_id, candidate_run_id=candidate or old.candidate_run_id
+        )
+
+    def close(self, upgrade_id, status, by, at=None):
+        u = self.upgrades[upgrade_id]
+        if u.status == OPEN:
+            self.upgrades[upgrade_id] = dataclasses.replace(u, status=status, closed_by=by)
+
+
+class MemoryJobs:
+    """eval.run jobs: all queued or none, with a waiting limit, and whatever the test sets them to."""
+
+    def __init__(self, limit=10):
+        self.jobs: dict[str, Job] = {}
+        self.payloads: list[dict] = []
+        self.limit, self.stopped, self.fail_next = limit, [], False
+
+    def room(self, requester, kind):
+        waiting = sum(j.status is JobStatus.QUEUED for j in self.jobs.values())
+        return waiting, self.limit
+
+    def start(self, requester, payloads):
+        if self.fail_next:
+            raise RuntimeError("the queue refused")  # nothing was queued
+        waiting, limit = self.room(requester, "eval.run")
+        if waiting + len(payloads) > limit:
+            raise RuntimeError("waiting limit")
+        ids = []
+        for payload in payloads:
+            job_id = f"job-{len(self.jobs) + 1}"
+            self.jobs[job_id] = Job(job_id=job_id, kind="eval.run", status=JobStatus.QUEUED)
+            self.payloads.append(payload)
+            ids.append(job_id)
+        return ids
+
+    def states(self, ids):
+        return {i: self.jobs[i] for i in ids if i in self.jobs}
+
+    def stop(self, job_id):
+        self.stopped.append(job_id)
+        job = self.jobs.get(job_id)
+        if job is not None and job.status.open:
+            self.jobs[job_id] = dataclasses.replace(job, status=JobStatus.CANCELLED)
+
+    def finish(self, job_id, run="run", verdict="READY", score=0.8, status=JobStatus.SUCCEEDED):
+        self.jobs[job_id] = dataclasses.replace(
+            self.jobs[job_id],
+            status=status,
+            result_ref=run if status is JobStatus.SUCCEEDED else None,
+            result={"run_id": run, "verdict": verdict, "combined_score": score, "cases": 12}
+            if status is JobStatus.SUCCEEDED
+            else None,
+        )
+
+
+class World:
+    """The catalog, notices, register and what is current now: the answers the platform would give."""
+
+    def __init__(self):
+        self.models = {
+            "medium": ("chat", "approved", "qwen"),
+            "alt-next": ("chat", "candidate", "qwen"),
+            "alt-llama": ("chat", "candidate", "llama"),
+            "judge": ("chat", "approved", "gemma"),
+            "embed": ("embeddings", "approved", "bge"),
+            "old": ("chat", "retired", "qwen"),
+            "unavailable": ("chat", "unavailable", "qwen"),
+            "gemma-big": ("chat", "candidate", "Gemma"),
+        }
+        self.notices: set[str] = set()
+        self.not_offered: set[str] = set()
+        self.published = {UNDERWRITING: "3", CLAIMS: "5"}
+        self.digest = {UNDERWRITING: "digest:aaaa1111", CLAIMS: "digest:aaaa1111"}
+
+    def context(self):
+        return Context(
+            catalog=lambda: CatalogFacts(self.models),
+            has_notice=lambda k: k in self.notices,
+            cutoff_on=lambda k: date(2027, 3, 31) if k == "medium" else None,
+            offered=lambda k: k not in self.not_offered,
+            judge_key=lambda: "judge",
+            judge_family=lambda: "gemma",
+            current=lambda prompt, dataset: (self.published.get(prompt), self.digest.get(prompt)),
+            agents=lambda key, use_case: [{"agent_id": "a1", "name": "Agent", "model_key": key}],
+        )
+
+
+@pytest.fixture
+def world():
+    store, jobs, w = MemoryStore(), MemoryJobs(), World()
+    return type(
+        "W", (), {"store": store, "jobs": jobs, "world": w, "svc": ModelUpgrades(store, jobs, w.context(), LOG)}
+    )
+
+
+def _start(w, prompts=None, model="medium", replacement="alt-next", org=ORG):
+    pins = prompts or {UNDERWRITING: _pin(), CLAIMS: _pin("5", "claim_settlement_review")}
+    return w.svc.start(WHO, org, model, replacement, pins, new_id=iter(f"u{n}" for n in range(1, 50)).__next__)
+
+
+# ------------------------------------------------------------------ the replacement (MM-D7, MM-D9)
+@pytest.mark.parametrize(
+    ("model", "replacement", "field"),
+    [
+        ("embed", "alt-next", "model_key"),  # only app chat models are replaced
+        ("medium", "embed", "replacement_key"),  # the replacement answers
+        ("medium", "medium", "replacement_key"),
+        ("medium", "old", "replacement_key"),  # not retired
+        ("medium", "unavailable", "replacement_key"),  # approved or candidate
+        ("medium", "gemma-big", "replacement_key"),  # of the judge's family, in any case or spacing
+        ("medium", "nobody", "replacement_key"),
+        ("nobody", "alt-next", "model_key"),
+    ],
+)
+def test_the_replacement_rules_name_the_field_that_is_wrong(world, model, replacement, field):
+    problems = replacement_problems(
+        model, replacement, CatalogFacts(world.world.models), lambda k: False, lambda k: True, "gemma"
+    )
+    assert set(problems) == {field}
+
+
+def test_a_replacement_with_a_notice_or_outside_the_register_is_refused_and_a_fair_one_is_not(world):
+    facts = CatalogFacts(world.world.models)
+    assert replacement_problems("medium", "alt-next", facts, lambda k: False, lambda k: True, "gemma") == {}
+    assert (
+        "end-of-life"
+        in replacement_problems("medium", "alt-next", facts, lambda k: True, lambda k: True, "gemma")["replacement_key"]
+    )
+    assert (
+        "register"
+        in replacement_problems("medium", "alt-next", facts, lambda k: False, lambda k: False, "gemma")[
+            "replacement_key"
+        ]
+    )
+
+
+# ------------------------------------------------------------------ starting
+def test_a_start_queues_two_evaluations_per_prompt_that_differ_only_in_the_model(world):
+    upgrade, items = _start(world)
+    assert upgrade.status == OPEN and [i.prompt_name for i in items] == [UNDERWRITING, CLAIMS]
+    pairs = [world.jobs.payloads[0:2], world.jobs.payloads[2:4]]
+    for base, new in pairs:
+        assert {k: v for k, v in base.items() if k != "model"} == {k: v for k, v in new.items() if k != "model"}
+        assert (base["model"], new["model"]) == ("medium", "alt-next")
+        assert base["judge_model"] == "judge" and base["judges"] is True  # one judge for both (MM-D6)
+    assert [p["version"] for p in world.jobs.payloads[::2]] == ["3", "5"]  # each prompt's own published version
+    first = world.store.items[(upgrade.upgrade_id, UNDERWRITING)]
+    assert (first.baseline_job_id, first.candidate_job_id) == ("job-1", "job-2")
+    assert first.dataset_version == "digest:aaaa1111" and first.scorer_version == "spec:underwriting_triage:1"
+    assert first.judge_model_key == "judge" and first.use_case_id == "underwriting_triage"  # not a claims use case
+
+
+def test_a_golden_dataset_is_named_in_both_jobs_and_left_out_for_the_seed_file(world):
+    _start(world, {UNDERWRITING: _pin(dataset="mlflow:uw_golden")})
+    assert [p["dataset"] for p in world.jobs.payloads] == ["mlflow:uw_golden"] * 2
+    other = type("W2", (), {})()
+    other.store, other.jobs = MemoryStore(), MemoryJobs()
+    other.svc = ModelUpgrades(other.store, other.jobs, World().context(), LOG)
+    _start(other, {CLAIMS: _pin("5", "claim_settlement_review", dataset=None)})
+    assert all("dataset" not in p for p in other.jobs.payloads)
+
+
+def test_nothing_is_queued_when_the_queue_refuses_and_nothing_is_kept_when_the_database_does(world):
+    world.jobs.fail_next = True
+    with pytest.raises(RuntimeError):
+        _start(world)
+    assert world.jobs.jobs == {} and world.store.upgrades == {}
+    world.jobs.fail_next = False
+    world.store.fail_create = True
+    with pytest.raises(RuntimeError):
+        _start(world)
+    assert set(world.jobs.stopped) == set(world.jobs.jobs)  # what was queued is stopped again, none left running
+
+
+def test_with_too_little_room_it_says_how_many_prompts_fit_now_and_queues_nothing(world):
+    world.jobs.limit = 5
+    with pytest.raises(UpgradeNoRoom) as caught:
+        _start(world, {f"ws.s.p{i}": _pin() for i in range(3)})  # six evaluations, room for five
+    assert (caught.value.fits, caught.value.wanted) == (2, 3)
+    assert world.jobs.jobs == {} and world.store.upgrades == {}
+    _start(world, {f"ws.s.p{i}": _pin() for i in range(2)})  # two prompts do fit
+    assert len(world.jobs.jobs) == 4
+
+
+def test_two_starts_at_once_for_one_model_make_one_upgrade(world):
+    results, errors = [], []
+
+    def go():
+        try:
+            results.append(_start(world, {UNDERWRITING: _pin()})[0].upgrade_id)
+        except (UpgradeConflict, UpgradeInvalid) as exc:
+            errors.append(exc)
+
+    threads = [threading.Thread(target=go) for _ in range(4)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert len(results) == 1 and len(errors) == 3 and len(world.store.upgrades) == 1
+    assert len(world.jobs.jobs) == 2  # only the winner queued anything
+
+
+def test_an_open_upgrade_of_the_model_and_a_prompt_in_another_open_upgrade_are_refused(world):
+    _start(world, {UNDERWRITING: _pin()})
+    with pytest.raises(UpgradeConflict):
+        _start(world, {CLAIMS: _pin("5")})  # the same model again
+    world.world.models["medium2"] = ("chat", "approved", "qwen")
+    with pytest.raises(UpgradeInvalid) as caught:
+        _start(world, {UNDERWRITING: _pin()}, model="medium2")  # a prompt already in an open upgrade
+    assert "underwriting_triage" in caught.value.fields["prompts"]
+    assert _start(world, {UNDERWRITING: _pin()}, org=OTHER)  # another organization has its own upgrades
+
+
+@pytest.mark.parametrize("prompts", [{}, {f"ws.s.p{i}": None for i in range(21)}])
+def test_a_start_needs_one_to_twenty_prompts(world, prompts):
+    with pytest.raises(UpgradeInvalid) as caught:
+        world.svc.start(WHO, ORG, "medium", "alt-next", {k: _pin() for k in prompts})
+    assert "prompts" in caught.value.fields and world.jobs.jobs == {}
+
+
+# ------------------------------------------------------------------ the state of an item
+def _item(**kw):
+    base = dict(upgrade_id="u", prompt_name="p", prompt_version="3", baseline_job_id="b", candidate_job_id="c")
+    return Item(**{**base, **kw})
+
+
+def _job(status, ref=None):
+    return Job(job_id="x", kind="eval.run", status=JobStatus(status), result_ref=ref)
+
+
+@pytest.mark.parametrize(
+    ("baseline", "candidate", "outdated", "state"),
+    [
+        (_job("queued"), _job("queued"), False, "evaluating"),
+        (_job("succeeded", "r1"), _job("running"), False, "evaluating"),
+        (_job("succeeded", "r1"), _job("failed"), False, "failed"),
+        (_job("cancelled"), _job("succeeded", "r2"), False, "failed"),
+        (_job("succeeded", "r1"), _job("succeeded"), False, "failed"),  # finished, but no run came out of it
+        (None, None, False, "failed"),  # jobs gone and no runs kept
+        (_job("succeeded", "r1"), _job("succeeded", "r2"), False, "to_review"),
+        (_job("succeeded", "r1"), _job("succeeded", "r2"), True, "outdated"),
+        (_job("failed"), _job("failed"), True, "failed"),  # a failure is shown before "outdated"
+    ],
+)
+def test_the_state_comes_from_the_jobs_and_what_is_current(baseline, candidate, outdated, state):
+    assert item_state(_item(), baseline, candidate, outdated) == state
+
+
+def test_a_kept_run_counts_when_the_job_has_been_cleaned_up_and_decisions_and_switches_show():
+    kept = _item(baseline_run_id="r1", candidate_run_id="r2")
+    assert item_state(kept, None, None, False) == "to_review"
+    assert item_state(dataclasses.replace(kept, decision="rejected"), None, None, False) == "rejected"
+    assert item_state(dataclasses.replace(kept, decision="approved"), None, None, False) == "approved"
+    switched = dataclasses.replace(kept, switched_at=datetime.now(timezone.utc))
+    assert item_state(switched, None, None, True) == "switched"
+    assert (
+        item_state(dataclasses.replace(switched, rolled_back_at=datetime.now(timezone.utc)), None, None, False)
+        == "rolled_back"
+    )
+
+
+def test_reading_gives_the_shape_the_spec_fixes_with_real_runs_and_keeps_the_run_ids(world):
+    upgrade, _ = _start(world)
+    for n, job in enumerate(world.jobs.jobs):
+        world.jobs.finish(
+            job, run=f"run-{n + 1}", verdict="READY" if n % 2 == 0 else "NEEDS REVIEW", score=0.84 - n / 100
+        )
+    shown = world.svc.read(ORG, upgrade.upgrade_id)
+    assert (
+        shown["model_key"] == "medium" and shown["replacement_key"] == "alt-next" and shown["cutoff_on"] == "2027-03-31"
+    )
+    first = next(i for i in shown["items"] if i["prompt_name"] == UNDERWRITING)
+    assert first["state"] == "to_review" and first["use_case_id"] == "underwriting_triage"
+    assert first["baseline"]["run_id"] == "run-1" and first["baseline"]["verdict"] == "READY"
+    assert first["candidate"]["run_id"] == "run-2" and first["candidate"]["combined_score"] == pytest.approx(0.83)
+    assert first["dataset"]["version"] == "digest:aaaa1111" and first["agents"][0]["agent_id"] == "a1"
+    assert first["cases"] is None and first["decision"] is None  # better, same, worse: MM4
+    assert first["can"] == {"evaluate": True, "decide": False, "switch": False, "rollback": False}
+    kept = world.store.items[(upgrade.upgrade_id, UNDERWRITING)]
+    assert (kept.baseline_run_id, kept.candidate_run_id) == (
+        "run-1",
+        "run-2",
+    )  # the job's result may be cleaned up later
+    assert "text" not in str(shown).lower().replace("context", "")  # no prompt or answer text, only IDs and numbers
+
+
+def test_publishing_another_version_or_changing_the_golden_set_makes_the_item_outdated(world):
+    upgrade, _ = _start(world, {UNDERWRITING: _pin(), CLAIMS: _pin("5", "claim_settlement_review")})
+    for job in world.jobs.jobs:
+        world.jobs.finish(job)
+    states = lambda: {i["prompt_name"]: i["state"] for i in world.svc.read(ORG, upgrade.upgrade_id)["items"]}  # noqa: E731
+    assert set(states().values()) == {"to_review"}
+    world.world.published[UNDERWRITING] = "4"  # a new version was published
+    world.world.digest[CLAIMS] = "digest:bbbb2222"  # the golden set changed
+    assert states() == {UNDERWRITING: "outdated", CLAIMS: "outdated"}
+    world.world.published[UNDERWRITING] = None  # unpublished: still not the one evaluated
+    assert states()[UNDERWRITING] == "outdated"
+
+
+def test_a_failed_job_shows_failed_and_can_be_run_again_and_a_restart_in_between_changes_nothing(world):
+    upgrade, items = _start(world, {UNDERWRITING: _pin()})
+    base, cand = items[0].baseline_job_id, items[0].candidate_job_id
+    world.jobs.finish(base, run="r1")
+    world.jobs.jobs[cand] = dataclasses.replace(world.jobs.jobs[cand], status=JobStatus.RUNNING)
+    state = lambda: world.svc.read(ORG, upgrade.upgrade_id)["items"][0]["state"]  # noqa: E731
+    assert state() == "evaluating"
+    # the worker is lost: the job is queued again and picked up by another one; the item says the same throughout
+    world.jobs.jobs[cand] = dataclasses.replace(world.jobs.jobs[cand], status=JobStatus.QUEUED)
+    assert state() == "evaluating"
+    world.jobs.finish(cand, status=JobStatus.FAILED)
+    assert state() == "failed"
+    pin = _pin("3", dataset="mlflow:uw_golden", digest="digest:cccc3333")
+    again = world.svc.evaluate_again(WHO, ORG, upgrade.upgrade_id, UNDERWRITING, pin)
+    assert (again.baseline_job_id, again.candidate_job_id) == ("job-3", "job-4") and again.baseline_run_id is None
+    assert state() == "evaluating"  # both runs are replaced, also the one that had finished
+    kept = world.store.items[(upgrade.upgrade_id, UNDERWRITING)]
+    assert kept.dataset_version == "digest:cccc3333" and kept.baseline_run_id is None
+
+
+def test_evaluating_again_is_refused_while_running_after_a_cancel_and_for_another_organization(world):
+    upgrade, items = _start(world, {UNDERWRITING: _pin()})
+    with pytest.raises(UpgradeConflict):
+        world.svc.evaluate_again(WHO, ORG, upgrade.upgrade_id, UNDERWRITING, _pin())  # still running
+    with pytest.raises(UpgradeNotFound):
+        world.svc.evaluate_again(WHO, OTHER, upgrade.upgrade_id, UNDERWRITING, _pin())
+    with pytest.raises(UpgradeNotFound):
+        world.svc.evaluate_again(WHO, ORG, upgrade.upgrade_id, "ws.s.not_in_it", _pin())
+    world.svc.cancel(ORG, upgrade.upgrade_id, "person-1")
+    with pytest.raises(UpgradeClosed):
+        world.svc.evaluate_again(WHO, ORG, upgrade.upgrade_id, UNDERWRITING, _pin())
+
+
+# ------------------------------------------------------------------ cancel
+def test_cancel_stops_the_open_jobs_keeps_the_finished_runs_and_frees_the_model(world):
+    upgrade, items = _start(world, {UNDERWRITING: _pin()})
+    base, cand = items[0].baseline_job_id, items[0].candidate_job_id
+    world.jobs.finish(base, run="r1")
+    impact = world.svc.impact(ORG, upgrade.upgrade_id)
+    assert (
+        not impact.blockers
+        and any("1 evaluation" in e for e in impact.effects)
+        and any("1 finished run" in e for e in impact.effects)
+    )
+    done = world.svc.cancel(ORG, upgrade.upgrade_id, "person-2")
+    assert done.status == "cancelled" and cand in world.jobs.stopped
+    kept = world.store.items[(upgrade.upgrade_id, UNDERWRITING)]
+    assert kept.baseline_run_id == "r1"  # the finished run is kept
+    assert world.store.upgrades[upgrade.upgrade_id].closed_by == "person-2"
+    assert world.svc.impact(ORG, upgrade.upgrade_id).blockers  # nothing left to cancel
+    with pytest.raises(UpgradeClosed):
+        world.svc.cancel(ORG, upgrade.upgrade_id, "person-2")
+    assert _start(world, {UNDERWRITING: _pin()})  # the model can be replaced again
+
+
+def test_another_organizations_upgrade_is_not_found_by_read_cancel_or_impact(world):
+    upgrade, _ = _start(world, {UNDERWRITING: _pin()})
+    for call in (
+        lambda: world.svc.read(OTHER, upgrade.upgrade_id),
+        lambda: world.svc.cancel(OTHER, upgrade.upgrade_id, "x"),
+        lambda: world.svc.impact(OTHER, upgrade.upgrade_id),
+    ):
+        with pytest.raises(UpgradeNotFound):
+            call()
+    assert world.svc.listed(OTHER, None, 10, 0) == ([], 0) and world.svc.listed(ORG, None, 10, 0)[1] == 1
+    assert world.svc.listed(ORG, "cancelled", 10, 0)[1] == 0
+
+
+# ------------------------------------------------------------------ the routes
+PATH = "/api/platform/model-upgrades"
+START = {"model_key": "medium", "replacement_key": "alt-next", "prompts": [UNDERWRITING]}
+
+
+def _app(monkeypatch):
+    from test_model_register import Fixture
+
+    return Fixture(monkeypatch, mode="warn")
+
+
+def test_only_people_who_may_run_evaluations_start_cancel_or_repeat_an_upgrade(monkeypatch):
+    fixture = _app(monkeypatch)
+    for who in ("ap-viewer", "auditor"):
+        person = fixture.person(who)
+        assert person.post(PATH, START).status_code == 403, who
+        assert person.post(f"{PATH}/u1/cancel", {}).status_code == 403, who
+        assert person.post(f"{PATH}/u1/items/{UNDERWRITING}/evaluate", {}).status_code == 403, who
+        assert person.get(f"{PATH}/u1/impact").status_code == 403, who
+    assert fixture.sql == []
+
+
+def test_a_start_refuses_unknown_fields_and_an_empty_or_too_long_list_of_prompts(monkeypatch):
+    admin = _app(monkeypatch).person("ap-admin")
+    assert admin.post(PATH, {**START, "org_id": "other"}).status_code == 422  # bodies refuse unknown fields
+    assert admin.post(PATH, {**START, "prompts": []}).status_code == 422
+    assert admin.post(PATH, {**START, "prompts": [f"p{i}" for i in range(21)]}).status_code == 422
+    assert admin.get(f"{PATH}?limit=7").status_code == 422  # page sizes are 10, 25, 50 or 100
+
+
+def test_another_organizations_prompt_in_the_body_is_a_plain_404(monkeypatch):
+    from lighthouse_poc.access.errors import PromptNotShared
+    from lighthouse_poc.access.model import Decision
+
+    fixture = _app(monkeypatch)
+
+    def not_shared(name, request, works_on=False):
+        raise PromptNotShared(Decision(False, "eval.run", "not_shared", "a prompt", "p", "org"))
+
+    fixture.application.state.own_prompt = not_shared
+    fixture.application.state.checked_golden_set = lambda *a, **k: (None, 5)
+    answer = fixture.person("ap-admin").post(PATH, START)
+    assert answer.status_code == 404 and "no prompt" in answer.json()["detail"].lower()
+    assert fixture.sql == []
+
+
+def test_a_start_that_cannot_fit_says_how_many_prompts_do(monkeypatch):
+    from lighthouse_poc.api import model_upgrades
+
+    fixture = _app(monkeypatch)
+    fixture.application.state.own_prompt = lambda *a, **k: None
+    fixture.application.state.checked_golden_set = lambda *a, **k: ("mlflow:g", 5)
+    pins = {}
+    kind = type(fixture.services)
+    registry = type("R", (), {"published_template": lambda self, n: ("3", None)})()
+    catalog = type(
+        "C",
+        (),
+        {
+            "eval_records": lambda self, p, d: (d, [{"inputs": {"a": 1}}]),
+            "eval_options": lambda self, p: {"spec": {"name": "uw", "scorer_version": "v1"}},
+        },
+    )()
+    monkeypatch.setattr(kind, "registry_service", property(lambda self: registry))
+    monkeypatch.setattr(fixture.services, "catalog", catalog)
+
+    def no_room(self, requester, org_id, model_key, replacement_key, given):
+        pins.update(given)
+        raise UpgradeNoRoom(2, 3)
+
+    monkeypatch.setattr(model_upgrades.ModelUpgrades, "start", no_room)
+    answer = fixture.person("ap-admin").post(PATH, {**START, "prompts": ["a", "b", "c", "a"]})
+    assert answer.status_code == 409 and '"fits": 2' in answer.json()["detail"]
+    assert list(pins) == ["a", "b", "c"]  # a prompt named twice is one
+    assert pins["a"].dataset_version.startswith("digest:") and pins["a"].prompt_version == "3"

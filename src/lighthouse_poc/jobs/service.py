@@ -373,11 +373,22 @@ class JobService:
         """A queued job is cancelled at once; a running one is asked to stop (the worker ends it, Q3)."""
         visible = self.get(requester, job_id)
         self.access.require(requester, CANCEL, owner_id=visible.principal_id, job_id=job_id)
-        kind = self.kinds.get(visible.kind) if visible.kind in self.kinds else None
+        return self.shown_to(requester, self._stop(job_id))
+
+    def stop_started_for(self, job_id: str) -> Job | None:
+        """Stop a job that something else started on behalf of a group (an upgrade's evaluations, MM3): the caller has
+        checked that the person may stop the whole. A job that has ended is left as it is (None)."""
+        try:
+            return self._stop(job_id)
+        except (JobNotCancellable, JobNotFound):
+            return None
+
+    def _stop(self, job_id: str) -> Job:
         with self.store.transaction() as tx:
             job = tx.get(job_id, lock=True)
             if job is None:
                 raise JobNotFound(f"job {job_id} not found")
+            kind = self.kinds.get(job.kind) if job.kind in self.kinds else None
             if not job.status.open:
                 raise JobNotCancellable(f"job {job_id} has finished ({job.status.value})")
             if job.status is JobStatus.QUEUED:
@@ -400,7 +411,27 @@ class JobService:
             extra={"kpi_name": "jobs_cancelled", "job_id": job_id, "job_kind": job.kind, "status": job.status.value},
         )
         self._changed(job)
-        return self.shown_to(requester, job)
+        return job
+
+    def room(self, requester: Requester, kind_name: str) -> tuple[int, int]:
+        """(jobs of the kind this person has waiting, how many may wait): what an all-or-none start (X-87) checks first."""
+        kind = self.kinds.get(kind_name)
+        with self.store.transaction() as tx:
+            waiting = tx.count(
+                kind.name, (JobStatus.QUEUED,), principal_id=requester.principal_id, org_id=requester.org_id
+            )
+        return waiting, self.fair_use.queued(kind)
+
+    def states(self, job_ids: Sequence[str]) -> dict[str, Job]:
+        """The jobs by ID, for a caller that has already checked whose they are (an organization's upgrade, MM3); an ID
+        that is not found is left out."""
+        found: dict[str, Job] = {}
+        with self.store.transaction() as tx:
+            for job_id in dict.fromkeys(i for i in job_ids if i):
+                job = tx.get(job_id)
+                if job is not None:
+                    found[job_id] = job
+        return found
 
     def cancel_impact(self, requester: Requester, job_id: str) -> Impact:
         """What cancelling would do, asked before it is done (ADR-037): the same checks as ``cancel``."""

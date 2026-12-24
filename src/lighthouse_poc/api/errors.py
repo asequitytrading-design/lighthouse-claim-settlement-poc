@@ -771,6 +771,23 @@ RULES: tuple[ErrorRule, ...] = (
         types=("EvalTracesUnavailable",),
     ),
     ErrorRule(
+        "model_upgrade_conflict",
+        409,
+        "This upgrade cannot change now",
+        "Another upgrade of the model is open, a prompt is already in an open upgrade, or an evaluation of this prompt is "
+        "still running, so nothing was started or changed.",
+        "Please finish or cancel the other upgrade, or wait for the running evaluation, and try again.",
+        types=("UpgradeConflict",),
+    ),
+    ErrorRule(
+        "model_upgrade_closed",
+        409,
+        "This upgrade has ended",
+        "The upgrade is done or cancelled, so its prompts cannot be evaluated again or cancelled.",
+        "Please start a new upgrade of the model if you still want to replace it.",
+        types=("UpgradeClosed",),
+    ),
+    ErrorRule(
         "model_assessment_failed",
         500,
         "The model assessment stopped",

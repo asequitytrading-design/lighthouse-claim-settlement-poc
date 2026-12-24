@@ -356,6 +356,10 @@ def install_system(web):
 
     install_model_assessments(app, services, log)  # parameters and assessments of models (MM10)
 
+    from .model_upgrades import install_model_upgrades
+
+    install_model_upgrades(app, services, log)  # replace a model, evaluated side by side (MM3)
+
     from .model_dependents import install_model_dependents
 
     install_model_dependents(app, services, log)  # who depends on a model (MM2)

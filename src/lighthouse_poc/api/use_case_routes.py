@@ -100,6 +100,7 @@ def install_use_cases(web):
         return used, int(check.get("cases") or 0)
 
     app.state.checked_golden_set = checked_golden_set  # model assessments choose golden sets the same way (MM10)
+    app.state.own_prompt = _own_prompt  # model upgrades ask the same of every prompt they take (MM3)
 
     @app.post("/api/evals/jobs")
     def eval_job_start(body: EvalJobRequest, request: Request):
