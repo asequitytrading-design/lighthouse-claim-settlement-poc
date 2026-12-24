@@ -69,15 +69,16 @@ _MASKS = [
     # quotes may be escaped (JSON inside JSON), and a message cut off inside the value is masked to its end
     (
         re.compile(
-            r"(?i)((?:password|passwd|pwd|secret|token|api[_-]?key)(?:\\*[\"'])?\s*[=:]\s*)"
-            r"(\\*[\"'])((?:(?!\2)(?:\\.|[^\\]))*)(\2|$)"
+            r"(?is)((?:password|passwd|pwd|secret|token|api[_-]?key)(?:\\*[\"'])?\s*[=:]\s*)"
+            r"(\\*[\"'])((?:(?!\2)(?:\\.|\\$|[^\\]))*)(\2|$)"
         ),
         r"\1\2***\4",
     ),
     (
         re.compile(
             r"(?i)((?:password|passwd|pwd|secret|token|api[_-]?key)(?:\\*[\"'])?\s*[=:]\s*)"
-            r"(?!\\*[\"']|\*\*\*)([^\s&,;'\"}\]]+)"
+            # a bracket or brace is part of the value; only the ones that close the surrounding JSON are kept
+            r"(?!\\*[\"']|\*\*\*(?![^\s&,;'\"}\]]))([^\s&,;'\"]*[^\s&,;'\"}\]])"
         ),
         r"\1***",
     ),

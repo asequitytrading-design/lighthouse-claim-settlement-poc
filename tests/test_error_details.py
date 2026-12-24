@@ -139,6 +139,20 @@ def test_text_that_only_mentions_a_secret_is_left_alone(text):
     assert mask(text) == text
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "password=Ab]S3cr3t-value",  # a bracket or brace inside the value is part of it
+        "PWD=xy}S3cr3t-value;Server=a",
+        "password=***S3cr3t-value",
+        'password="S3cr3t-value\\',  # cut off right after a backslash
+        "secret: 'S3cr3t-value\\\nmore' ",  # a backslash before a line break
+    ],
+)
+def test_a_secret_is_masked_to_its_end(text):
+    assert "S3cr3t-value" not in mask(text) and "more" not in mask(text)
+
+
 def test_the_details_of_a_failure_mask_a_dictionary_in_its_message():
     store = ErrorDetailsStore()
     store.record(

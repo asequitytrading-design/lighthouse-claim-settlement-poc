@@ -407,3 +407,20 @@ def test_a_file_is_read_and_applied_off_the_event_loop(monkeypatch, check):
     monkeypatch.setattr(OnboardingPlan, step, watched(step, getattr(OnboardingPlan, step)))
     assert _upload(admin, AP, _file("new.person@example.com,New Person,developer"), check=check).status_code == 200
     assert on_the_loop == {"parse": False, step: False}
+
+
+def test_uploads_at_the_same_moment_do_not_break_the_limit():
+    """The route runs in worker threads (X-86): counting one upload is one step."""
+    import threading
+
+    now = [0.0]
+    inside = []
+
+    def clock():
+        inside.append(limiter._lock.locked())
+        return now[0]
+
+    limiter = UploadLimiter(limit=3, clock=clock)
+    limiter.hit("p", "check")
+    assert inside == [True]
+    assert isinstance(limiter._lock, type(threading.Lock()))
