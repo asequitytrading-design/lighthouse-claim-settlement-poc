@@ -129,6 +129,12 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("GET", "/api/platform/model-register/{register_id}"): _r("registry.view"),
     ("POST", "/api/platform/model-register"): SIGNED_IN,  # the endpoint checks model.register.propose in Platform Team
     ("PUT", "/api/platform/model-register/{register_id}"): SIGNED_IN,
+    ("GET", "/api/platform/model-register/template"): _r("registry.view"),  # MM9
+    ("GET", "/api/platform/model-register/export"): _r("registry.view"),
+    (
+        "POST",
+        "/api/platform/model-register/import",
+    ): SIGNED_IN,  # the endpoint checks model.register.propose in Platform Team
     ("PUT", "/api/platform/models/{key}/notice"): SIGNED_IN,  # the endpoint checks model.catalog.edit in Platform Team
     ("DELETE", "/api/platform/models/{key}/notice"): SIGNED_IN,
     ("GET", "/api/platform/models/{key}/notice/impact"): SIGNED_IN,

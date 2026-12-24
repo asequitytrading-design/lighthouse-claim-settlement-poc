@@ -5,7 +5,9 @@ The register says what is *allowed* (a provider's model or family, its versions,
 through ``platform/live.py`` like the catalog, writes a new version of an entry (slowly changing: nothing is deleted),
 and holds the rules of the form.
 
-Status moves are the council's (MM11): a person here only proposes and edits. An edit of what the council agreed to sends
+Status moves are the council's (MM11): a person here only proposes and edits. ``to_confirm`` is an approval made before
+the model was added, imported from a file by someone who is not on the council (MM9, MG-D7): it waits for the council to
+confirm it and is not allowed until then. An edit of what the council agreed to sends
 an allowed entry back to *proposed*: what is enforced (provider, model, versions, platforms, type, uses) and also the
 conditions and the review date, so nobody widens an approval, drops its conditions or keeps postponing its review. The
 note, the approval reference and the release and retirement dates stay freely editable (decision of the Lead, #232).
@@ -28,7 +30,7 @@ from .versions import VersionRule, VersionRuleInvalid
 
 TABLE = "model_register"
 TYPES = ("chat", "embeddings", "speech", "other")
-STATUSES = ("proposed", "allowed", "rejected", "withdrawn")
+STATUSES = ("proposed", "to_confirm", "allowed", "rejected", "withdrawn")  # to_confirm: an imported approval (MM9)
 USES = ("app", "judge", "embedding")
 USES_OF_TYPE = {
     "chat": ("app", "judge"),
@@ -245,6 +247,29 @@ class ModelRegister(Live):
             for r in rows
         ]
 
+    def decision_statement(
+        self, entry: RegisterEntry, decision: str, rationale: str, source: str, actor: str, at: datetime | None = None
+    ) -> str:
+        """A decision on an entry, written once and never changed (``model_decision``): what was decided, on which uses,
+        with its conditions, reference and review date, by whom and from where (``app`` or ``csv``)."""
+        at, q = at or change_time(), self._dialect.literal
+        cells = {
+            "decision_id": "dc-" + uuid.uuid4().hex[:12],
+            "register_id": entry.register_id,
+            "decision": decision,
+            "uses": list(entry.uses),
+            "conditions": entry.conditions,
+            "rationale": rationale,
+            "reference": entry.reference,
+            "review_on": entry.review_on,
+            "assessment_id": None,
+            "source": source,
+            "decided_by": actor[:200],
+            "decided_at": at,
+        }
+        values = ", ".join(q(v) for v in cells.values())
+        return f"INSERT INTO {self._table('model_decision')} ({', '.join(cells)}) VALUES ({values})"
+
     def statements(self, entry: RegisterEntry, actor: str, at: datetime | None = None) -> list[str]:
         """The entry's next version (or its first). Re-runnable: without a current row the copy writes nothing."""
         at, q = at or change_time(), self._dialect.literal
@@ -405,6 +430,6 @@ def entry_from_form(
         for f in COUNCIL_FIELDS
     )
     status = current.status
-    if status in ("rejected", "withdrawn") or (status == "allowed" and changed_council):
+    if status in ("rejected", "withdrawn") or (status in ("allowed", "to_confirm") and changed_council):
         status = "proposed"
     return replace(entry, status=status)

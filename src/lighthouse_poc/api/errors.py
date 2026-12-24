@@ -286,6 +286,15 @@ RULES: tuple[ErrorRule, ...] = (
         types=("PeopleFileInvalid",),
     ),
     ErrorRule(
+        "register_file_invalid",
+        400,
+        "This file cannot be used",
+        "The file does not follow the register's template (size, encoding, columns or a cell that starts with = + - @), "
+        "so nothing was imported.",
+        "Please download the template, correct the file and import it again.",
+        types=("RegisterFileInvalid",),
+    ),
+    ErrorRule(
         "import_rate_limited",
         429,
         "Too many files in the last hour",
@@ -953,7 +962,9 @@ class ErrorCatalog:
         rule = self.rule_for(exc, text=text, category=category, type_names=type_names)
         # an access refusal may say more to whoever may know it (PersonInOtherOrg names the org to superadmins)
         message = (
-            getattr(exc, "notice_message", None) if type(exc).__module__.startswith("lighthouse_poc.access") else None
+            getattr(exc, "notice_message", None)
+            if type(exc).__module__.startswith(("lighthouse_poc.access", "lighthouse_poc.platform.model_register"))
+            else None
         )
         return UserFacingError(
             rule.code,

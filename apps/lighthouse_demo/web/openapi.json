@@ -54,6 +54,19 @@
     "title": "AssignRequest",
     "type": "object"
    },
+   "Body_import_file_api_platform_model_register_import_post": {
+    "properties": {
+     "file": {
+      "title": "File",
+      "type": "string"
+     }
+    },
+    "required": [
+     "file"
+    ],
+    "title": "Body_import_file_api_platform_model_register_import_post",
+    "type": "object"
+   },
    "Body_import_people_api_access_orgs__org_id__people_import_post": {
     "properties": {
      "file": {
@@ -5488,6 +5501,89 @@
      }
     },
     "summary": "Propose"
+   }
+  },
+  "/api/platform/model-register/export": {
+   "get": {
+    "operationId": "export_api_platform_model_register_export_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Export"
+   }
+  },
+  "/api/platform/model-register/import": {
+   "post": {
+    "description": "Check a file (``check=1``: nothing is written) or import it: every row without a fault in one step. A plain\nfunction, so it runs in a worker thread and a large file holds nobody else up (X-86).",
+    "operationId": "import_file_api_platform_model_register_import_post",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "check",
+      "required": false,
+      "schema": {
+       "default": 0,
+       "maximum": 1,
+       "minimum": 0,
+       "title": "Check",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "$ref": "#/components/schemas/Body_import_file_api_platform_model_register_import_post"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Import File"
+   }
+  },
+  "/api/platform/model-register/template": {
+   "get": {
+    "operationId": "template_api_platform_model_register_template_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Template"
    }
   },
   "/api/platform/model-register/{register_id}": {
