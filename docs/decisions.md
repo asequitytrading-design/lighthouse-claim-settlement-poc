@@ -1865,5 +1865,9 @@ far as the job list allows.
   with the reason, once the old model is retired or an agent was changed by hand after the switch; an agent that is retired
   or gone is skipped. One decision, switch or rollback runs at a time per process; the item's conditional updates
   (`switched_at IS NULL`) keep a second one from recording twice.
-- The upgrade is `done` when every item is switched or rejected.
+- The replacement is checked again (MM-D9, notices read strictly) for an approval, the switch and its impact; a decision, switch or
+  rollback is not made while the published version or golden set cannot be read. The decision is written only where the item
+  still has the candidate evaluation whose evidence was checked. One lock serves decide, evaluate again, cancel, switch and
+  rollback. The upgrade is `done` when every item is switched or rejected; if closing it fails after the agents changed, the
+  switch stands and the next read closes it.
 

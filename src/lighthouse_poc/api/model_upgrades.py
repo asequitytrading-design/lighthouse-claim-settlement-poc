@@ -199,6 +199,7 @@ def install_model_upgrades(app: FastAPI, services, log: logging.Logger) -> None:
         context = Context(
             catalog=catalog,
             has_notice=lambda key: key in notices(),
+            notice_now=lambda key: key in notices_now(),
             cutoff_on=lambda key: notices().get(key).cutoff_on if notices().get(key) else None,
             offered=lambda key: policy.offered(key, "app"),
             judge_key=lambda: services.profile.default_judge_model or None,
@@ -209,7 +210,7 @@ def install_model_upgrades(app: FastAPI, services, log: logging.Logger) -> None:
         return ModelUpgrades(store(), JobsAdapter(), context, log)
 
     lock = _Lock()
-    changers: dict[str, UpgradeDecisions] = {}
+    change_lock = _Lock()
 
     def agent_writer() -> AgentWriter:
         from ..platform.runtime import platform_names
@@ -217,17 +218,19 @@ def install_model_upgrades(app: FastAPI, services, log: logging.Logger) -> None:
         names = platform_names(services.profile)
         return AgentWriter(f"{names.catalog}.{names.marketplace}", services.queries.dialect)
 
+    def build_changer(org_id: str) -> UpgradeDecisions:
+        return UpgradeDecisions(
+            upgrades(org_id),
+            store(),
+            AgentsAdapter(services, lambda: platform_defaults(services).chat, agent_writer()),
+            EvidenceAdapter(services),
+            lambda key: (catalog().get(key) or (None, None, None))[1] == "retired",
+            log,
+        )
+
     def changer(org_id: str) -> UpgradeDecisions:
-        if org_id not in changers:
-            changers[org_id] = UpgradeDecisions(
-                upgrades(org_id),
-                store(),
-                AgentsAdapter(services, lambda: platform_defaults(services).chat, agent_writer()),
-                EvidenceAdapter(services),
-                lambda key: (catalog().get(key) or (None, None, None))[1] == "retired",
-                log,
-            )
-        return changers[org_id]
+        """One per organization, made once, so every change of the organization takes the same lock."""
+        return change_lock.get(org_id, build_changer)
 
     def upgrades(org_id: str) -> ModelUpgrades:
         return lock.get(org_id, build)
@@ -237,8 +240,10 @@ def install_model_upgrades(app: FastAPI, services, log: logging.Logger) -> None:
         return who.org_id or DEFAULT_ORG_ID
 
     def allow_of(request: Request, org_id: str) -> Allow:
-        """What the person's permissions allow beyond the state of an item (the routes enforce it again, per prompt version
-        and per agent): the buttons only show what a click can do."""
+        """What the person's permissions allow beyond the state of an item. Approving and rejecting are asked of the
+        organization's prompt versions in general; switching and rolling back are asked as if the agents were the person's
+        own, so a person who may edit only their own agents is offered the button and the route then refuses it for an
+        agent of someone else (it checks every agent). The routes are the enforcement point; this only shows buttons."""
         runtime, ctx = getattr(request.state, "access_runtime", None), getattr(request.state, "access", None)
         if runtime is None or ctx is None:
             return Allow()
@@ -588,15 +593,15 @@ def install_model_upgrades(app: FastAPI, services, log: logging.Logger) -> None:
 
 
 class _Lock:
-    """One service per organization, kept for the app, so the lock of a start is the same for every request."""
+    """One object per organization, made once and kept for the app, so its lock is the same for every request."""
 
     def __init__(self):
         import threading
 
-        self._made: dict[str, ModelUpgrades] = {}
+        self._made: dict = {}
         self._guard = threading.Lock()
 
-    def get(self, org_id: str, build) -> ModelUpgrades:
+    def get(self, org_id: str, build):
         with self._guard:
             if org_id not in self._made:
                 self._made[org_id] = build(org_id)

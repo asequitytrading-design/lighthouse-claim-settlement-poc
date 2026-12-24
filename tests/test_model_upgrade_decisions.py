@@ -30,9 +30,11 @@ class DecisionStore(MemoryStore):
         super().__init__()
         self.pending: dict[str, tuple] = {}
 
-    def set_decision(self, upgrade_id, prompt, decision, by, rationale, self_approved, at=None):
+    def set_decision(
+        self, upgrade_id, prompt, decision, by, rationale, self_approved, at=None, expect_candidate_job=None
+    ):
         old = self.items[(upgrade_id, prompt)]
-        if old.switched_at is None:
+        if old.switched_at is None and expect_candidate_job in (None, old.candidate_job_id):
             self.items[(upgrade_id, prompt)] = dataclasses.replace(
                 old, decision=decision, decided_by=by, rationale=rationale, self_approved=self_approved
             )
@@ -420,3 +422,133 @@ def test_the_page_says_what_each_person_may_do_in_each_state(mm5):
     mm5.decisions.switch(ORG, "u1", UNDERWRITING, "dev-1", _allowed)
     assert can() == {"evaluate": False, "decide": False, "switch": False, "rollback": True}
     assert [a["agent_id"] for a in mm5.upgrades.read(ORG, "u1")["items"][1]["agents"]] == ["copilot"]
+
+
+# ------------------------------------------------------------------ review: what may have changed since the start
+def _approved(m, **agents):
+    _started(m)
+    m.agents.add("copilot", UNDERWRITING, "medium", 3)
+    _decide(m)
+
+
+@pytest.mark.parametrize("what", ["retired", "notice", "not_offered", "notices_unreadable"])
+def test_the_replacement_is_checked_again_for_the_switch_its_impact_and_an_approval(mm5, what):
+    """MM-D9 holds when the upgrade starts and again when agents are moved: a model retired, given a notice or taken out
+    of the register since is no place for live agents."""
+    _approved(mm5)
+
+    def go_wrong():
+        if what == "retired":
+            mm5.world.models["alt-next"] = ("chat", "retired", "qwen")
+        elif what == "notice":
+            mm5.world.notices.add("alt-next")
+        elif what == "not_offered":
+            mm5.world.not_offered.add("alt-next")
+        else:
+
+            def unreadable(key):
+                raise RuntimeError("the table did not answer")
+
+            mm5.upgrades._ctx = dataclasses.replace(mm5.upgrades._ctx, notice_now=unreadable)
+
+    go_wrong()
+    impact = mm5.decisions.switch_impact(ORG, "u1", UNDERWRITING)
+    assert impact.blockers  # the impact says no for the same reason the switch does
+    with pytest.raises(UpgradeNotReady):
+        mm5.decisions.switch(ORG, "u1", UNDERWRITING, "dev-1", _allowed)
+    assert mm5.agents.agents["copilot"]["model"] == "medium" and mm5.agents.runs == 0
+    with pytest.raises(UpgradeNotReady):  # and an approval is refused too (a rejection is not)
+        _decide(mm5, CLAIMS)
+    assert _decide(mm5, CLAIMS, "rejected", "It loses cases.").state == "rejected"
+
+
+def test_a_change_is_not_made_while_the_published_version_or_golden_set_cannot_be_read(mm5):
+    from lighthouse_poc.platform.model_upgrades import Now
+
+    _approved(mm5)
+    mm5.world.unread[UNDERWRITING] = Now(readable=False)
+    for call in (
+        lambda: _decide(mm5),
+        lambda: mm5.decisions.switch(ORG, "u1", UNDERWRITING, "dev-1", _allowed),
+    ):
+        with pytest.raises(UpgradeNotReady) as caught:
+            call()
+        assert "could not be read" in caught.value.notice_message
+    assert mm5.decisions.switch_impact(ORG, "u1", UNDERWRITING).blockers
+    assert mm5.agents.runs == 0
+
+
+def test_an_evaluation_again_during_the_evidence_check_leaves_no_decision_on_the_new_pin(mm5):
+    """Seen: the checks ran on version 3, the item was then on version 4 and carried the approval of version 3."""
+    _started(mm5)
+    key = ("u1", UNDERWRITING)
+    check = mm5.evidence.check
+
+    def evaluated_again_meanwhile(prompt, version, run_id, decision):
+        found = check(prompt, version, run_id, decision)
+        mm5.store.items[key] = dataclasses.replace(
+            mm5.store.items[key], prompt_version="4", candidate_job_id="job-new", baseline_job_id="job-new0",
+            baseline_run_id=None, candidate_run_id=None, decision=None,
+        )  # fmt: skip
+        return found
+
+    mm5.evidence.check = evaluated_again_meanwhile
+    with pytest.raises(UpgradeNotReady) as caught:
+        _decide(mm5)
+    assert "evaluated again" in caught.value.notice_message
+    assert mm5.store.items[key].decision is None and mm5.store.items[key].prompt_version == "4"
+
+
+def test_one_lock_serves_decisions_evaluations_again_and_cancel(mm5):
+    assert mm5.decisions._changing is mm5.upgrades.changing
+    _started(mm5)
+    mm5.agents.add("copilot", UNDERWRITING, "medium", 3)
+    _decide(mm5)
+    mm5.upgrades.cancel(ORG, "u1", "p")  # a cancel first: the switch that follows is refused and changes nothing
+    with pytest.raises(UpgradeNotReady):
+        mm5.decisions.switch(ORG, "u1", UNDERWRITING, "dev-1", _allowed)
+    assert mm5.agents.agents["copilot"]["model"] == "medium"
+
+
+def test_a_rollback_impact_gives_the_answer_of_the_rollback_and_names_the_agents(mm5):
+    _approved(mm5)
+    mm5.agents.add("second", UNDERWRITING, "medium", 1)
+    mm5.decisions.switch(ORG, "u1", UNDERWRITING, "dev-1", _allowed)
+    impact = mm5.decisions.rollback_impact(ORG, "u1", UNDERWRITING)
+    assert not impact.blockers and "Copilot" in str(impact.effects).title() and "Second" in str(impact.effects).title()
+    mm5.agents.agents["second"]["version"] += 1  # changed by hand
+    mm5.agents.agents["second"]["model"] = "small"
+    impact = mm5.decisions.rollback_impact(ORG, "u1", UNDERWRITING)
+    assert impact.blockers and "Second" in str(impact.blockers)
+    with pytest.raises(UpgradeNotReady):  # the same answer as the rollback
+        mm5.decisions.rollback(ORG, "u1", UNDERWRITING, "dev-1", _allowed)
+    mm5.agents.agents["second"].update(version=2, model="alt-next", retired=True)  # retired since: skipped, and said so
+    impact = mm5.decisions.rollback_impact(ORG, "u1", UNDERWRITING)
+    assert not impact.blockers and "retired" in str(impact.effects)
+    assert [a.agent_id for a in mm5.decisions.rollback(ORG, "u1", UNDERWRITING, "dev-1", _allowed)] == ["copilot"]
+
+
+def test_a_failure_to_close_the_upgrade_does_not_fail_a_switch_that_changed_the_agents(mm5):
+    _approved(mm5)
+    _decide(mm5, CLAIMS, "rejected", "It loses cases.")
+
+    def refuse(*args, **kwargs):
+        raise RuntimeError("the database refused")
+
+    mm5.store.close = refuse
+    mm5.decisions.switch(ORG, "u1", UNDERWRITING, "dev-1", _allowed)  # does not raise
+    assert mm5.agents.agents["copilot"]["model"] == "alt-next"
+    assert mm5.store.upgrades["u1"].status == "open"
+    del mm5.store.close  # the next read closes it
+    page = mm5.upgrades.read(ORG, "u1")
+    assert page["status"] == "done"
+
+
+def test_the_agents_of_an_item_keep_their_shape_after_a_switch_and_add_what_a_rollback_needs(mm5):
+    _approved(mm5)
+    before = mm5.upgrades.read(ORG, "u1")["items"][0]["agents"]
+    assert set(before[0]) >= {"agent_id", "name", "model_key"}
+    mm5.decisions.switch(ORG, "u1", UNDERWRITING, "dev-1", _allowed)
+    after = [i for i in mm5.upgrades.read(ORG, "u1")["items"] if i["prompt_name"] == UNDERWRITING][0]["agents"]
+    assert set(after[0]) >= {"agent_id", "name", "model_key", "previous_model", "from_version", "version"}
+    assert after[0]["agent_id"] == "copilot" and after[0]["model_key"] == "medium"

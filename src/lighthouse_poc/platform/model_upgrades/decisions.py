@@ -14,13 +14,12 @@ transaction).
 from __future__ import annotations
 
 import logging
-import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Callable, Mapping, Protocol, Sequence
 
 from ...impact import Impact, count, named
-from .records import DONE, OPEN, Item
+from .records import OPEN
 from .rules import (
     APPROVED,
     EVALUATING,
@@ -102,7 +101,7 @@ class UpgradeDecisions:
     ):
         self._upgrades, self._store, self._agents, self._evidence = upgrades, store, agents, evidence
         self._retired, self.logger = retired, logger
-        self._changing = threading.Lock()  # one decision, switch or rollback at a time: each reads the item first
+        self._changing = upgrades.changing  # shared with evaluate again and cancel: each reads the item first
 
     # ------------------------------------------------------------ decide
     def decide(
@@ -119,6 +118,8 @@ class UpgradeDecisions:
             raise UpgradeInvalid(errors)
         with self._changing:
             view = self._ready(org_id, upgrade_id, prompt, (TO_REVIEW, APPROVED, REJECTED))
+            if decision == "approved":
+                self._replacement_ok(view)
             failed = [
                 f"{name}: {detail}"
                 for name, passed, detail in self._evidence.check(
@@ -131,8 +132,16 @@ class UpgradeDecisions:
             ]
             if failed:
                 raise EvidenceRefused(failed)
-            self._store.set_decision(upgrade_id, prompt, decision, by, reason, self_approved)
-            self._finish_if_done(org_id, upgrade_id, by)
+            self._store.set_decision(
+                upgrade_id, prompt, decision, by, reason, self_approved, expect_candidate_job=view.item.candidate_job_id
+            )
+            written = self._upgrades.item_view(org_id, upgrade_id, prompt).item
+            if written.candidate_job_id != view.item.candidate_job_id or written.decision != decision:
+                raise UpgradeNotReady(  # another process evaluated it again while the evidence was checked
+                    "The prompt was evaluated again while this was being decided, so nothing was decided. "
+                    "Look at the new evaluation and decide again."
+                )
+            self._upgrades.settle(org_id, upgrade_id, by)
         self.logger.info(
             "model_upgrade_decided",
             extra={
@@ -197,7 +206,7 @@ class UpgradeDecisions:
                 [*statements, self._store.switched(upgrade_id, prompt, record, by, datetime.now(timezone.utc))]
             )
             self._after([a.agent_id for a in agents], by)
-            self._finish_if_done(org_id, upgrade_id, by)
+            self._upgrades.settle(org_id, upgrade_id, by)
         self.logger.info(
             "model_upgrade_switched",
             extra={
@@ -211,45 +220,68 @@ class UpgradeDecisions:
         return agents
 
     def _switch_problem(self, view: ItemView) -> str | None:
+        """Why the agents cannot be switched now, or None: the one question ``switch`` and its impact both ask."""
         if view.upgrade.status != OPEN:
             return f"This upgrade is {view.upgrade.status}."
         if view.state != APPROVED:
             return WHY_NOT.get(view.state) or "The replacement is not approved for this prompt yet: decide first."
+        try:
+            self._readable(view)
+            self._replacement_ok(view)
+        except UpgradeNotReady as exc:
+            return str(exc)
         return None
 
     # ------------------------------------------------------------ rollback
     def rollback_impact(self, org_id: str, upgrade_id: str, prompt: str) -> Impact:
         impact = Impact()
         view = self._upgrades.item_view(org_id, upgrade_id, prompt)
+        try:
+            agents, skipped = self._rollback_plan(view)
+        except UpgradeNotReady as exc:
+            impact.block(str(exc), "Nothing to roll back.")
+            return impact
+        up = view.upgrade
+        if agents:
+            impact.effects.append(
+                f"{count(len(agents), 'agent')} {'gets' if len(agents) == 1 else 'get'} {up.model_key} again, as one more "
+                f"version each: {named(a.name for a in agents)}."
+            )
+        else:
+            impact.effects.append("No agent is left to change; the rollback only records that it was done.")
+        if skipped:
+            impact.effects.append(f"Not changed, as they are retired or gone: {named(skipped)}.")
+        return impact
+
+    def _rollback_plan(self, view: ItemView) -> tuple[list[AgentRef], list[str]]:
+        """The agents a rollback gives the previous model back, and the names of those it skips (retired or gone); or
+        UpgradeNotReady with the reason. The one question ``rollback`` and its impact both ask."""
         problem = self._rollback_problem(view)
         if problem:
-            impact.block(problem, "Nothing to roll back.")
-            return impact
-        impact.effects.append(
-            f"{count(len(view.item.agents), 'agent')} {'gets' if len(view.item.agents) == 1 else 'get'} {view.upgrade.model_key} again, as one more version each."
-        )
-        return impact
+            raise UpgradeNotReady(problem)
+        up, recorded = view.upgrade, {r["agent_id"]: r for r in view.item.agents}
+        agents: list[AgentRef] = []
+        skipped: list[str] = []
+        for agent_id, record in recorded.items():
+            now = self._agents.get(agent_id)
+            if now is None or now.retired:
+                skipped.append(record.get("name") or agent_id)
+                continue
+            if now.version != record["version"] or now.model_key != up.replacement_key:
+                raise UpgradeNotReady(
+                    f"{now.name} was changed after the switch (it is at version {now.version}, the switch made version "
+                    f"{record['version']}), so nothing was rolled back. Change it back by hand."
+                )
+            agents.append(now)
+        return agents, skipped
 
     def rollback(self, org_id: str, upgrade_id: str, prompt: str, by: str, may_edit: Authorize) -> list[AgentRef]:
         """Give the agents the model they had before the switch (a version each). Refused, with the reason, once the old
         model is retired or an agent was changed by hand since the switch."""
         with self._changing:
             view = self._upgrades.item_view(org_id, upgrade_id, prompt)
-            problem = self._rollback_problem(view)
-            if problem:
-                raise UpgradeNotReady(problem)
+            agents, _ = self._rollback_plan(view)
             up, recorded = view.upgrade, {r["agent_id"]: r for r in view.item.agents}
-            agents = []
-            for agent_id in recorded:
-                now = self._agents.get(agent_id)
-                if now is None or now.retired:
-                    continue  # an agent that is gone or retired is not changed any more
-                if now.version != recorded[agent_id]["version"] or now.model_key != up.replacement_key:
-                    raise UpgradeNotReady(
-                        f"{now.name} was changed after the switch (it is at version {now.version}, the switch made version "
-                        f"{recorded[agent_id]['version']}), so nothing was rolled back. Change it back by hand."
-                    )
-                agents.append(now)
             for agent in agents:
                 may_edit(agent)
             statements, _ = self._agents.new_versions(
@@ -285,7 +317,21 @@ class UpgradeDecisions:
             raise UpgradeClosed(f"This upgrade is {view.upgrade.status}.")
         if view.state not in states:
             raise UpgradeNotReady(WHY_NOT.get(view.state, "This prompt cannot be decided now."))
+        self._readable(view)
         return view
+
+    @staticmethod
+    def _readable(view: ItemView) -> None:
+        """What cannot be read is not a fact: a page may show the item as it was, a change is not made on it."""
+        if not view.readable:
+            raise UpgradeNotReady(
+                "The published version or the golden set of this prompt could not be read, so nothing was changed. Try again."
+            )
+
+    def _replacement_ok(self, view: ItemView) -> None:
+        problem = self._upgrades.replacement_problem(view.upgrade)
+        if problem:
+            raise UpgradeNotReady(f"The replacement can no longer be used: {problem}")
 
     def _after(self, agent_ids: list[str], by: str) -> None:
         try:
@@ -296,19 +342,6 @@ class UpgradeDecisions:
             self.logger.warning(
                 "model_upgrade_agents_not_released", extra={"error_type": type(exc).__name__, "count": len(agent_ids)}
             )
-
-    def _finish_if_done(self, org_id: str, upgrade_id: str, by: str) -> None:
-        """The upgrade is done when every item is switched or rejected."""
-        found = self._store.get(org_id, upgrade_id)
-        if found is None:
-            return
-        upgrade, items = found
-        if upgrade.status == OPEN and items and all(_finished(i) for i in items):
-            self._store.close(upgrade_id, DONE, by)
-
-
-def _finished(item: Item) -> bool:
-    return bool(item.switched_at) or item.decision == "rejected"
 
 
 __all__ = ["AgentRef", "Agents", "Evidence", "UpgradeDecisions"]

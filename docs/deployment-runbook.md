@@ -279,7 +279,9 @@ the runs. An upgrade costs model calls for both models on every golden set; on a
 {decision, rationale}`; the evidence checks of a release run on the candidate evaluation, and an organization that blocks
 self-approval does not let the person who started the upgrade approve it. `POST …/switch` (needs `agent.edit` on each agent)
 gives the prompt's agents of the organization that run on the old model one new version with the replacement, and
-`POST …/rollback` gives them the old one again; `GET …/switch/impact` and `GET …/rollback/impact` list the agents first. Nothing
+`POST …/rollback` gives them the old one again; `GET …/switch/impact` and `GET …/rollback/impact` run the same checks and name the agents first. A switch (and an approval) is
+refused when the replacement was retired, given a notice or taken out of the register since the upgrade started, or while the
+published version or golden set cannot be read. Nothing
 is switched by approving. A rollback is refused once the old model is retired or an agent was changed by hand after the switch.
 Each step is in the organization's audit. The page for all this comes with MM4 and MM6.
 

@@ -132,14 +132,18 @@ class UpgradeStore:
         rationale: str,
         self_approved: bool,
         at: datetime | None = None,
+        expect_candidate_job: str | None = None,
     ) -> None:
-        """The decision on the item (MM-D5: never on the prompt version). Only an item that is not switched."""
+        """The decision on the item (MM-D5: never on the prompt version). Only an item that is not switched and, when
+        given, still has the candidate evaluation whose evidence was checked: an evaluation again in between pinned it
+        anew and its decision is not this one's. The caller reads the item back to see whether it was written."""
         q = self._q
         self._execute(
             f"UPDATE {self._table(ITEM)} SET decision = {q(decision)}, decided_by = {q(by)}, "
             f"decided_at = {q(at or datetime.now(timezone.utc))}, rationale = {q(rationale)}, "
             f"self_approved = {q(self_approved)} WHERE upgrade_id = {q(upgrade_id)} AND prompt_name = {q(prompt_name)} "
             "AND switched_at IS NULL"
+            + (f" AND candidate_job_id = {q(expect_candidate_job)}" if expect_candidate_job else "")
         )
 
     def switched(self, upgrade_id: str, prompt_name: str, agents: list[dict], by: str, at: datetime) -> str:

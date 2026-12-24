@@ -15,8 +15,9 @@ from datetime import date, datetime, timezone
 from typing import Any, Callable, Mapping, Protocol, Sequence
 
 from ...impact import Impact, count
-from .records import CANCELLED, OPEN, Item, Pin, Upgrade
+from .records import CANCELLED, DONE, OPEN, Item, Pin, Upgrade
 from .rules import (
+    UpgradeNotReady,
     MAX_PROMPTS,
     CatalogFacts,
     UpgradeClosed,
@@ -70,6 +71,7 @@ class Context:
     judge_family: Callable[[], str | None]
     current: Callable[[str, str | None], Now]
     agents: Callable[[str, str | None], list[dict]]  # model key, use case -> agents that use it
+    notice_now: Callable[[str], bool] | None = None  # has_notice read strictly (raises when unreadable): for a change
 
 
 @dataclass(frozen=True)
@@ -91,12 +93,35 @@ class ItemView:
     state: str
     baseline_run: str | None
     candidate_run: str | None
+    readable: bool = True  # the published version and the golden set could be read: a change is made on facts only
 
 
 class ModelUpgrades:
     def __init__(self, store: UpgradeStore, jobs: Jobs, context: Context, logger: logging.Logger):
         self._store, self._jobs, self._ctx, self.logger = store, jobs, context, logger
         self._starting = threading.Lock()  # a check for an open upgrade and the start that follows are one step
+        # one decision, evaluation again, cancel, switch or rollback at a time: each reads the item first, then writes
+        self.changing = threading.RLock()
+
+    # ------------------------------------------------------------ the replacement, as it is now
+    def replacement_problem(self, upgrade: Upgrade) -> str | None:
+        """Why the replacement is not a fair one to move to now (MM-D9 again: retired, a notice of its own, not allowed by
+        the register), or None. Read strictly: notices that cannot be read refuse the change instead of passing it."""
+        ctx = self._ctx
+        try:
+            problems = replacement_problems(
+                upgrade.model_key,
+                upgrade.replacement_key,
+                ctx.catalog(),
+                ctx.notice_now or ctx.has_notice,
+                ctx.offered,
+                ctx.judge_family(),
+            )
+        except Exception as exc:
+            raise UpgradeNotReady(
+                "The model catalog or its notices could not be read, so nothing was changed. Try again."
+            ) from exc
+        return problems.get("replacement_key")
 
     # ------------------------------------------------------------ start
     def start(
@@ -208,6 +233,10 @@ class ModelUpgrades:
     # ------------------------------------------------------------ evaluate again
     def evaluate_again(self, requester: Any, org_id: str, upgrade_id: str, prompt: str, pin: Pin) -> Item:
         """Both models on the prompt's published version and golden set as they are now; both earlier runs are replaced."""
+        with self.changing:
+            return self._evaluate_again(requester, org_id, upgrade_id, prompt, pin)
+
+    def _evaluate_again(self, requester: Any, org_id: str, upgrade_id: str, prompt: str, pin: Pin) -> Item:
         found = self._store.get(org_id, upgrade_id)
         if found is None:
             raise UpgradeNotFound(upgrade_id)
@@ -267,6 +296,10 @@ class ModelUpgrades:
         return impact
 
     def cancel(self, org_id: str, upgrade_id: str, by: str) -> Upgrade:
+        with self.changing:  # not while a switch is writing: a cancelled upgrade must not have switched agents
+            return self._cancel(org_id, upgrade_id, by)
+
+    def _cancel(self, org_id: str, upgrade_id: str, by: str) -> Upgrade:
         upgrade, items = self._found(org_id, upgrade_id)
         if upgrade.status != OPEN:
             raise UpgradeClosed(f"This upgrade is {upgrade.status}.")
@@ -305,6 +338,13 @@ class ModelUpgrades:
     def read(self, org_id: str, upgrade_id: str, allow: Allow | None = None) -> dict[str, Any]:
         """The answer of ``GET …/{id}`` (the shape the spec fixes)."""
         upgrade, items = self._found(org_id, upgrade_id)
+        if upgrade.status == OPEN and items and all(bool(i.switched_at) or i.decision == "rejected" for i in items):
+            last = max(
+                (i for i in items),
+                key=lambda i: i.switched_at or i.decided_at or datetime.min.replace(tzinfo=timezone.utc),
+            )
+            self.settle(org_id, upgrade_id, last.switched_by or last.decided_by or upgrade.started_by)
+            upgrade, items = self._found(org_id, upgrade_id)
         return self.describe(upgrade, items, allow or Allow())
 
     def item_view(self, org_id: str, upgrade_id: str, prompt: str) -> ItemView:
@@ -315,14 +355,30 @@ class ModelUpgrades:
         if item is None:
             raise UpgradeNotFound(f"{upgrade_id}/{prompt}")
         jobs = self._jobs.states([item.baseline_job_id, item.candidate_job_id])
-        state, _ = self._state(upgrade, item, jobs)
+        state, now = self._state(upgrade, item, jobs)
         return ItemView(
             upgrade,
             item,
             state,
             _run_of(jobs.get(item.baseline_job_id), item.baseline_run_id),
             _run_of(jobs.get(item.candidate_job_id), item.candidate_run_id),
+            now.readable,
         )
+
+    def settle(self, org_id: str, upgrade_id: str, by: str) -> None:
+        """The upgrade is done when every item is switched or rejected. Best effort: a failure here never undoes what was
+        changed (the agents), and the next read tries again."""
+        try:
+            found = self._store.get(org_id, upgrade_id)
+            if found is None:
+                return
+            upgrade, items = found
+            if upgrade.status == OPEN and items and all(bool(i.switched_at) or i.decision == "rejected" for i in items):
+                self._store.close(upgrade_id, DONE, by)
+        except Exception as exc:
+            self.logger.warning(
+                "model_upgrade_not_closed", extra={"upgrade_id": upgrade_id, "error_type": type(exc).__name__}
+            )
 
     def _state(self, upgrade: Upgrade, item: Item, jobs: Mapping[str, Any]) -> tuple[str, Now]:
         now = self._ctx.current(item.prompt_name, item.dataset_name)
@@ -369,7 +425,8 @@ class ModelUpgrades:
                     }
                     if item.decision
                     else None,
-                    "agents": list(item.agents) or ctx.agents(upgrade.model_key, item.use_case_id),
+                    "agents": [{"model_key": upgrade.model_key, **a} for a in item.agents]
+                    or ctx.agents(upgrade.model_key, item.use_case_id),
                     "can": {
                         "evaluate": allow.evaluate
                         and is_open

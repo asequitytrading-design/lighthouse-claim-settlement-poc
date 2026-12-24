@@ -218,3 +218,24 @@ def test_the_evidence_adapter_hands_the_decision_to_the_release_checks_as_they_n
     assert adapter.check("p", "3", "run-1", "approved") == [("eval_run", True, "ok"), ("x", False, "")]
     adapter.check("p", "3", "run-1", "rejected")
     assert [s[3] for s in seen] == ["approved", "rejected"]
+
+
+def test_the_per_organization_helper_makes_each_object_once_even_when_two_requests_come_together():
+    import threading
+    import time
+
+    from lighthouse_poc.api.model_upgrades import _Lock
+
+    made, helper, got = [], _Lock(), []
+
+    def build(org_id):
+        time.sleep(0.05)
+        made.append(org_id)
+        return object()
+
+    threads = [threading.Thread(target=lambda: got.append(helper.get("org-a", build))) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert made == ["org-a"] and len({id(g) for g in got}) == 1

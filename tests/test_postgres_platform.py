@@ -2501,6 +2501,7 @@ def test_a_switch_gives_agents_a_new_version_with_the_item_in_one_transaction_an
     from lighthouse_poc.platform.agent_registry import AgentRegistry, AgentVersion, DEFAULT_AGENT
     from lighthouse_poc.platform.dialect import PostgresDialect
     from lighthouse_poc.platform.model_upgrades import (
+        CatalogFacts,
         Context,
         Item,
         ModelUpgrades,
@@ -2577,7 +2578,9 @@ def test_a_switch_gives_agents_a_new_version_with_the_item_in_one_transaction_an
     )
 
     context = Context(
-        catalog=lambda: None,
+        catalog=lambda: CatalogFacts(
+            {"medium": ("chat", "approved", "qwen"), "alt-next": ("chat", "candidate", "llama")}
+        ),
         has_notice=lambda k: False,
         cutoff_on=lambda k: None,
         offered=lambda k: True,
@@ -2617,6 +2620,10 @@ def test_a_switch_gives_agents_a_new_version_with_the_item_in_one_transaction_an
     def item():
         return store.get("org-a", "u-mm5")[1][0]
 
+    store.set_decision("u-mm5", prompt, "approved", "p-x", "A stale decision.", False, expect_candidate_job="j-other")
+    assert (
+        item().decision is None
+    )  # the item has another candidate evaluation than the one that was checked: not written
     decisions.decide("org-a", "u-mm5", prompt, "approved", "Better and the same gates.", "p-rev", False)
     assert (item().decision, item().decided_by, item().self_approved) == ("approved", "p-rev", False)
     assert "alt-next" not in str(models())  # deciding changes no agent
