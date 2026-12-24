@@ -168,7 +168,9 @@ def install_datasets(app: FastAPI, services, call: Callable[[Callable[[], Any]],
             shape = use_case(name, request)
             return {
                 "filename": f"{name}_template.{kind}",
-                "content": template_file(shape, kind, services.studio.example_records(name, dataset_owner(request))),
+                "content": template_file(
+                    shape, kind, services.studio.example_records(name, owns=dataset_owner(request))
+                ),
             }
 
         made = call(build)

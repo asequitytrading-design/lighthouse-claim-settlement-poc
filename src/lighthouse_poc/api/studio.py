@@ -89,7 +89,7 @@ def install_studio(app: FastAPI, services, runtime: AccessRuntime, call: Callabl
         shape = shape_of(name)
         return {
             "starters": [starter_of(kind, shape) for kind in KINDS],
-            "suggestion": services.studio.scorer_suggestion(name, shape, dataset_owner(request)),
+            "suggestion": services.studio.scorer_suggestion(name, shape, owns=dataset_owner(request)),
             **ready(STUDIO_SCORER_PROMPT),
             "records": {
                 **ready(STUDIO_DATASET_PROMPT),
@@ -109,7 +109,7 @@ def install_studio(app: FastAPI, services, runtime: AccessRuntime, call: Callabl
         shape_of(name)
         org_id = locate(runtime.store, "usecase", name)[0] if runtime.store is not None else DEFAULT_ORG_ID
         started = services.studio.start_scorer_draft(
-            requester_of(request), name, org_id, body.request, body.kind, body.current, dataset_owner(request)
+            requester_of(request), name, org_id, body.request, body.kind, body.current, owns=dataset_owner(request)
         )
         return JSONResponse(job_started(services, started), status_code=202)
 

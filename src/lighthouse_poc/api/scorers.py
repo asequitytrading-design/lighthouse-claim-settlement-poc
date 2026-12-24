@@ -205,7 +205,7 @@ def install_scorers(app: FastAPI, services, runtime: AccessRuntime) -> None:
             use_case=name,
             org_id=org_id,
             content=body.content,
-            records=services.playgrounds.known_records(name, dataset_owner(request)),
+            records=services.playgrounds.known_records(name, owns=dataset_owner(request)),
         )
         started = services.job_service.enqueue(requester_of(request), studio_jobs.SCORER_TRIAL, wanted)
         return JSONResponse(job_started(services, started), status_code=202)

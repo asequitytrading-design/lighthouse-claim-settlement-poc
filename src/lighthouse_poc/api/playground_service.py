@@ -46,7 +46,8 @@ class PlaygroundService(Part):
         user_input: str | None = None,
         variables: dict | None = None,
         version: str | None = None,
-        owns: Owns = None,
+        *,
+        owns: Owns,
     ):
         """A ``playground.run`` job for one prompt version on one model, exactly as its evaluation would send it.
 
@@ -64,7 +65,7 @@ class PlaygroundService(Part):
             label, prompt = self.app.registry_service.published_template(prompt_name)
         spec = self._spec_for(prompt_name)
         adapter = adapter_for(spec.adapter if spec else "chat_prompt")
-        case = self._case(prompt_name, case_id, owns) if case_id else None
+        case = self._case(prompt_name, case_id, owns=owns) if case_id else None
         messages, user_input = adapter.playground_messages(prompt, case, variables, user_input)
         run = playground_jobs.PlaygroundRun(
             mode="prompt",
@@ -98,7 +99,7 @@ class PlaygroundService(Part):
             "offset": page.offset,
         }
 
-    def playground_item(self, requester, job_id: str, owns: Owns = None) -> dict:
+    def playground_item(self, requester, job_id: str, *, owns: Owns) -> dict:
         """One of the person's own runs with what each model answered, and for a prompt run the use case's hard gates
         on each answer (the gates in force now)."""
         from .. import playground_jobs
@@ -111,7 +112,9 @@ class PlaygroundService(Part):
         if result.get("mode") == "prompt" and result.get("prompt_name"):
             spec = self._spec_for(result["prompt_name"])
             try:
-                case = self._case(result["prompt_name"], result["case_id"], owns) if result.get("case_id") else None
+                case = (
+                    self._case(result["prompt_name"], result["case_id"], owns=owns) if result.get("case_id") else None
+                )
             except ValueError:  # the case left the golden set since: the gates run without it
                 case = None
             answers = []
@@ -172,20 +175,20 @@ class PlaygroundService(Part):
             "spec": spec.name,
         }
 
-    def _case(self, prompt_name: str, case_id: str, owns: Owns = None) -> dict:
-        found = next((c for c in self.cases(prompt_name, owns) if c["case_id"] == case_id), None)
+    def _case(self, prompt_name: str, case_id: str, *, owns: Owns) -> dict:
+        found = next((c for c in self.cases(prompt_name, owns=owns) if c["case_id"] == case_id), None)
         if found is None:
             raise ValueError(f"unknown case {case_id}")
         return found
 
-    def cases(self, prompt_name: str | None = None, owns: Owns = None) -> list[dict]:
+    def cases(self, prompt_name: str | None = None, *, owns: Owns) -> list[dict]:
         """Cases for the Playground: the claims assistant uses the 40 synthetic claim files; any
         other use case uses its golden set (inputs = the prompt variables)."""
         spec = self._spec_for(prompt_name) if prompt_name else None
         if spec is not None and adapter_for(spec.adapter).record_cases:
             from ..prompt_eval import case_id as record_case_id, load_records
 
-            records = self._saved_cases(spec.name, owns) if spec.source == "platform" else load_records(spec)[0]
+            records = self._saved_cases(spec.name, owns=owns) if spec.source == "platform" else load_records(spec)[0]
             return [
                 {
                     "case_id": record_case_id(r, i),
@@ -197,7 +200,7 @@ class PlaygroundService(Part):
             ]
         return self._claim_cases()
 
-    def _saved_cases(self, use_case: str, owns: Owns = None) -> list[dict]:
+    def _saved_cases(self, use_case: str, *, owns: Owns) -> list[dict]:
         """Records of the golden set of a use case made in the app, else of its first dataset. ``owns``: only the
         datasets of the active organization (X-126); None: all of them."""
         if not self.app.catalog.datasets_available():
@@ -206,14 +209,14 @@ class PlaygroundService(Part):
         saved = sorted((d for d in datasets if owns is None or owns(d["name"])), key=lambda d: not d.get("golden"))
         return self.app.catalog.datasets_service.records(saved[0]["name"])[:PLAYGROUND_CASES] if saved else []
 
-    def known_records(self, use_case: str, owns: Owns = None) -> list[dict]:
+    def known_records(self, use_case: str, *, owns: Owns) -> list[dict]:
         """Records a scorer can be tried on: the use case's saved golden set, else its first dataset, else its seed
         file. Empty when there is none; the claims assistant's seed cases have no expected outputs."""
         from ..exceptions import ConfigurationError
         from ..prompt_eval import load_records
         from ..rubric import load_spec
 
-        saved = self._saved_cases(use_case, owns)
+        saved = self._saved_cases(use_case, owns=owns)
         if saved or self.app.catalog._app_use_case(use_case) is not None:
             return saved
         try:

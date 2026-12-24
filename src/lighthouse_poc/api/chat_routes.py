@@ -205,7 +205,7 @@ def install_chat(web):
     @app.get("/api/playground/history/{job_id}")
     def playground_history_item(job_id: str, request: Request):
         """One of the person's own runs with what the models answered; anyone else's is not found (Q7)."""
-        return services.playgrounds.playground_item(requester_of(request), job_id, dataset_owner(request))
+        return services.playgrounds.playground_item(requester_of(request), job_id, owns=dataset_owner(request))
 
     @app.get("/api/playground/prompts")
     def playground_prompts(request: Request):
@@ -219,7 +219,7 @@ def install_chat(web):
     @app.get("/api/playground/cases")
     def playground_cases(request: Request, prompt_name: str | None = None):
         _own_prompt(prompt_name, request)
-        cases = _registry_call(lambda: services.playgrounds.cases(prompt_name, dataset_owner(request)))
+        cases = _registry_call(lambda: services.playgrounds.cases(prompt_name, owns=dataset_owner(request)))
         return {
             "cases": [
                 {
@@ -245,7 +245,7 @@ def install_chat(web):
                 body.input,
                 body.variables,
                 body.version,
-                dataset_owner(request),
+                owns=dataset_owner(request),
             )
         )
         return JSONResponse(job_started(services, started), 202)
