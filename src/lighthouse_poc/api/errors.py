@@ -69,6 +69,9 @@ class ErrorRule:
         )
 
 
+# modules whose exceptions are answers to a request that cannot be done now, not faults of the system
+EXPECTED_REFUSALS = ("lighthouse_poc.access", "lighthouse_poc.platform.model_upgrades")
+
 ORG_ADMIN = "an administrator of your organization"
 
 RULES: tuple[ErrorRule, ...] = (
@@ -1056,8 +1059,9 @@ def install_error_handlers(
             logger.warning("error_details_not_kept", extra={"reference": err.reference})
 
     def respond(request: Request, exc: BaseException, err: UserFacingError) -> JSONResponse:
-        if err.status < 500 and type(exc).__module__.startswith("lighthouse_poc.access"):
-            # an expected refusal (not signed in, role, separation of duties): no traceback, warning only
+        if err.status < 500 and type(exc).__module__.startswith(EXPECTED_REFUSALS):
+            # an expected refusal (not signed in, role, separation of duties, an upgrade that cannot change): no
+            # traceback, warning only
             logger.warning(
                 "api_request_refused",
                 extra={
