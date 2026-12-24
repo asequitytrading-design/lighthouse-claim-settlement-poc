@@ -622,7 +622,7 @@ def test_stale_window_is_served_at_once_and_refreshed_in_background():
     client, _, seen, _ = _client()
     services = client.services
     client.get("/api/dashboard")
-    for entry in services._cache.values():
+    for entry in services.sql._cache.values():
         entry.expires = 0  # expire everything
     before = len(seen)
     assert client.get("/api/dashboard").json()["kpis"]["calls"] == 3  # served from the stale cache
