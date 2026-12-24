@@ -20,7 +20,7 @@ from fastapi import Path as PathParam
 from ..impact import Impact, count
 from ..platform.model_admin import RETIRED, ModelInvalid, catalog_entries, model_from_form, why_not_retire
 from ..platform.model_catalog import STATUSES, TASKS
-from ..platform.model_dependents import AGENTS, CONFIGURATION, CONFIGURATIONS, Found, retire_refusal
+from ..platform.model_dependents import AGENTS, CONFIGURATION, CONFIGURATIONS, PUBLISHED_PROMPTS, Found, retire_refusal
 from ..platform.pricing import PRICE_SOURCES
 from .person import person_name
 from .platform_scope import allowed_for_all, record_for_all, require_for_all
@@ -151,6 +151,8 @@ def install_models_admin(app: FastAPI, services, log: logging.Logger) -> None:
             found.effects.append(
                 f"{count(used, 'saved configuration')} use{'s' if used == 1 else ''} it and can no longer run."
             )
+        if PUBLISHED_PROMPTS in uses.missing:  # said, as the page says it (MM2 review)
+            found.effects.append("The published prompts could not be read: some may have been approved on this model.")
         return found.as_dict()
 
     @app.post("/api/platform/models/{key}/retire")

@@ -17,7 +17,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 
 from ..access.model import DEFAULT_ORG_ID
 from ..platform.model_admin import catalog_entries
-from ..platform.model_dependents import DEFAULT, KINDS, Defaults, Dependent, ModelDependents
+from ..platform.model_dependents import DEFAULT, KINDS, PUBLISHED_PROMPT, Defaults, Dependent, ModelDependents
 from .models_admin import EDIT, KEY
 from .org_scope import scope_of
 from .platform_scope import allowed_for_all
@@ -124,7 +124,7 @@ def install_model_dependents(app: FastAPI, services, log: logging.Logger) -> Non
         )
         return {
             "model_key": key,
-            "rows": [_row(r, names) for r in page],
+            "rows": [_row(r, names, scope, offset + i) for i, r in enumerate(page)],
             "total": len(listed),
             "limit": limit,
             "offset": offset,
@@ -135,12 +135,16 @@ def install_model_dependents(app: FastAPI, services, log: logging.Logger) -> Non
         }
 
 
-def _row(r: Dependent, names: _Names) -> dict[str, Any]:
+def _row(r: Dependent, names: _Names, scope=None, position: int = 0) -> dict[str, Any]:
     body = r.as_dict()
     body.pop("owner_id"), body.pop("owner_team")
     org = _org_of(r)
-    return body | {
-        "org_id": org,
-        "org_name": names.org(org),
-        "owner": names.person(r.owner_id) or r.owner_team,
-    }
+    body |= {"org_id": org, "org_name": names.org(org), "owner": names.person(r.owner_id) or r.owner_team}
+    if r.kind == PUBLISHED_PROMPT:
+        # a prompt is seen by its owner, the people it is shared with and prompt.view.all (ADR-043): the row stays, so the
+        # count is honest, but nothing that names the prompt or leads to it
+        hidden = scope is not None and not scope.sees_prompt(r.name)
+        body["prompt_hidden"] = hidden
+        if hidden:
+            body |= {"id": f"hidden-{position}", "name": "", "version": None, "agent_id": None, "owner": None}
+    return body

@@ -258,8 +258,9 @@ def test_two_organizations_see_only_their_own(monkeypatch):
     application = _client(monkeypatch)
     ap = _person(application, "ap-viewer").get(f"{PATH}/small/dependents").json()
     gb = _person(application, "gb-developer", org=GB).get(f"{PATH}/small/dependents").json()
-    assert {r["id"] for r in ap["rows"]} == {"claims-copilot", "c1", "claims.copilot@4"}
-    assert {r["id"] for r in gb["rows"]} == {"underwriting-intake", "uw.intake@2"}
+    seen = lambda body: {r["id"] for r in body["rows"] if not r.get("prompt_hidden")}
+    assert seen(ap) == {"claims-copilot", "c1"} and ap["counts"][PUBLISHED_PROMPT] == 1  # not shared: counted, unnamed
+    assert seen(gb) == {"underwriting-intake"} and gb["counts"][PUBLISHED_PROMPT] == 1
     assert {r["org_id"] for r in gb["rows"]} == {GB} and gb["by_org"] is None and ap["by_org"] is None
     medium = _person(application, "gb-developer", org=GB).get(f"{PATH}/medium/dependents").json()
     assert {r["id"] for r in medium["rows"]} == {"c2", "default_app"}  # the platform's defaults: everyone sees them
@@ -292,7 +293,7 @@ def test_owners_are_names_never_e_mails(monkeypatch):
     assert owners == {
         "claims-copilot": "Name p-claims-copilot",
         "c1": "Name p-c1",
-        "claims.copilot@4": "Name p-claims-copilot",
+        "hidden-2": None,  # a prompt not shared with the viewer: no owner either
     }
     assert "@example" not in str(rows) and all("owner_id" not in r for r in rows)
 
@@ -322,3 +323,40 @@ def test_unreadable_configurations_are_said_before_retiring(monkeypatch):
     assert admin.get(f"{PATH}/small/dependents").json()["missing"] == [CONFIGURATIONS]
     effects = admin.get(f"{PATH}/alt-llama/impact").json()["effects"]
     assert effects and "could not be read" in effects[0]
+
+
+def _principal(person) -> str:
+    me = person.get("/api/me").json()
+    return (me.get("principal") or me)["principal_id"]
+
+
+def test_a_published_prompt_not_shared_with_the_person_is_counted_but_not_named(monkeypatch):
+    """ADR-043: a prompt is seen by its owner, the people it is shared with and prompt.view.all. The row stays (the
+    count is honest); its name, version, agent and owner do not reach anyone else."""
+    application = _client(monkeypatch)
+    store = application.state.services.access_runtime.store
+    owner, developer = _person(application, "ap-admin"), _person(application, "ap-developer")
+    store.assign_resource("prompt", "claims.copilot", AP, _principal(developer))  # the developer owns it
+    shown = lambda person: {r["kind"]: r for r in person.get(f"{PATH}/small/dependents").json()["rows"]}
+    mine = shown(developer)[PUBLISHED_PROMPT]
+    assert (mine["name"], mine["version"], mine["prompt_hidden"]) == ("claims.copilot", "4", False)
+    store.reown_resource("prompt", "claims.copilot", AP, _principal(owner))  # now someone else's, not shared
+    for persona in ("ap-developer", "ap-viewer"):
+        person = _person(application, persona)
+        body = person.get(f"{PATH}/small/dependents").json()
+        hidden = next(r for r in body["rows"] if r["kind"] == PUBLISHED_PROMPT)
+        assert hidden["prompt_hidden"] and body["counts"][PUBLISHED_PROMPT] == 1, persona
+        assert (hidden["name"], hidden["version"], hidden["agent_id"], hidden["owner"]) == ("", None, None, None)
+        assert hidden["id"].startswith("hidden-") and "claims.copilot" not in str(body), persona
+        assert (hidden["use_case_id"], hidden["org_id"]) == (CLAIMS, AP)
+    for persona in ("ap-admin", "ap-reviewer"):  # the owner, and a role that sees every prompt of the organization
+        row = shown(_person(application, persona))[PUBLISHED_PROMPT]
+        assert (row["name"], row["prompt_hidden"]) == ("claims.copilot", False), persona
+
+
+def test_unreadable_published_prompts_are_said_before_retiring(monkeypatch):
+    application = _client(monkeypatch, fail=("prompt_release",))
+    admin = _person(application, "platform-admin")
+    assert admin.get(f"{PATH}/small/dependents").json()["missing"] == [PUBLISHED_PROMPTS]
+    effects = admin.get(f"{PATH}/alt-llama/impact").json()["effects"]
+    assert any("published prompts could not be read" in e for e in effects), effects

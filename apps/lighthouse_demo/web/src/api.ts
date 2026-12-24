@@ -1129,6 +1129,7 @@ export type ModelDependent = {
   blocks_retire: boolean;
   replaceable: boolean; // an upgrade can replace it (app chat models only)
   note: string | null;
+  prompt_hidden?: boolean; // a published prompt not shared with the person: counted, its name and version not sent
 };
 export type ModelDependents = {
   model_key: string;

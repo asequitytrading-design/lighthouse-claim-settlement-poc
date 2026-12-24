@@ -27,7 +27,8 @@ function opener(row: ModelDependent, go?: Go): (() => void) | null {
   if (row.kind === "agent") return () => go("marketplace", [row.id]);
   if (row.kind === "configuration" && row.use_case_id)
     return () => go("usecases", [encodeURIComponent(row.use_case_id!), "configurations"]);
-  if (row.kind === "published_prompt") return () => go("registry", [encodeURIComponent(row.name), ...(row.version ? [row.version] : [])]);
+  if (row.kind === "published_prompt" && !row.prompt_hidden)
+    return () => go("registry", [encodeURIComponent(row.name), ...(row.version ? [row.version] : [])]);
   if (row.kind === "default") return () => go("models");
   return null;
 }
@@ -56,7 +57,7 @@ export default function ModelDependents({ go, model: wanted, onModel }: { go?: G
   }, [tick]);
 
   const ordered = useMemo(() => pickOrder(models ?? []), [models]);
-  const chosen = firstPick(ordered, wanted ? decodeURIComponent(wanted) : picked);
+  const chosen = firstPick(ordered, wanted ?? picked); // model keys need no encoding
   const model = ordered.find((m) => m.key === chosen) ?? null;
 
   useEffect(() => {
@@ -97,7 +98,7 @@ export default function ModelDependents({ go, model: wanted, onModel }: { go?: G
             value={chosen ?? ""}
             onChange={(e) => {
               setPicked(e.target.value);
-              onModel?.(encodeURIComponent(e.target.value));
+              onModel?.(e.target.value);
               setKind(null);
             }}
             disabled={!ordered.length}
@@ -176,10 +177,15 @@ export default function ModelDependents({ go, model: wanted, onModel }: { go?: G
             <tbody>
               {shown?.rows.map((r) => {
                 const open = opener(r, go);
+                const hidden = r.kind === "published_prompt" && r.prompt_hidden;
                 return (
                   <tr key={`${r.kind}:${r.id}:${r.org_id ?? ""}`} className="border-t border-line">
                     <td className={`${td} font-medium`}>
-                      {r.name}
+                      {hidden ? (
+                        <Badge title="The prompt is not shared with you. Its owner can share it.">prompt not shared</Badge>
+                      ) : (
+                        r.name
+                      )}
                       {r.version && r.kind !== "agent" && <span className="text-muted font-normal"> v{r.version}</span>}
                       {r.blocks_retire && (
                         <span className="ml-2">
@@ -197,7 +203,7 @@ export default function ModelDependents({ go, model: wanted, onModel }: { go?: G
                     <td className={td}>
                       {r.replaceable ? <Badge tone="ok">Can be replaced</Badge> : <span className="text-muted">{r.note}</span>}
                     </td>
-                    <td className={td}>{open && <OpenButton name={r.name} onClick={open} />}</td>
+                    <td className={td}>{open && <OpenButton name={r.name || KIND_LABEL[r.kind]} onClick={open} />}</td>
                   </tr>
                 );
               })}

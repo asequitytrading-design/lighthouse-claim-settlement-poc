@@ -290,6 +290,12 @@ refused for exactly the reasons listed.
 - Published prompts are read only together with the agent registry (the agent says whose a release is): an unreadable registry
   names both parts as missing; retiring is refused on it (503).
 - Owners are shown by display name from the access store, else the agent's team; never an e-mail.
+- A published prompt the person may not see (ADR-043: owner, shares, `prompt.view.all`) is counted but sent without its name,
+  version, agent or owner (`prompt_hidden`); the page shows *prompt not shared* without *Open*.
+- An agent without a judge of its own is not listed under the default judge (one without a model is listed under the default
+  model, as it follows it); the default judge's own row stops the retire, so nothing is retired under it.
+- Retiring is refused (503) only while the agents cannot be read; unread configurations or published prompts are said in the
+  retire question (`/impact` effects).
 
 ### MM8: model register
 
