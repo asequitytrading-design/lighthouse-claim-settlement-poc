@@ -61,6 +61,7 @@ Targets are provisional and need claims-examiner/product-owner review. LLM score
 | CSV files refused by the shared reader | Uploaded CSV files refused whole by `csv_file.read_csv` (size, encoding, not text, malformed, header, no rows, too many rows, columns, formula cell), by reason and by kind of file; MM13 (people import and the model register's file, MM9) | count per month, by reason | the reason each caller logs and audits (people: `people_file_refused` log line and access audit `person.import` outcome `deny`; register: `model_register_file_refused`) | reported, no target; the same file gets the same reason in every import; baseline 2026-12-24: one kind of file (people) | Platform owner |
 | Dependents read incomplete | Answers of *Who depends on the model* (and the retire check) with a part that could not be read (agents, configurations, published prompts) divided by answers; MM2 | percent | `model_dependents_read` log (`unreadable` set) / `model_dependents_listed` | 0%; a model is never retired while the agents cannot be read (503); unread configurations or published prompts are said in the retire question | Platform owner |
 | Calls refused by the model register | Model calls refused because the register does not allow the model, or would be in `warn` | count | `model_call_refused` and `model_call_not_allowed` logs (`kpi_name=model_calls_refused`, `model_calls_not_allowed_warned`) | 0 before `enforce` is switched on | Platform owner |
+| Model upgrades | Upgrades started and cancelled by organizations, and prompts evaluated on both models | count | `model_upgrades_started`, `model_upgrade_item_evaluated`, `model_upgrade_cancelled` log; `GET /api/platform/model-upgrades` | Every upgrade started before a cutoff reaches a decision for each prompt (MM5) | Platform owner |
 | Model assessments | Assessments started and completed, and assessments ended failed or cancelled | count | `model_assessments_started`, `model_assessments_completed`, `model_assessments_ended` log; `GET /api/platform/model-assessments` | Completed ≥ 90% of started | Platform owner |
 | Parameter changes | New versions of a model parameter's limit or requirement | count | `model_parameter_changes` log; `model_parameter` | Every change has a reason in the council's record | Platform owner |
 | Register entries by status | Entries of the model register that are allowed, waiting for the council (proposed and approvals to confirm, MM9), and overdue for review | count | `GET /api/platform/model-register` `counts`; `model_register_saves` log | Review overdue: 0 | Platform owner |
@@ -647,3 +648,9 @@ client's workspace is measured with PF9 (same script, profile with the Lakebase 
 | KPI | Definition | Unit | Collection point | Baseline / target | Owner |
 |---|---|---|---|---|---|
 | Untyped places in the API client | Lines of `apps/lighthouse_demo/web/src/api.ts` that use `any` | lines | `grep -cE '\bany\b' apps/lighthouse_demo/web/src/api.ts` | baseline 41; target under 10, actual 3 | Lead |
+
+## Typed evaluation and dashboard pages (X-131)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Untyped places in the evaluation and dashboard pages | Lines of `Evals.tsx` and `Dashboard.tsx` that use `any` | lines | `grep -cE '\bany\b' apps/lighthouse_demo/web/src/components/{Evals,Dashboard}.tsx` | baseline 50; target under 10, actual 2 | Lead |

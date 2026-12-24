@@ -131,6 +131,8 @@ TABLE_SCHEMAS = {
     "model_notice": lambda n: n.marketplace,  # lifecycle notices of models (0038, MM1)
     "model_register": lambda n: n.marketplace,  # which models may be used (0039, MM8)
     "model_decision": lambda n: n.marketplace,  # decisions on register entries, written once (0039, MM8)
+    "model_upgrade": lambda n: n.marketplace,  # one organization replaces one model (0041, MM3)
+    "model_upgrade_item": lambda n: n.marketplace,  # one prompt of an upgrade (0041, MM3)
     "model_parameter": lambda n: n.marketplace,  # what a model is measured against, versioned (0040, MM10)
     "model_assessment": lambda n: n.marketplace,  # one assessment of a model (0040, MM10)
     "model_assessment_result": lambda n: n.marketplace,  # one row per parameter and model (0040, MM10)

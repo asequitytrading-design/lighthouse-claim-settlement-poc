@@ -106,7 +106,7 @@ export default function ModelNoticeDialog({
       m.key !== model.key &&
       m.task === model.task &&
       ["approved", "candidate"].includes(m.status) &&
-      m.notice?.kind !== "retiring" &&
+      !m.notice && // any notice of its own, deprecated or ending (MM-D9)
       !(model.roles.includes("app") && judgeFamily && m.family === judgeFamily),
   );
   const save = async () => {

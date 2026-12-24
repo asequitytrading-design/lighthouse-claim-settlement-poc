@@ -57,7 +57,7 @@ def test_migrations_round_trip_and_match_the_databricks_objects(pg):
     migrator.downgrade("base")
     assert migrator.current() == []
     migrator.upgrade("head")
-    assert migrator.current() == ["0040_model_assessment"]
+    assert migrator.current() == ["0041_model_upgrade"]
     schemas = ", ".join(f"'{s}'" for s in names.schemas)
     present = {
         r["table_name"]
@@ -2316,3 +2316,171 @@ def test_model_assessment_tables_start_with_the_parameters_keep_versions_and_the
     assert not _rows(engine, gone)
     migrator.upgrade("head")
     assert len(live.refresh()) == 19
+
+
+def test_model_upgrades_are_one_open_per_organization_and_model_and_the_revision_round_trips(pg):
+    """0041 (MM3): an upgrade and its prompts are written and read back, the one-open-upgrade rule holds in one statement,
+    another organization reads nothing of it, an item is pinned again, runs are kept once, and the revision downgrades and
+    upgrades again."""
+    from datetime import datetime, timezone
+
+    from sqlalchemy import text
+
+    from lighthouse_poc.platform.dialect import PostgresDialect
+    from lighthouse_poc.platform.model_upgrades import Item, Pin, Upgrade, UpgradeStore
+
+    engine, names, migrator = pg
+    migrator.upgrade("head")
+    table = lambda n: f"{names.catalog}.{names.marketplace}.{n}"  # noqa: E731
+
+    def execute(sql):
+        with engine.begin() as c:
+            c.execute(text(sql.replace(":", "\\:")))
+
+    store = UpgradeStore(lambda sql: _rows(engine, sql.replace(":", "\\:")), execute, table, PostgresDialect())
+    at = datetime(2026, 12, 24, 9, 0, tzinfo=timezone.utc)
+    first = Upgrade("u1", "org-a", "medium", "alt-next", "open", "person-1", at)
+    items = [
+        Item(
+            "u1",
+            "ws.s.underwriting_triage",
+            "3",
+            "underwriting_triage",
+            None,
+            "digest:aaaa1111",
+            "spec:uw:1",
+            "judge",
+            "j1",
+            None,
+            "j2",
+        ),
+        Item(
+            "u1",
+            "ws.s.claim_review",
+            "5",
+            "claim_review",
+            "mlflow:golden",
+            "digest:bbbb2222",
+            "spec:cr:1",
+            "judge",
+            "j3",
+            None,
+            "j4",
+        ),
+    ]
+    assert store.create(first, items)
+    assert not store.create(
+        Upgrade("u2", "org-a", "medium", "alt-llama", "open", "person-2", at), []
+    )  # same org and model
+    assert store.create(
+        Upgrade("u3", "org-b", "medium", "alt-next", "open", "person-3", at), []
+    )  # another organization
+    assert store.create(Upgrade("u4", "org-a", "small", "alt-next", "open", "person-1", at), [])  # another model
+
+    found = store.get("org-a", "u1")
+    assert (
+        found is not None
+        and found[0].replacement_key == "alt-next"
+        and [i.prompt_name for i in found[1]]
+        == [
+            "ws.s.claim_review",
+            "ws.s.underwriting_triage",
+        ]
+    )
+    assert (
+        found[1][1].dataset_name is None
+        and found[1][0].dataset_name == "mlflow:golden"
+        and found[1][1].judge_model_key == "judge"
+    )
+    assert store.get("org-b", "u1") is None and store.get("org-a", "u3") is None  # another organization's: nothing
+    assert store.open_of_model("org-a", "medium").upgrade_id == "u1"
+    assert set(store.open_prompts("org-a")) == {"ws.s.underwriting_triage", "ws.s.claim_review"}
+    rows, total = store.listed("org-a", "open", 10, 0)
+    assert total == 2 and {u.upgrade_id for u in rows} == {"u1", "u4"}
+
+    store.set_runs("u1", "ws.s.underwriting_triage", baseline=("j1", "run-1"), candidate=None)
+    store.set_runs("u1", "ws.s.underwriting_triage", baseline=None, candidate=("j2", "run-2"))
+    store.set_runs(
+        "u1", "ws.s.underwriting_triage", baseline=("j1", "run-other"), candidate=("j-old", "run-x")
+    )  # kept / not its job
+    kept = store.get("org-a", "u1")[1][1]
+    assert (kept.baseline_run_id, kept.candidate_run_id) == (
+        "run-1",
+        "run-2",
+    )  # written once, only for the job it came from
+    store.repin(
+        "u1",
+        "ws.s.underwriting_triage",
+        Pin("4", "underwriting_triage", None, "digest:cccc3333", "spec:uw:2", "judge"),
+        "j5",
+        "j6",
+    )
+    again = store.get("org-a", "u1")[1][1]
+    assert (again.prompt_version, again.dataset_version, again.baseline_job_id, again.baseline_run_id) == (
+        "4",
+        "digest:cccc3333",
+        "j5",
+        None,
+    )
+
+    store.close("u1", "cancelled", "person-9", at)
+    store.close("u1", "done", "person-8", at)  # an upgrade that ended does not end again
+    ended = store.get("org-a", "u1")[0]
+    assert (ended.status, ended.closed_by) == ("cancelled", "person-9")
+    assert store.open_of_model("org-a", "medium") is None
+    assert store.create(
+        Upgrade("u5", "org-a", "medium", "alt-next", "open", "person-1", at), []
+    )  # the model is free again
+
+    migrator.downgrade("0040_model_assessment")
+    gone = f"SELECT table_name FROM information_schema.tables WHERE table_schema = '{names.marketplace}' AND table_name IN ('model_upgrade', 'model_upgrade_item')"
+    assert not _rows(engine, gone)
+    migrator.upgrade("head")
+    assert store.listed("org-a")[1] == 0
+
+
+def test_two_overlapping_starts_of_one_model_cannot_both_stay_open_on_postgres(pg):
+    """The insert's NOT EXISTS does not see another open transaction (review of #262); the partial unique index does, and the
+    start that loses answers as one that saw the open upgrade."""
+    import threading
+    import time
+    from datetime import datetime, timezone
+
+    from sqlalchemy import text
+
+    from lighthouse_poc.platform.dialect import PostgresDialect
+    from lighthouse_poc.platform.model_upgrades import Upgrade, UpgradeStore
+
+    engine, names, migrator = pg
+    migrator.upgrade("head")
+    table = lambda n: f"{names.catalog}.{names.marketplace}.{n}"  # noqa: E731
+
+    def execute(sql):
+        with engine.begin() as c:
+            c.execute(text(sql.replace(":", "\\:")))
+
+    store = UpgradeStore(lambda sql: _rows(engine, sql.replace(":", "\\:")), execute, table, PostgresDialect())
+    at = datetime(2026, 12, 24, tzinfo=timezone.utc)
+    first = Upgrade("race-a", "org-race", "medium", "alt-next", "open", "p1", at)
+    second = Upgrade("race-b", "org-race", "medium", "alt-llama", "open", "p2", at)
+    outcome: list = []
+    # a connection of its own at READ COMMITTED (the fixture's engine commits each statement at once, which would let the
+    # second start simply see the first and pass without the index)
+    with engine.execution_options(isolation_level="READ COMMITTED").connect() as holder:  # inserted, not committed yet
+        holder.execute(
+            text(
+                f"INSERT INTO {table('model_upgrade')} (upgrade_id, org_id, model_key, replacement_key, status, started_by, started_at) "
+                "VALUES ('race-a', 'org-race', 'medium', 'alt-next', 'open', 'p1', now())"
+            )
+        )
+        racer = threading.Thread(target=lambda: outcome.append(store.create(second, [])))
+        racer.start()
+        time.sleep(1.0)  # it waits on the index of the row nobody can see yet
+        holder.commit()
+        racer.join(15)
+    assert outcome == [False]
+    rows = _rows(
+        engine, f"SELECT upgrade_id FROM {table('model_upgrade')} WHERE org_id = 'org-race' AND status = 'open'"
+    )
+    assert [r["upgrade_id"] for r in rows] == ["race-a"]
+    assert store.open_of_model("org-race", "medium").upgrade_id == first.upgrade_id
