@@ -25,7 +25,8 @@ lakebase:
   host: ""                         # optional PGHOST; when set, notebook 08 creates the vector extension
   session_store: lakebase          # lakebase | sqlite
   ops_store: none                  # background jobs: lakebase (job queue on this project, host found from it) | none (app memory)
-  bind_as_app_resource: false      # false: autoscaling project (the `database` app resource type returns 404)
+  bind_as_app_resource: false      # postgres binds an autoscaling project; true is for a provisioned instance
+  database_id: <database-resource-id>   # only for bind_as_app_resource: postgres; in <env>.local.yaml
 
 models:                            # SERVING ENDPOINT NAMES (Serving > endpoints), no gateway (ADR-027)
   small: databricks-claude-haiku-4-5

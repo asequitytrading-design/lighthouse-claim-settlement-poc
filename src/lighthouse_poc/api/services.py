@@ -12,21 +12,24 @@ each tags its calls with a tracker kept to its own thread, so many run at once w
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import threading
 import time
-from dataclasses import dataclass
-from typing import Any, Callable, Iterator
+from typing import Any, AsyncIterator, Callable, Iterator
+
+from starlette.concurrency import run_in_threadpool
 
 from ..config import Profile, workspace_host
 from ..platform.usage_recorder import FlushResult, UsageRecorder, tracked_run
 from ..sessions.store import Message, SessionStore, _now
-from .query_cache import ACCESS, CacheCounters, domains_of, reason_of
-from .request_timing import record_cache, sql_timer, timed_sql
 from .settings import AppSettings
+from .warehouse import Warehouse
 
 APP_ROLES = {"app"}
+# how often a quiet chat turn's job is asked whether it is still there (X-83)
+JOB_ASKED_QUEUED, JOB_ASKED = 1.0, 2.0
 LISTED_STATUSES = {"approved", "candidate"}
 STUDIO_SCORER_PROMPT = "studio_scorer_draft"  # also its evaluation spec
 STUDIO_DATASET_PROMPT = "studio_dataset_draft"
@@ -53,13 +56,6 @@ class BackgroundRecorder(UsageRecorder):
             return FlushResult("skipped", 0, "no calls recorded")
         threading.Thread(target=super().flush, args=(records,), name="usage-flush", daemon=True).start()
         return FlushResult("queued", 0, f"{len(records)} call events queued")
-
-
-@dataclass
-class CachedQuery:
-    expires: float
-    rows: list[dict]
-    domains: frozenset[str] | None = None  # the domains of the tables it reads (PF3); None: unknown, any write drops it
 
 
 class AppServices:
@@ -95,42 +91,58 @@ class AppServices:
         self._copilot_factory = copilot_factory
         self._copilot, self._copilot_stamp = None, None
         self._model_factory = model_factory
-        self._query_fn = timed_sql(query) if query else None  # PF0: every statement is counted per request
-        self._engine = None
+        self.sql = Warehouse(profile, logger, query, execute)
         self._lock = threading.Lock()  # one tracked turn at a time (see module doc)
         self._jobs_lock = threading.RLock()  # job_service and job_feed are built once (job_feed builds job_service)
-        self._cache: dict[str, CachedQuery] = {}
-        self._cache_counters = CacheCounters()  # PF3: hits, misses and evictions with the reason
-        self._refreshing: set[str] = set()
         self.host = host or workspace_host(profile, required=False)
         self._registry_service, self._evaluations, self._cases = registry_service, evaluations, cases
         self._traces = None  # RecentTraces, built on first use (A6)
-        self._execute_fn = timed_sql(execute) if execute else None
 
     # ------------------------------------------------------------ chat
+    @property
+    def agents(self):
+        """The agents this app has built (X-89), one per registry entry."""
+        if getattr(self, "_agents", None) is None:
+            from ..agents.runtimes import AgentPool
+
+            self._agents = AgentPool(
+                self.profile,
+                self.logger,
+                lambda agent_id: self.agent_registry.get(agent_id),
+                lambda: self.config,
+                lambda: self.cache,
+            )
+        return self._agents
+
+    def agent(self, agent_id: str):
+        """The agent of a registry entry, ready to answer."""
+        from ..agents.runtimes import CLAIMS_COPILOT
+        from ..platform.agent_registry import DEFAULT_AGENT_ID
+
+        if self._copilot_factory is not None:  # an injected copilot (tests, embedding) stands in for its runtime
+            entry = self.agent_registry.get(agent_id)
+            if agent_id == DEFAULT_AGENT_ID or (entry is not None and entry.runtime == CLAIMS_COPILOT):
+                if self._copilot is None:
+                    self._copilot = self._copilot_factory()
+                return self._copilot
+        agent = self.agents.get(agent_id)
+        if agent_id == DEFAULT_AGENT_ID:
+            self._copilot = agent  # what the health check and the warm-up report
+        return agent
+
     def copilot(self):
+        from ..platform.agent_registry import DEFAULT_AGENT_ID
         from ..platform.live import live_stamp
 
         stamp = live_stamp(self.profile)
         if stamp != self._copilot_stamp:  # a model was saved: its route or price may be another one now
             self._copilot, self._copilot_stamp = None, stamp
-        if self._copilot is None:
-            if self._copilot_factory is None:
-                from ..agents.claims_copilot.agent import build_copilot
+        return self.agent(DEFAULT_AGENT_ID)
 
-                c = self.config
-                self._copilot = build_copilot(
-                    self.profile,
-                    self.logger,
-                    cache=self.cache if c.semantic_cache == "on" else None,
-                    default_model=c.default_model,
-                    cache_threshold=float(c.cache_threshold),
-                    grounding=c.grounding_check == "on",
-                    portfolio=c.genie == "on",
-                )
-            else:
-                self._copilot = self._copilot_factory()
-        return self._copilot
+    def _forget_agents(self) -> None:
+        """Rebuild on next use (new settings, a new approved prompt)."""
+        self._copilot = None
+        self.agents.clear()
 
     def chat(
         self,
@@ -141,7 +153,8 @@ class AppServices:
         owner: tuple[str | None, str | None] = (None, None),
         viewer: tuple[str | None, str | None] = (None, None),
     ) -> Iterator[dict]:
-        """One agent turn as event dicts (session, model_call, tool_call, ..., answer, usage, done).
+        """Start one agent turn: the events up to ``turn``, or an ``error`` that says why none was started. The
+        rest of the reply comes from ``follow_turn`` (session, turn, model_call, ..., answer, usage, done).
         The agent comes from the Agent Registry; this app runs the agents whose runtime it has."""
         from ..platform.agent_registry import DEFAULT_AGENT_ID
 
@@ -186,8 +199,7 @@ class AppServices:
         self.store.append(session.session_id, Message("user", message, _now()))
         yield {"type": "session", "session_id": session.session_id, "title": session.title}
         started = self.start_turn(session, agent_id, message, model, before, (principal_id, org_id))
-        yield {"type": "turn", "job_id": started}
-        yield from self.follow_turn(started)
+        yield {"type": "turn", "job_id": started}  # the route goes on with follow_turn (X-83)
 
     def start_turn(self, session, agent_id: str, message: str, model: str | None, before: int, owner) -> str:
         """Queue the turn as a ``chat.turn`` job (Q11) and mark it waiting in the conversation; its job ID. A refusal
@@ -202,36 +214,65 @@ class AppServices:
             message=message,
             model=model,
             before=before,
-            use_case=self.settings.use_case,
+            use_case=self._use_case_of(agent_id),
         )
         enqueued = self.job_service.enqueue(Requester(*owner), self.turn_kind(), request)  # a refusal: its notice
         self.store.start_turn(session.session_id, enqueued.job.job_id, "queued", fresh=False)
         self.wake_worker()
         return enqueued.job.job_id
 
-    def follow_turn(self, turn_id: str, after: int = 0, *, pause: float = 0.15, limit: float = 900.0) -> Iterator[dict]:
+    def _use_case_of(self, agent_id: str) -> str:
+        """What the turn's model calls are tagged with: the agent's use case; the app's for the default agent."""
+        from ..platform.agent_registry import DEFAULT_AGENT_ID
+
+        entry = self.agent_registry.get(agent_id) if agent_id != DEFAULT_AGENT_ID else None
+        return (entry.use_case_id if entry else None) or self.settings.use_case
+
+    async def follow_turn(
+        self, turn_id: str, after: int = 0, *, pause: float = 0.15, slowest: float = 0.75, limit: float = 900.0
+    ) -> AsyncIterator[dict]:
         """The turn's events from the conversation store as they come (Q11), until it ended. The person may leave at
-        any moment: the turn goes on in the worker, and the conversation shows it when they come back."""
-        deadline = time.monotonic() + limit
-        while time.monotonic() < deadline:
-            turn = self.store.turn(turn_id, after)
-            for event in turn.events if turn else []:
+        any moment: the turn goes on in the worker, and the conversation shows it when they come back.
+
+        Waiting holds no thread (X-83): only a read of the store or the job does, for as long as it takes. While
+        nothing comes the reads slow down to ``slowest``, and the turn's job is asked whether it is still there."""
+        clock = time.monotonic
+        deadline, wait, ask_job_at = clock() + limit, pause, clock()
+        while clock() < deadline:
+            turn = await run_in_threadpool(self.store.turn, turn_id, after)
+            events = turn.events if turn else []
+            for event in events:
                 after = event["seq"]
                 yield event
             if turn is not None and not turn.open:
                 return
-            if turn is None or turn.status == "queued":
-                job = self._job_state(turn_id)  # ended before the worker wrote anything
-                if job is not None and job.status.value == "cancelled":  # Stop while it waited
-                    if turn is not None:
-                        self.store.set_turn_status(turn_id, "stopped")
-                    yield {"type": "stopped", "message": "Stopped: no answer was saved."}
+            if events:
+                wait = pause
+            elif clock() >= ask_job_at:
+                ask_job_at = clock() + (JOB_ASKED_QUEUED if turn is None or turn.status == "queued" else JOB_ASKED)
+                ending = await run_in_threadpool(self._turn_without_worker, turn_id, after)
+                if ending is not None:
+                    yield ending
                     return
-                if job is not None and not job.status.open:  # refused in the worker
-                    yield {"type": "error", "category": "turn_failed", "message": "The reply could not be made."}
-                    return
-            time.sleep(pause)
+            await asyncio.sleep(wait)
+            wait = min(wait * 1.5, slowest)
         yield {"type": "error", "category": "turn_slow", "message": "Still running: open the conversation later."}
+
+    def _turn_without_worker(self, turn_id: str, after: int) -> dict | None:
+        """How to end a turn whose job is over though nothing closed it (cancelled while it waited, refused, or a
+        worker that could not write it down); None while the job runs or the turn has something left to read."""
+        job = self._job_state(turn_id)
+        if job is None or job.status.open:
+            return None
+        turn = self.store.turn(turn_id, after)  # the worker writes the turn before it finishes the job
+        if turn is not None and (turn.events or not turn.open):
+            return None
+        stopped = job.status.value == "cancelled"
+        if turn is not None:
+            self.store.set_turn_status(turn_id, "stopped" if stopped else "failed")
+        if stopped:
+            return {"type": "stopped", "message": "Stopped: no answer was saved."}
+        return {"type": "error", "category": "turn_failed", "message": "The reply could not be made."}
 
     def _job_state(self, job_id: str):
         with self.job_service.store.transaction() as tx:
@@ -282,7 +323,13 @@ class AppServices:
         """The app's embedded worker runs turns with this app's conversation store and agent (Q11)."""
         from .. import chat_jobs
 
-        chat_jobs.use_runtime(lambda: (self.store, self.copilot))
+        def of(agent_id: str):
+            from ..platform.agent_registry import DEFAULT_AGENT_ID
+
+            # only the default agent builds the copilot: another one must not depend on it
+            return self.copilot() if agent_id == DEFAULT_AGENT_ID else self.agent(agent_id)
+
+        chat_jobs.use_runtime(lambda: (self.store, of))
 
     # ------------------------------------------------------------ playground
     # ------------------------------------------------------------ playground (Q7: playground.run jobs)
@@ -587,7 +634,7 @@ class AppServices:
             from .evaluations import EvaluationService
 
             self._evaluations = EvaluationService(
-                lambda sql, ttl=60.0: self._query(sql, ttl),
+                lambda sql, ttl=60.0: self.sql.query(sql, ttl),
                 self._obs,
                 self._mkt,
                 self.logger,
@@ -635,6 +682,12 @@ class AppServices:
         from .. import eval_jobs
 
         return self.job_service.enqueue(requester, eval_jobs.EVAL_RUN, request)
+
+    def start_evaluations(self, requester, requests: list[dict]) -> list:
+        """One ``eval.run`` job per request, all queued or none (X-87)."""
+        from .. import eval_jobs
+
+        return self.job_service.enqueue_all(requester, eval_jobs.EVAL_RUN, requests)
 
     def evaluation_running(self, prompt: str, number: str | None = None) -> bool:
         """Is an evaluation of this prompt (or of this version) waiting or running, whoever started it."""
@@ -750,14 +803,14 @@ class AppServices:
     def dataset_job_done(self, result: dict | None) -> None:
         """A worker wrote a dataset (Q9): drop the cached dataset reads and its kept records, so the app shows it at
         once. Called when such a job ends in this process and when its person reads it (a worker service elsewhere)."""
-        self._invalidate(frozenset({"datasets"}), "job_done")
+        self.sql.invalidate(frozenset({"datasets"}), "job_done")
         forget = getattr(getattr(self, "_datasets_service", None), "forget", None)
         if forget is not None:
             forget((result or {}).get("name"))
 
     def _eval_job_done(self, job) -> None:
         """A run finished: drop cached eval queries and registry listings so it shows at once."""
-        self._invalidate(frozenset({"evaluations"}), "job_done")
+        self.sql.invalidate(frozenset({"evaluations"}), "job_done")
         if self._registry_service is not None:
             self._registry_service.invalidate()
 
@@ -830,7 +883,7 @@ class AppServices:
             self._datasets_service = build_dataset_store(
                 self.profile,
                 self.logger,
-                query if keeps_datasets(self.profile) else (lambda sql: self._query(sql, 5)),
+                query if keeps_datasets(self.profile) else (lambda sql: self.sql.query(sql, 5)),
                 execute,
                 lambda use_case: self.experiments.experiment_id_of(use_case),
                 self._org_of_use_case,
@@ -846,9 +899,11 @@ class AppServices:
         store = getattr(getattr(self, "access_runtime", None), "store", None)
         return locate(store, "usecase", use_case)[0] if store is not None else DEFAULT_ORG_ID
 
-    def use_case_shapes(self) -> list[dict]:
+    def use_case_shapes(self, cases: list[dict] | None = None) -> list[dict]:
         """Every use case with what a dataset record must fit: its input variables and output fields."""
-        return [self._spec_shape(u) for u in self.use_cases() if not u.get("error")] + self._app_shapes()
+        if cases is None:
+            cases = [u for u in self.use_cases() if not u.get("error")]
+        return [self._spec_shape(u) for u in cases] + self._app_shapes()
 
     @staticmethod
     def _spec_shape(u: dict) -> dict:
@@ -987,7 +1042,7 @@ class AppServices:
         cases = [u for u in self.use_cases() if not u.get("error")]
         notice, shapes = None, []
         try:
-            shapes = self.use_case_shapes()
+            shapes = self.use_case_shapes(cases)  # loading them again cost every listing a second round
             uc_sets = self.datasets_service.list([s["name"] for s in shapes], strict=True)
         except Exception as exc:
             err = CATALOG.classify(exc)
@@ -1065,7 +1120,7 @@ class AppServices:
         if not (dataset and version and str(version).startswith("digest:") and str(dataset).startswith("mlflow:")):
             return None
         try:
-            rows = self._query(
+            rows = self.sql.query(
                 self.queries.dataset_version_for_digest(dataset[len("mlflow:") :], version[len("digest:") :]), ttl=60
             )
         except Exception:
@@ -1079,12 +1134,12 @@ class AppServices:
         return found
 
     def scorer_pass_rates(self, use_cases: list[str]) -> list[dict]:
-        return self._query(self.queries.latest_scorer_results(use_cases), 30)
+        return self.sql.query(self.queries.latest_scorer_results(use_cases), 30)
 
     def _latest_runs(self) -> dict[str, dict]:
         """Latest evaluation run per prompt (one query)."""
         try:
-            rows = self._query(self.queries.latest_run_per_prompt(), ttl=30)
+            rows = self.sql.query(self.queries.latest_run_per_prompt(), ttl=30)
         except Exception as exc:
             self.logger.warning("latest_runs_unavailable", extra={"error_type": type(exc).__name__})
             return {}
@@ -1480,7 +1535,7 @@ class AppServices:
         """A version was published from the UI: rebuild the copilot on its next turn so the
         handoff tool loads the new @champion now, not after its cache expires."""
         with self._lock:
-            self._copilot = None
+            self._forget_agents()
         self.logger.info("copilot_reset_after_publish")
 
     def _recorder(self) -> UsageRecorder:
@@ -1530,105 +1585,13 @@ class AppServices:
         return listed
 
     # ------------------------------------------------------------ usage and evals (Unity Catalog)
-    def _query(self, sql: str, ttl: float = 60.0) -> list[dict]:
-        cached = self._cache.get(sql)
-        if cached and cached.expires > time.monotonic():
-            self._cache_counters.hit()
-            record_cache(hits=1)
-            return cached.rows
-        self._cache_counters.miss()
-        record_cache(misses=1)
-        if cached:  # it was there, and too old
-            self._count_evicted("expired", 1)
-        rows = self._query_fn(sql) if self._query_fn else self._warehouse(sql)
-        self._cache[sql] = CachedQuery(time.monotonic() + ttl, rows, domains_of(sql))
-        return rows
-
-    def _query_swr(self, sql: str, ttl: float = 60.0) -> list[dict]:
-        """Stale-while-revalidate: after the first load, answer from the cache at once and,
-        once it is older than ttl, refresh it in the background (one refresh at a time)."""
-        cached = self._cache.get(sql)
-        if cached is None:
-            return self._query(sql, ttl)
-        self._cache_counters.hit()
-        record_cache(hits=1)  # answered from the cache, fresh or stale
-        if cached.expires <= time.monotonic() and sql not in self._refreshing:
-            self._refreshing.add(sql)
-
-            def refresh():
-                try:
-                    rows = self._query_fn(sql) if self._query_fn else self._warehouse(sql)
-                    self._cache[sql] = CachedQuery(time.monotonic() + ttl, rows, domains_of(sql))
-                except Exception as exc:  # keep serving the previous rows
-                    self.logger.warning("background_refresh_failed", extra={"error_type": type(exc).__name__})
-                finally:
-                    self._refreshing.discard(sql)
-
-            threading.Thread(target=refresh, name="swr-refresh", daemon=True).start()
-        return cached.rows
-
-    def _run_write(self, sql: str) -> None:
-        """One write statement on the SQL warehouse; what it does to the cached reads is for the caller."""
-        from sqlalchemy import text
-
-        if self._execute_fn is not None:
-            self._execute_fn(sql)
-        elif self._query_fn is not None:  # injected reads (tests, offline): never write to a real warehouse
-            from ..exceptions import ConfigurationError
-
-            raise ConfigurationError("no SQL writer configured")
-        else:
-            from ..platform.runtime import platform_names, warehouse_engine
-
-            if self._engine is None:
-                self._engine = warehouse_engine(self.profile, platform_names(self.profile), self.logger)
-            with sql_timer(), self._engine.connect() as connection:
-                connection.execute(text(sql.replace(":", "\\:")))
-
-    def _execute(self, sql: str) -> None:
-        """A write statement on the SQL warehouse (change log rows); drops the cached reads of the domains it writes."""
-        self._run_write(sql)
-        self._invalidate(domains_of(sql), "write")
-
-    def _execute_access(self, sql: str) -> None:
-        """The access store's writes (sessions, people, bindings, audit; PF3): they drop nothing the features cache."""
-        self._run_write(sql)
-        self._invalidate(frozenset({ACCESS}), "write")
-
-    def _invalidate(self, domains: frozenset[str] | None, cause: str) -> None:
-        """Drop the cached reads that read a table of ``domains`` (and those of unknown domains); ``None``: all of them."""
-        dropped = [
-            sql
-            for sql, entry in list(self._cache.items())
-            if domains is None or getattr(entry, "domains", None) is None or entry.domains & domains
-        ]
-        for sql in dropped:
-            self._cache.pop(sql, None)
-        self._count_evicted(reason_of(domains, cause), len(dropped))
-
-    def _count_evicted(self, reason: str, count: int) -> None:
-        self._cache_counters.evicted(reason, count)
-        record_cache(evicted=count, reason=reason)
-
     def platform_sql(self) -> tuple:
-        """Uncached (query, execute) on the platform store: access control must never read a cached
-        session or binding (ADR-028). A write drops the cached reads of the domains of the tables it writes (PF3)."""
-        return (self._query_fn or self._warehouse), self._execute
+        """Uncached (query, execute) on the platform store (access control, ADR-028); see ``Warehouse``."""
+        return self.sql.platform_sql()
 
     def access_sql(self) -> tuple:
-        """The access store's (query, execute) (PF3): uncached reads as above, and writes that drop only the ``access``
-        domain of the cached reads. The features' own stores use ``platform_sql``: their writes drop their domains."""
-        return (self._query_fn or self._warehouse), self._execute_access
-
-    def _warehouse(self, sql: str) -> list[dict]:
-        from sqlalchemy import text
-
-        from ..platform.runtime import platform_names, warehouse_engine
-
-        if self._engine is None:
-            self._engine = warehouse_engine(self.profile, platform_names(self.profile), self.logger)
-        with sql_timer(), self._engine.connect() as connection:
-            return [dict(r._mapping) for r in connection.execute(text(sql))]
+        """The access store's (query, execute) (PF3); see ``Warehouse``."""
+        return self.sql.access_sql()
 
     def _obs(self) -> str:
         from ..platform.runtime import platform_names
@@ -1640,9 +1603,9 @@ class AppServices:
         hours = max(1, min(int(hours), 24 * 90))
         use_case = _safe(use_case) if use_case else None
         q = self.queries
-        by_model = self._query(q.usage_by_model(hours, use_case, org_id))
-        by_activity = self._query(q.usage_by_activity(hours, use_case, org_id))
-        timeline = self._query(q.usage_timeline(hours, use_case, org_id))
+        by_model = self.sql.query(q.usage_by_model(hours, use_case, org_id))
+        by_activity = self.sql.query(q.usage_by_activity(hours, use_case, org_id))
+        timeline = self.sql.query(q.usage_timeline(hours, use_case, org_id))
         return {
             "hours": hours,
             "by_model": by_model,
@@ -1652,11 +1615,11 @@ class AppServices:
         }
 
     def usage_recent(self, limit: int = 50, org_id: str | None = None) -> list[dict]:
-        return self._query(self.queries.usage_recent(limit, org_id), ttl=15)
+        return self.sql.query(self.queries.usage_recent(limit, org_id), ttl=15)
 
     def chargeback(self, days: int = 90, org_id: str | None = None) -> list[dict]:
         """Calls, tokens and cost per organization and month (AC9)."""
-        return self._query_swr(self.queries.org_chargeback(days, org_id), ttl=300)
+        return self.sql.query_swr(self.queries.org_chargeback(days, org_id), ttl=300)
 
     def eval_runs(self, limit: int = 50) -> list[dict]:
         return self.evaluations.runs(limit)
@@ -1689,14 +1652,14 @@ class AppServices:
         if getattr(self, "_agent_registry", None) is None:
             from ..platform.agent_registry import AgentRegistry
 
-            self._agent_registry = AgentRegistry(lambda sql: self._query(sql, ttl=60), self.queries, self.logger)
+            self._agent_registry = AgentRegistry(lambda sql: self.sql.query(sql, ttl=60), self.queries, self.logger)
         return self._agent_registry
 
     def fresh_agents(self) -> tuple[list, dict]:
         """The registry read now: before a change that depends on who uses something."""
         from ..platform.agent_registry import AgentRegistry
 
-        return AgentRegistry(lambda sql: (self._query_fn or self._warehouse)(sql), self.queries, self.logger).entries()
+        return AgentRegistry(lambda sql: self.sql.read(sql), self.queries, self.logger).entries()
 
     @property
     def releases(self):
@@ -1713,9 +1676,7 @@ class AppServices:
                 return PromptReleaseWriter(f"{mkt}.{TABLE}", self.queries.dialect, decisions=f"{mkt}.release_decision")
 
             def entries():  # uncached: an agent saved a moment ago is included
-                return AgentRegistry(
-                    lambda sql: (self._query_fn or self._warehouse)(sql), self.queries, self.logger
-                ).entries()[0]
+                return AgentRegistry(lambda sql: self.sql.read(sql), self.queries, self.logger).entries()[0]
 
             def model_of_run(prompt: str, run_id: str | None) -> str | None:
                 if not run_id:
@@ -1748,7 +1709,7 @@ class AppServices:
             from ..platform.gateway_agents import gateway_agents_for
 
             def query(sql: str) -> list[dict]:  # uncached: a save a moment ago is included
-                return (self._query_fn or self._warehouse)(sql)
+                return self.sql.read(sql)
 
             self._gateway_agents = gateway_agents_for(
                 self.profile,
@@ -1762,30 +1723,11 @@ class AppServices:
         return self._gateway_agents
 
     def execute_all(self, statements: list[str]) -> None:
-        """One change of several statements (agent create / edit / delete). Postgres: one transaction;
-        warehouses without transactions: in the given order (callers order them so readers never see a
-        half-written agent). Drops cached reads."""
-        from sqlalchemy import text
-
-        if self._execute_fn is not None or self._query_fn is not None:
-            for sql in statements:
-                self._execute(sql)
-            return
-        from ..platform.runtime import platform_names, warehouse_engine
-
-        if self._engine is None:
-            self._engine = warehouse_engine(self.profile, platform_names(self.profile), self.logger)
-        engine = self._engine
-        if getattr(self.queries.dialect, "transactional_ddl", False):
-            engine = engine.execution_options(isolation_level="READ COMMITTED")
-        with sql_timer(len(statements)), engine.begin() as connection:
-            for sql in statements:
-                connection.execute(text(sql.replace(":", "\\:")))  # ':' in values is not a bind parameter
-        found = [domains_of(sql) for sql in statements]
-        self._invalidate(None if any(d is None for d in found) else frozenset().union(*found), "write")
+        """One change of several statements (agent create / edit / delete); see ``Warehouse.execute_all``."""
+        self.sql.execute_all(statements, lambda: getattr(self.queries.dialect, "transactional_ddl", False))
 
     def agent_version_numbers(self, agent_id: str) -> list[int]:
-        rows = (self._query_fn or self._warehouse)(self.queries.agent_version_numbers(agent_id))
+        rows = self.sql.read(self.queries.agent_version_numbers(agent_id))
         return [int(r["version"]) for r in rows]
 
     @property
@@ -1860,12 +1802,12 @@ class AppServices:
         dialect = self.queries.dialect
         org_clause = self.queries.org_events(org_id) if org_id else None
         if start_d and start_d < date.today() - timedelta(days=ud.CACHED_DAYS):
-            rows = self._query(
+            rows = self.sql.query(
                 ud.calls_sql(view, None, start_d, end_d, dialect, org_clause), ttl=60
             )  # older than the cache
         else:  # one cached 90-day window; the time window is cut in Python (no warehouse round trip)
             rows = ud.in_window(
-                self._query_swr(ud.calls_sql(view, ud.CACHED_DAYS, dialect=dialect, org_clause=org_clause), ttl=60),
+                self.sql.query_swr(ud.calls_sql(view, ud.CACHED_DAYS, dialect=dialect, org_clause=org_clause), ttl=60),
                 days,
                 start_d,
                 end_d,
@@ -1912,7 +1854,7 @@ class AppServices:
                 body["chargeback"] = []
                 self.logger.warning("chargeback_unavailable", extra={"error_type": type(exc).__name__})
             try:
-                body["rate_card"] = self._query_swr(self.queries.rate_card(), ttl=300)
+                body["rate_card"] = self.sql.query_swr(self.queries.rate_card(), ttl=300)
             except Exception as exc:  # the rate card is context, not the page
                 body["rate_card"] = []
                 self.logger.warning("rate_card_unavailable", extra={"error_type": type(exc).__name__})
@@ -1944,9 +1886,7 @@ class AppServices:
             from ..platform.app_config import merge_rows, read_sql
             from ..platform.runtime import platform_names
 
-            rows = (self._query_fn or self._warehouse)(
-                read_sql(platform_names(self.profile), self.settings.app_name, self.queries.dialect)
-            )
+            rows = self.sql.read(read_sql(platform_names(self.profile), self.settings.app_name, self.queries.dialect))
             models = {m["key"] for m in self.models(apply=False)}
             wanted = merge_rows(self.config, rows, models)
         except Exception as exc:  # table missing, warehouse asleep...: keep current
@@ -1965,7 +1905,7 @@ class AppServices:
                 from dataclasses import replace
 
                 self.settings = replace(self.settings, session_store=effective)
-            self._copilot = None  # rebuilt on next use with the new options
+            self._forget_agents()
         self.logger.info("app_config_applied", extra={"config": wanted.as_dict(), "previous": old.as_dict()})
 
     # ------------------------------------------------------------ setup doctor (Doctor page)
@@ -2061,7 +2001,7 @@ class AppServices:
         semantic = self.cache.stats() if self.cache is not None else {"backend": "off"}
         return {
             **semantic,
-            "query_cache": self._cache_counters.snapshot(len(self._cache)),
+            "query_cache": self.sql.cache_stats(),
         }  # reads of the warehouse (PF3)
 
     def cache_clear(self) -> dict:
@@ -2110,7 +2050,26 @@ class AppServices:
             from ..sessions.status import lakebase_status
 
             checks["lakebase"] = lakebase_status(self.store, self.settings.session_store, self.logger)
+        checks["job_queue"] = self._queue_report()
         return checks
+
+    def _queue_report(self) -> dict:
+        """Which queue background jobs go through (X-107). Memory is said out loud: its jobs end with the process."""
+        from ..jobs import PgQueuerJobQueue
+
+        setting = self.profile.ops_store.kind
+        try:
+            queue = self.job_service.queue
+        except Exception as exc:  # said, never hidden: nothing can be queued
+            self.logger.warning("job_queue_unavailable", extra={"error_type": type(exc).__name__})
+            return {"setting": setting, "in_use": None, "error": type(exc).__name__}
+        lasting = isinstance(queue, PgQueuerJobQueue)
+        return {
+            "setting": setting,
+            "in_use": "pgqueuer" if lasting else "memory",
+            "survives_restart": lasting,
+            "worker": self.profile.worker.mode,
+        }
 
 
 def _safe_value(value: str) -> str:

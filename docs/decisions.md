@@ -460,6 +460,12 @@ thread for chat; no polling while idle), rebuilding only the store/cache or the 
 cannot call the app API (Apps accept OAuth user tokens), hence the table as the control channel.
 Verified live: model switch and cache off/on applied without restart.
 
+**Update (2026-12-23, X-104).** An autoscaling Lakebase project can be bound to the app as a `postgres` resource
+(`lakebase.bind_as_app_resource: postgres` with the database's resource ID); `true` stays the `database` resource of a
+provisioned instance and `false` binds nothing (the app finds the project by name). Binding is opt-in: it needs Can
+Manage on the project, and an app bound with `database` is never switched, because the two make separate roles.
+`lighthouse platform lakebase check` reports read-only what a project has of what the app needs.
+
 ## ADR-020: Prompt Registry, evaluations and dashboard in the demo app; publish as a separate gated step (2026-11-29)
 
 **Context.** The demo UI showed the copilot plus thin playground, evaluation and dashboard pages.
@@ -1511,6 +1517,9 @@ so the timings carry that distance; the endpoint was switched on for the run and
   NOTIFY is trusted only after one has arrived on the current listening connection: a pooler can accept `LISTEN`
   and drop every notification, so until then streams poll with backoff (2 s, growing to 15 s) instead of waiting for
   a wake-up; nothing is lost either way, since every cycle re-reads the person's changed jobs.
+  **X-110:** the listener sends one notification itself, so the path is trusted without waiting for a job; while it
+  is trusted an idle stream reads nothing until woken, and looks up access before sending a job and every 60 s
+  (a lost notification is read then). Streams end after 270 s.
 - **Worker hosting** follows QD-8: embedded where only one app runs (Free Edition today), its own service where the platform allows;
   the enterprise choice is made by the open hosting test, not by Free Edition's limits.
 - **Connections:** the worker uses the direct host, reconnects with a fresh credential whenever a connection ends (token, suspend,
@@ -1726,3 +1735,31 @@ itself obeys, and that cannot be bypassed by an API, the CLI, a job or an agent 
 `warn` already shows what would be refused. A client that calls a provider directly, past Nebula and its gateway, is outside
 what the register can enforce. Rollback is the profile: `warn` or `off`; no data changes.
 
+## ADR-057: Logging and timing follow OpenTelemetry (X-113)
+
+**Context.** The old formatter printed a fixed list of fields and dropped the rest without a sign: 141 of 298 log
+calls lost at least one, the error reference among them. Only the `request_timing` line had a request ID, and outside
+SQL nothing was timed. The client's monitoring tool is not named yet and the platform is to move to AWS.
+
+**Decision.**
+- One JSON line per record in the OpenTelemetry log data model (`timestamp`, `severity_text`, `severity_number`,
+  `body`, `scope`, `trace_id`, `span_id`, `resource`, `attributes`), with OpenTelemetry's semantic names where one
+  exists and `lighthouse.*` otherwise. `logging_config.py` holds the mapping and the list of fields.
+- One trace per request, taken from the `traceparent` header or started afresh, carried into the jobs the request
+  starts (in the queue entry). It replaces our own request ID; the error reference stays.
+- A span per outside call (`sql` by operation and table, `db_connect`, `lakebase`, `mlflow`, `gateway`); they feed
+  `Server-Timing` and `request_timing`, and one slower than `LIGHTHOUSE_SLOW_CALL_MS` is written as `slow_call`.
+- Only `telemetry.py` imports OpenTelemetry. It has its own tracer provider and **never attaches our spans to
+  OpenTelemetry's global context**, so MLflow's traces (prompt and answer text) neither hang under ours nor leave with
+  them; MLflow's OTLP exporter is switched off in every process that imports the platform. No automatic
+  instrumentation packages.
+- The API and the worker write through a bounded queue, so a slow output holds no request up; dropped lines are
+  counted. Command line and tests write at once.
+- A field not on the list is left out and named in `lighthouse.dropped_fields`, and fails the test run.
+
+**Not in this decision.** Sending logs or spans to a tool (exporter, address, token); `add_span_processor` is where it
+goes. Lakebase spans cover connecting and a transaction, not each statement.
+
+**Consequences.** Anything that read the old keys (`timestamp_utc`, `message`, `level`, `request_id`, flat fields)
+must read the new ones. MLflow's HTTP calls are timed by wrapping one function of the installed MLflow; a version
+without it logs `mlflow_calls_not_timed` and runs unchanged.

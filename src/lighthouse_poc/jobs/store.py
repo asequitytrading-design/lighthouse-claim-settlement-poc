@@ -19,6 +19,7 @@ from typing import Any, Callable, Iterator, Sequence
 from .errors import DuplicateJob
 from .model import Job, JobEvent, JobStatus, JobViewer
 from .schedules import SLACK, STUCK, ScheduleStore
+from .. import telemetry
 
 UPDATABLE = {
     "status",
@@ -462,7 +463,7 @@ class PostgresJobStore(JobStore):
     def transaction(self) -> Iterator[JobTx]:
         connection = self._connect()
         try:
-            with connection.transaction():
+            with telemetry.span("lakebase", "jobs"), connection.transaction():
                 yield _PostgresTx(connection, self.schema)
         finally:
             connection.close()

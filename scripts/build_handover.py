@@ -263,25 +263,36 @@ Follow `docs/deployment-runbook.md` (route B: workspace UI and notebooks only).
 
 ## What is new in this release
 
-Apply platform revision 0039 (runbook *Upgrade*) with or before this code. The app now needs `databricks-sdk`
-0.81 or later (it is in `requirements.txt`).
+**Before you upgrade from the previous release (v10)**
 
-- **Lakebase autoscaling projects**: the app looks up the project's read-write endpoint and asks for the database
-  password through the project API. A failing semantic cache no longer moves conversations to a file. Health and the
-  Doctor name the step that failed and the database in use (see *Check conversations on Lakebase* below).
-- **Approval needs a complete evaluation**: every case of the dataset scored and every judge answered. Runs made by
-  an earlier release, the demo runs in `seed/demo` among them, cannot be approved: run the evaluation again. A quick
-  check cannot be approved where the evaluation has judges.
-- **Retired prompt versions** can no longer be approved or published.
-- **Golden datasets**: an edit that fails keeps the old records.
-- **Security fixes** in the web UI's file serving, sign-in, request protection and access by organization. Load
-  balancer sign-in (`oidc_header`) now needs `access.alb_arn`, the trusted load balancer. A script that changes
-  things behind a proxy sign-in makes a read call first and keeps the cookies.
-- **Recent traces** show only the active organization's evaluation runs when access control is enforced.
-- **Model notices**: a superadmin can record when a model is being withdrawn, in the model catalog.
+- One new platform revision, 0039: the tables of the model register (empty until filled, and not read while the
+  profile's `model_register.mode` is `off`, the default). Apply it (runbook *Upgrade*) with or before this code. From a
+  release before v10, apply 0038 first.
+- The app needs `databricks-sdk` 0.95 or later, `opentelemetry-api` and `opentelemetry-sdk` 1.30 or later and
+  `pgqueuer` (all in `requirements.txt`).
+- **Keep your own settings** (`config/workspace.yaml` and `config/environments/<env>.local.yaml`), your Lakebase
+  settings among them.
+- **Log lines changed** to the OpenTelemetry log data model. Anything that reads the old keys needs updating: the
+  time is `timestamp`, the event name is `body`, the level is `severity_text`, fields are under `attributes`
+  (ours as `lighthouse.<name>`), and lines of one request or job share a `trace_id`.
+
+**Changes**
+
 - **Model register**: which models may be used, kept in the app with history (Model Management, Register). It checks
-  nothing until the profile's `model_register.mode` is `warn` or `enforce`; the default is `off`. The runbook says how to
-  bring it into an environment.
+  nothing until `model_register.mode` is `warn` or `enforce`; the default is `off`. The runbook says how to bring it into
+  an environment.
+- **Lakebase setup check**: `lighthouse platform lakebase check` reads the project, endpoint, database, the app's
+  role and the `vector` extension, and changes nothing. An autoscaling project can optionally be bound to the app
+  (`bind_as_app_resource: postgres`); the default stays as before.
+- **Stronger non-decision guardrail**: more wordings of a coverage or payment decision are removed from the Claims
+  Copilot's answers. A check of wording cannot catch every phrasing, so the human review stays.
+- **Faster pages**: fewer warehouse and prompt registry calls, and Home loads its main cards first. The prompt list
+  and review queue may show an older copy once after five minutes, while they reload; decisions are checked fresh.
+- **Open tabs** wait for job updates instead of asking repeatedly. Access removed from an idle tab takes effect
+  within a minute.
+- **Background jobs that survive a restart** (optional, off by default): runbook A7b. Signed in,
+  `/api/health/deep` names the queue in use under `job_queue`.
+- **Agents**: the shared agent code is free of claims wording; the Claims Copilot brings its own rules.
 
 ## Check conversations on Lakebase
 

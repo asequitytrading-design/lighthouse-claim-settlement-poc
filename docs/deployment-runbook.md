@@ -314,9 +314,8 @@ No Lakebase in the workspace: see Troubleshooting ("Lakebase not available").
 **Where the app keeps conversations.** The app reads the project from its settings: `lakebase.project`,
 `lakebase.branch` (default `production`), `lakebase.database` and `lakebase.session_store: lakebase` in
 `config/environments/<env>.local.yaml` (git-ignored; `python scripts/lh_env.py render` writes them into the bundle
-variables). An autoscaling project cannot be bound to the app as a database resource, so the app gets no `PGHOST`:
-it finds the host from the project and branch through the workspace API (`lakebase.host` is only needed where that
-API is not allowed). The database named in `lakebase.database` must exist in the project (`databricks_postgres`
+variables). Without a bound database the app gets no `PGHOST`: it finds the host from the project and branch through
+the workspace API (`lakebase.host` is only needed where that API is not allowed). The database named in `lakebase.database` must exist in the project (`databricks_postgres`
 always does). The app's own identity needs a Postgres role in the project that owns its schema `lighthouse_app`
 and may run jobs in `lighthouse_ops`. After the first deploy, as a person who may manage the project (notebook 00
 step 3b does the same):
@@ -332,12 +331,47 @@ to the app with its tables; objects of a third person are counted and must be ha
 role the app falls back to SQLite with `reason` "password authentication failed"; with someone else's schema,
 `InsufficientPrivilege`.
 
+**Check the project at any time** (read-only; the output holds no host, token or person, so it can go into a ticket):
+
+```powershell
+lighthouse platform lakebase check --app <app-name>
+```
+
+It says whether the project, its read-write endpoint, the database, the app's role, the schema's owner and the
+`vector` extension are there (exit code 1 unless every line is OK), prints the database's resource ID and lists the settings any deployment tool must pass.
+
+**Binding the project to the app (optional).** Set `lakebase.bind_as_app_resource: postgres` and `lakebase.database_id`
+(the last part of the database resource the check prints) in `config/environments/<env>.local.yaml`, then
+`python scripts/lh_env.py render`. Databricks then makes, or reuses, the app's Postgres role, grants `CONNECT` and
+`CREATE` on the database and sets `PGHOST`. The person who deploys needs **Can Manage** on the project. `grant-app`
+is still needed where `lighthouse_app` or `lighthouse_ops` already belongs to someone else. An app already bound with
+the `database` resource type (a provisioned instance, `true`) is not switched to `postgres`: the two make separate
+roles. Where another tool deploys the app, add the same resource there, or leave it unbound.
+
 **Check it after the deploy:** `GET /api/health/deep` → `conversation_store` says `in_use: lakebase`,
 `fallback: false`; with a fallback, `reason` says why (for example a missing project name or `InsufficientPrivilege`).
 The Doctor page's **conversation store** line says whether the app finds the Lakebase host; only health says
 whether it connected. Then send one chat message, restart the app
 (**Apps → the app → Stop**, **Start**) and open the conversation again: it must still be there. SQLite means
 conversations are lost at every restart.
+
+### A7b. Background jobs that survive a restart (optional)
+
+Without this, background jobs are kept in the app's memory and are lost when the app restarts. To keep them in
+Lakebase with PgQueuer:
+
+1. In the environment's settings set `lakebase.ops_store: lakebase` (`config/environments/<env>.local.yaml`), then
+   render and deploy. The app's `requirements.txt` already has `pgqueuer`.
+2. Create the tables, once per release that adds a revision, as the identity that will own them (not the app):
+   set `LIGHTHOUSE_OPS_STORE=lakebase`, `LIGHTHOUSE_OPS_PGHOST` (the endpoint's **direct** host, never `-pooler`),
+   `LIGHTHOUSE_OPS_PGUSER` and `LIGHTHOUSE_OPS_PGDATABASE`, then `lighthouse platform ops upgrade`.
+3. Let the app's service principal use them: `lighthouse platform ops grant --principal <client ID>` (or
+   `lighthouse platform lakebase grant-app --app <app> --apply`, which includes these grants).
+4. Restart the app. Signed in, `/api/health/deep` shows `job_queue` with `in_use: pgqueuer` and
+   `survives_restart: true`. `in_use: memory` means the setting did not reach the app.
+
+The embedded worker stops reading the queue after a few quiet minutes so that Lakebase can scale to zero, and starts
+again with the next request or job.
 
 ### A8. Bundle variables and deploy (step 4)
 
@@ -594,7 +628,7 @@ When a page is slow, measure before changing anything. There are two views, and 
 
 **1. What the app counts for every request.** Each answer carries a `Server-Timing` header, and the app logs one
 `request_timing` line per API call (route template, status, milliseconds, number of SQL statements, query-cache hits and
-misses; never a cookie, a person, an ID or SQL text). `LIGHTHOUSE_REQUEST_TIMING=off` turns both off. To measure the
+misses; never a cookie, a person, an ID or SQL text). `LIGHTHOUSE_REQUEST_TIMING=off` turns both off. Every log line is JSON in the OpenTelemetry log data model (ADR-057): the fields are under `attributes`, a request and its jobs share one `trace_id`, and a call above `LIGHTHOUSE_SLOW_CALL_MS` (1000) is a `slow_call` line. To measure the
 routes people meet, sign in with a browser, copy the `lh_session` cookie into a file (`lh_session=<value>`, one line,
 kept out of any repository) and run, from a machine that can reach the app:
 

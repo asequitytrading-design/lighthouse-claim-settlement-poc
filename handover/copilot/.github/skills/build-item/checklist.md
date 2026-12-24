@@ -4,6 +4,7 @@ Each line: done, or "does not apply" with the reason.
 
 ## Data and migrations
 - [ ] Structure changes only in a new Alembic revision with the number reserved in the backlog; never edit a merged one.
+- [ ] Logging (ADR-057): `get_logger`, fixed event name, named fields that are in `FIELDS`; a new outside call has a span.
 - [ ] Revision in the Databricks SQL subset; `per_dialect(...)` (or `None` + reason) where it does not translate; data migration in the same revision; re-runnable.
 - [ ] Upgrade **and** downgrade tested on Postgres (`tests/test_postgres_platform.py`); the head pinned in `tests/test_portability.py` updated.
 - [ ] New revision: row in notebook 02's revision table; upgrade steps in notebook 02, notebook 00 step 1 and `docs/deployment-runbook.md`.

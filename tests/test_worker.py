@@ -671,3 +671,66 @@ def test_the_queued_gauge_counts_waiting_jobs_by_kind():
     assert counts["test.count"] == 3 and counts["test.slow"] == 1
     assert set(counts) == set(service.kinds.names())  # every kind, 0 included: an empty queue is 0, never "no data"
     assert all(n == 0 for k, n in counts.items() if k not in {"test.count", "test.slow"})
+
+
+def test_a_jobs_lines_carry_the_trace_of_the_request_that_started_it():
+    from lighthouse_poc import telemetry
+
+    seen: list = []
+    service, engine, _ = setup()
+    engine_logger = LOG.handlers[:]
+
+    class Ids(logging.Handler):
+        def emit(self, record):
+            if record.getMessage() == "job_finished":
+                seen.append(telemetry.current_ids())
+
+    LOG.addHandler(Ids(level=logging.INFO))
+    level = LOG.level
+    LOG.setLevel(logging.INFO)
+    try:
+        with telemetry.span("request", "request", new_trace=True):
+            request_trace = telemetry.current_ids()[0]
+            job = service.enqueue(ALICE, "test.async", {"n": 2}).job
+        drain(engine, lambda: not status(service, job.job_id).status.open)
+    finally:
+        LOG.handlers[:] = engine_logger
+        LOG.setLevel(level)
+    assert [trace for trace, _ in seen] == [request_trace]
+
+
+def test_cancel_still_works_after_the_database_failed_to_answer_once(caplog):
+    """X-84: one error in the cancel watcher must not end the watching."""
+
+    class Blinks(JobService):
+        failures = 0
+
+        def peek(self, job_id):
+            job = super().peek(job_id)
+            # the watcher's reads: of a running job, outside the test's own thread
+            watching = threading.current_thread() is not threading.main_thread() and job.status is JobStatus.RUNNING
+            if watching and self.failures < 2:
+                type(self).failures += 1
+                raise ConnectionError("connection dropped")
+            return job
+
+    release.clear()
+    registry = kinds()
+    queue = InMemoryJobQueue()
+    service = Blinks(InMemoryJobStore(), queue, registry, logger=LOG)
+    runner = JobRunner(service, registry, logger=LOG, metrics=WorkerMetrics(), hold_delay=0.05, cancel_check=0.02)
+    job = service.enqueue(ALICE, "test.slow", {}).job
+    asked = []
+
+    def cancel_after_the_failures():
+        current = JobService.peek(service, job.job_id)
+        if Blinks.failures and current.status is JobStatus.RUNNING and not asked:
+            asked.append(service.cancel(ALICE, job.job_id))
+        return not current.status.open
+
+    started = time.monotonic()
+    drain(MemoryEngine(queue, runner, CONFIG, WorkerMetrics(), LOG), cancel_after_the_failures)
+    release.set()
+    done = JobService.peek(service, job.job_id)
+    assert (done.status, done.notice_code) == (JobStatus.CANCELLED, "job_cancelled")
+    assert time.monotonic() - started < 5

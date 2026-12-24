@@ -1,6 +1,6 @@
 // Live job updates for the Activity UI (Q5, QD-7): the server's stream (`/api/jobs/stream`, Server-Sent Events) while it
 // works, and PF2's polling while it does not. The stream's `ready` event means live; a `job` event carries one job's new
-// state; `end` (every five minutes) is reopened at once; an error falls back to polling the job list (only while a job
+// state; `end` (before five minutes are over) is reopened at once; an error falls back to polling the job list (only while a job
 // is open or someone watches, never in a hidden tab, with backoff) and tries the stream again after a backoff. A
 // hidden tab holds no stream: when it shows again, one poll catches up and the stream reopens. `access_changed` stops
 // everything and says so. Framework-free so it is unit tested with Node's own test runner (`npm test`).

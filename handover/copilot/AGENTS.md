@@ -77,6 +77,7 @@ exists in it. After changing a route or a request model, run `python3 scripts/ex
 
 ## Engineering rules
 
+- **Logging (ADR-057).** Log only through `lighthouse_poc.logging_config.get_logger`, with a fixed event name and named fields: `LOG.info("job_queued", extra={"job_id": job_id})`; never `print`, a formatted message, `logging.getLogger`/`basicConfig` or an `opentelemetry` import (only `telemetry.py`). A new field is added to `FIELDS` in `logging_config.py` (OpenTelemetry name in `SEMANTIC` where one exists). Never logged, neither as a field nor in a span: prompt or answer text, SQL text, e-mail addresses, tokens, session IDs. An outside call gets a span (`telemetry.span`). `ruff` and `tests/test_logging_rule.py` fail a change that breaks this.
 - **Structure:** reusable logic lives in `src/lighthouse_poc` (OOP, SOLID, focused classes, dependency injection,
   provider adapters); notebooks are thin entry points; developers use the `lighthouse` CLI. Python 3.12 with type
   hints, typed exceptions, structured logging; preserve causal chains, never swallow errors or fake success.

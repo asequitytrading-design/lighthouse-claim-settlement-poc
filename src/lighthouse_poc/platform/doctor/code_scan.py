@@ -10,7 +10,6 @@ every consumer reads the workspace file.
 from __future__ import annotations
 
 import fnmatch
-import logging
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,9 +18,10 @@ from typing import Iterator
 import yaml
 
 from ...exceptions import ConfigurationError
+from ...logging_config import get_logger
 from .findings import MISSING, UNKNOWN, DoctorFinding
 
-LOGGER = logging.getLogger(__name__)
+LOGGER = get_logger(__name__)
 
 SCAN_ROOTS = ("src", "config", "notebooks", "scripts", "web/src", "databricks.yml")
 EXCLUDED_DIRS = {"docs", "tests", "seed", "node_modules", "__pycache__", "dist", "build", ".venv", "alembic/versions"}

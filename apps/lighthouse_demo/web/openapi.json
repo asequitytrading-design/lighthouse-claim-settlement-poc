@@ -4788,7 +4788,7 @@
       "name": "timeout",
       "required": false,
       "schema": {
-       "default": 300.0,
+       "default": 270.0,
        "title": "Timeout",
        "type": "number"
       }

@@ -565,3 +565,15 @@ def test_revision_0015_adds_configurations():
         and "eval_run ADD COLUMNS (config_id " in full
         and "eval_run ADD COLUMNS (scorers " in full
     )
+
+
+def test_a_run_that_does_not_fit_in_the_queue_queues_nothing(app):
+    """X-87: all of a configuration's evaluations are queued, or none."""
+    from lighthouse_poc.jobs.service import FairUse
+
+    dev = _owner(app)
+    saved = dev.post(BASE, BODY).json()  # two versions, one model: two evaluations
+    app.state.services.job_service.fair_use = FairUse(queued_per_person=1)
+    answer = dev.post(f"{BASE}/{saved['config_id']}/run", {})
+    assert answer.status_code == 429, answer.json()
+    assert app.state.started() == []

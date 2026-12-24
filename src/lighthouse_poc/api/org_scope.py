@@ -10,13 +10,13 @@ never changes what people see).
 
 from __future__ import annotations
 
-import logging
 from typing import Any, Callable, Iterable
 
 from ..access.model import DEFAULT_ORG_ID, EDIT, FULL, NO_ACCESS, OUTSIDE, AccessMode
 from ..access.sharing import PromptAccess, ResourceNames, short  # noqa: F401  (short: used by the route modules)
+from ..logging_config import get_logger
 
-LOG = logging.getLogger("lighthouse_poc.api.org_scope")
+LOG = get_logger("lighthouse_poc.api.org_scope")
 
 
 class OrgScope:

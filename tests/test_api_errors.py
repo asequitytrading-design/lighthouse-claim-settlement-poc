@@ -1,5 +1,6 @@
 """User-facing error catalogue: every failure becomes a polite, factual notice with a reference."""
 
+import asyncio
 import json
 import logging
 
@@ -132,11 +133,14 @@ def test_endpoint_status_is_kept_and_4xx_wording_is_untouched():
 
 
 def test_chat_stream_errors_become_notices():
-    def events():
+    async def events():
         yield {"type": "error", "category": "rate_limit", "message": "429 raw upstream text"}
         raise OperationalError(DAILY)
 
-    frames = [json.loads(f.split("data: ", 1)[1]) for f in _sse(events())]
+    async def read():
+        return [frame async for frame in _sse(events())]
+
+    frames = [json.loads(f.split("data: ", 1)[1]) for f in asyncio.run(read())]
     assert [f["code"] for f in frames] == ["rate_limited", "daily_compute_limit"]
     assert all(f["type"] == "error" and "raw upstream" not in f["message"] for f in frames)
 
@@ -149,7 +153,7 @@ def test_dataset_listing_says_when_saved_datasets_are_missing():
         raise OperationalError(DAILY)
 
     fake = SimpleNamespace(
-        use_case_shapes=lambda: [{"name": "uc"}],
+        use_case_shapes=lambda cases=None: [{"name": "uc"}],
         use_cases=lambda: [{"name": "uc", "dataset": {"cases": 3, "version": "seed", "source": "s.jsonl"}}],
         datasets_service=SimpleNamespace(list=failing_list),
         logger=logging.getLogger("t"),

@@ -20,6 +20,7 @@ Each line: done, or "does not apply" with the reason.
 - [ ] Every new failure mode: a rule in `api/errors.py` (polite, factual, one next step) and a test; never raw exception text.
 - [ ] Input validated (length, characters, uniqueness compared after normalisation); CSRF header on state changes is already enforced: do not bypass it.
 - [ ] Logs: structured; never e-mails, tokens, session IDs, prompt or response text.
+- [ ] Logging (ADR-057): `get_logger`, fixed event name, named fields that are in `FIELDS`; a new outside call has a span.
 
 ## Background jobs
 From QD-1 and the lessons of the Q6 review (`docs/spec-async-jobs.md`).

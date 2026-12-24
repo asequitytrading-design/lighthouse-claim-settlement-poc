@@ -76,6 +76,14 @@ def read_write_endpoint(project: str, branch: str, client: Any = None) -> Endpoi
     raise LakebaseError("endpoint", f"{where}: it has no read-write endpoint")
 
 
+def database_resources(project: str, branch: str, client: Any = None) -> list[tuple[str, str]]:
+    """(resource name, Postgres database) of the branch's databases. The resource's ID, which an app's ``postgres``
+    resource asks for, can differ from the database's name."""
+    client = client or _client()
+    found = client.postgres.list_databases(parent=f"projects/{project}/branches/{branch}")
+    return [(d.name, getattr(d.status, "postgres_database", None) or "") for d in found]
+
+
 def credential(name: str | None, branch: str, client: Any = None) -> str:
     """A short-lived database password. ``name`` is an autoscaling project or a provisioned instance; without one
     (a bound database resource) the app identity's own OAuth token is used."""

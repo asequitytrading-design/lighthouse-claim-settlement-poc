@@ -12,19 +12,20 @@ from __future__ import annotations
 import csv
 import io
 import json
-import logging
+import threading
 import time
 from collections import deque
 from dataclasses import dataclass, field
 from typing import Sequence
 
-from .admin import AccessAdmin, PLATFORM_PEOPLE_ROLES
+from ..logging_config import get_logger
+from .admin import PLATFORM_PEOPLE_ROLES, AccessAdmin
 from .errors import AccessError, BindingChangeRefused, PermissionDenied
 from .model import Principal
 from .people import EmailTaken, PersonInOtherOrg, PersonInvalid, email_key
 from .store import Organization
 
-LOG = logging.getLogger("lighthouse_poc.access.onboarding")
+LOG = get_logger("lighthouse_poc.access.onboarding")
 
 MAX_BYTES, MAX_ROWS = 256 * 1024, 500
 ROW_EVENT = "person.import.row"  # one audit event per row of a people-import job (Q9, ADR-052)
@@ -344,12 +345,14 @@ class UploadLimiter:
     window: float = 3600.0
     clock: object = time.monotonic
     _seen: dict = field(default_factory=dict)
+    _lock: threading.Lock = field(default_factory=threading.Lock)  # uploads run in worker threads (X-86)
 
     def hit(self, principal_id: str, kind: str) -> None:
-        now = self.clock()
-        queue = self._seen.setdefault((principal_id, kind), deque())
-        while queue and now - queue[0] > self.window:
-            queue.popleft()
-        if len(queue) >= self.limit:
-            raise ImportRateLimited("too many uploads in the last hour")
-        queue.append(now)
+        with self._lock:
+            now = self.clock()
+            queue = self._seen.setdefault((principal_id, kind), deque())
+            while queue and now - queue[0] > self.window:
+                queue.popleft()
+            if len(queue) >= self.limit:
+                raise ImportRateLimited("too many uploads in the last hour")
+            queue.append(now)
