@@ -54,6 +54,9 @@ class AgentsAdapter:
                 found.append(_ref(e))
         return found
 
+    def default_model(self) -> str | None:
+        return self.default_chat()
+
     def get(self, agent_id: str) -> AgentRef | None:
         found = next((e for e in self._entries() if e.agent_id == agent_id), None)
         return _ref(found) if found else None

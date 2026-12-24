@@ -441,6 +441,7 @@ def install_model_upgrades(app: FastAPI, services, log: logging.Logger) -> None:
         runtime, ctx = getattr(request.state, "access_runtime", None), getattr(request.state, "access", None)
         self_approved = False
         try:
+            forget(prompt)  # a decision rests on the published version as it is now, not as it was read a moment ago
             view = upgrades(org_id).item_view(org_id, upgrade_id, prompt)
             if runtime is not None and ctx is not None and runtime.store is not None:
                 tags = services.registry_service.version_tags(prompt, view.item.prompt_version) or {}
@@ -474,6 +475,7 @@ def install_model_upgrades(app: FastAPI, services, log: logging.Logger) -> None:
         org_id = org_of(request)
         in_upgrade(org_id, upgrade_id, prompt, request)
         try:
+            forget(prompt)  # read afresh: a switch rests on the published version as it is now
             return changer(org_id).switch_impact(org_id, upgrade_id, prompt).as_dict()
         except Exception as exc:
             raise _http(exc) from None
@@ -485,6 +487,7 @@ def install_model_upgrades(app: FastAPI, services, log: logging.Logger) -> None:
         try:
             check = may_edit(request)
             check(AgentRef("", "", None, 0, org_id=org_id, owner_principal_id=who.principal_id))  # also for no agent
+            forget(prompt)  # read afresh: a switch rests on the published version as it is now
             agents = changer(org_id).switch(org_id, upgrade_id, prompt, who.principal_id or "", check)
         except Exception as exc:
             raise _http(exc) from None

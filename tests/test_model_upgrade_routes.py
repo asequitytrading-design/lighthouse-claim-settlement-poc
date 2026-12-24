@@ -258,3 +258,31 @@ def test_the_routes_make_the_changer_of_an_organization_once(monkeypatch):
     assert admin.post(f"{base}/switch", {}).status_code == 200
     assert admin.get(f"{base}/rollback/impact").status_code == 200
     assert built == [1]
+
+
+def test_a_switch_and_its_impact_read_the_published_version_afresh_not_as_the_page_kept_it(monkeypatch):
+    """Seen: approved on version 3, another version published, the page read within 30 s: the switch answered 200 and
+    the agent ran on the replacement with a prompt version nobody evaluated on it."""
+    fixture, agents, evidence, uid = _world(monkeypatch)
+    admin, base = fixture.person("ap-admin"), ITEM.format(uid)
+    assert admin.post(f"{base}/decision", GOOD).status_code == 200
+    assert admin.get(f"{PATH}/{uid}").status_code == 200  # the page has just read the published version
+    fixture.published[UNDERWRITING] = "4"  # another version is published
+    impact = admin.get(f"{base}/switch/impact").json()
+    assert impact["blockers"] and "evaluate" in str(impact["blockers"]).lower()
+    admin.get(f"{PATH}/{uid}")  # a read of the page keeps the new version for a moment, too
+    fixture.published[UNDERWRITING] = "5"
+    refused = admin.post(f"{base}/switch", {})
+    assert refused.status_code == 409
+    assert agents.agents["a1"]["model"] == "medium" and agents.runs == 0  # nothing was written
+
+
+def test_a_decision_reads_the_published_version_afresh_too(monkeypatch):
+    fixture, agents, evidence, uid = _world(monkeypatch)
+    admin, base = fixture.person("ap-admin"), ITEM.format(uid)
+    assert admin.get(f"{PATH}/{uid}").status_code == 200  # the page kept version 3
+    fixture.published[UNDERWRITING] = "4"
+    refused = admin.post(f"{base}/decision", GOOD)
+    assert refused.status_code == 409
+    assert evidence.calls == []
+    assert _item(admin.get(f"{PATH}/{uid}").json())["decision"] is None

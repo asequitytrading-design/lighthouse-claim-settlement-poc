@@ -1868,5 +1868,5 @@ far as the job list allows.
 - The replacement is checked again (MM-D9, notices read strictly) for an approval, the switch and its impact; a decision or switch is not made while the published version or golden set cannot be read (a rollback does not depend on it). The decision is written only where the item
   still has the candidate evaluation whose evidence was checked. One lock serves decide, evaluate again, cancel, switch and
   rollback. The upgrade is `done` when every item is switched or rejected; if closing it fails after the agents changed, the
-  switch stands and the next read closes it.
+  switch stands and the next read closes it. A decision and a switch read the published version afresh (the page's 30 s cache is only for the page that polls). A rollback gives an agent that followed the app's default the old model as its own once the default is no longer the old model. On a SQL warehouse the agents' statements run one after the other and the item's record last, so a switch that stops halfway can leave agents on the replacement while the item is still approved; the runbook says to set them back by hand before switching again (Postgres: one transaction).
 

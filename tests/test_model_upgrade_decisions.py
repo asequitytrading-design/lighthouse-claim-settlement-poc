@@ -90,6 +90,9 @@ class FakeAgents:
             and (a["model"] or self.default_chat) == model_key
         ]
 
+    def default_model(self):
+        return self.default_chat
+
     def get(self, agent_id):
         return self.ref(agent_id) if agent_id in self.agents else None
 
@@ -366,6 +369,25 @@ def test_a_rollback_gives_the_agents_their_earlier_model_as_one_more_version_eac
     assert mm5.upgrades.item_view(ORG, "u1", UNDERWRITING).state == "rolled_back"
     with pytest.raises(UpgradeNotReady):  # once only
         mm5.decisions.rollback(ORG, "u1", UNDERWRITING, "dev-2", _allowed)
+
+
+def test_a_rollback_gives_the_old_model_to_an_agent_that_followed_a_default_that_was_moved_since(mm5):
+    """Seen: the agent followed the default, the default was moved to the replacement, the rollback wrote "follows the
+    default" and the agent went on answering with the replacement."""
+    _switched(mm5)
+    mm5.agents.default_chat = "alt-next"  # the app's default chat model moved to the replacement
+    impact = mm5.decisions.rollback_impact(ORG, "u1", UNDERWRITING)
+    assert "no longer medium" in str(impact.effects) and "Follower" in str(impact.effects).title()
+    mm5.decisions.rollback(ORG, "u1", UNDERWRITING, "dev-2", _allowed)
+    assert mm5.agents.agents["follower"]["model"] == "medium"  # its own model now, not the default
+    assert mm5.agents.agents["copilot"]["model"] == "medium"
+
+
+def test_a_rollback_keeps_following_the_default_while_the_default_still_is_the_old_model(mm5):
+    _switched(mm5)
+    assert "no longer" not in str(mm5.decisions.rollback_impact(ORG, "u1", UNDERWRITING).effects)
+    mm5.decisions.rollback(ORG, "u1", UNDERWRITING, "dev-2", _allowed)
+    assert mm5.agents.agents["follower"]["model"] is None
 
 
 def test_a_rollback_is_refused_once_the_old_model_is_retired_or_an_agent_was_changed_by_hand(mm5):

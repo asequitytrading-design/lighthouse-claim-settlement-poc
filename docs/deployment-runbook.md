@@ -282,7 +282,7 @@ gives the prompt's agents of the organization that run on the old model one new 
 `POST …/rollback` gives them the old one again; `GET …/switch/impact` and `GET …/rollback/impact` run the same checks and name the agents first. A switch (and an approval) is
 refused when the replacement was retired, given a notice or taken out of the register since the upgrade started, or while the
 published version or golden set cannot be read. Nothing
-is switched by approving. A rollback is refused once the old model is retired or an agent was changed by hand after the switch.
+is switched by approving. The published version is read afresh for a decision and a switch, so a version published a moment ago makes them refuse until the prompt is evaluated again. A rollback is refused once the old model is retired or an agent was changed by hand after the switch; an agent that followed the app's default gets the old model as its own when the default has been moved to the replacement since. **On a SQL warehouse** (no transactions) the agents' statements run one after the other, the item's record last: if a switch stops halfway the first agents may already run on the replacement while the item is still approved. Then look at the agents of that prompt on the Agents page and set the ones on the replacement back by hand before switching again; a second switch only records the agents still on the old model. On Postgres the whole switch is one transaction.
 Each step is in the organization's audit. The page for all this comes with MM4 and MM6.
 
 **Assessing a model (MM10, ADR-061).** Needs revision 0040 and a running worker (or the embedded one). In *Register* choose

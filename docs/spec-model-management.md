@@ -513,7 +513,7 @@ evaluation whose evidence was checked. One lock serves decide, evaluate again, c
 keep `agent_id`, `name` and `model_key` (the model being replaced) and, once switched, add `previous_model` (null: it followed the
 default), `from_version` and `version` (the one the switch made). `…/rollback/impact` runs the rollback's own checks and names
 the agents it changes and those it skips. The agents' new versions and the item's switch are one list of statements
-(`execute_all`): on Postgres one transaction, so a failed write changes no agent. After a switch the agents' releases and the
+(`execute_all`): on Postgres one transaction, so a failed write changes no agent; on a warehouse a switch that stops halfway needs a look at the agents (runbook). A decision and a switch read the published version afresh. A rollback writes the old model as its own for an agent that followed a default that has been moved since. After a switch the agents' releases and the
 gateway are refreshed like after an edit on the Agents page. The state `rolled_back` ends the item; evaluating it again is a
 new evaluation, not a new switch.
 

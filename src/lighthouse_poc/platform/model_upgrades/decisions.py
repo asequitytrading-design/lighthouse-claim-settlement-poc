@@ -68,6 +68,9 @@ class Agents(Protocol):
 
     def get(self, agent_id: str) -> AgentRef | None: ...
 
+    def default_model(self) -> str | None:
+        """The model the agents without a model of their own follow now (the app's default chat model)."""
+
     def new_versions(
         self, refs: Sequence[AgentRef], models: Mapping[str, str | None], actor: str
     ) -> tuple[list[str], dict[str, int]]:
@@ -247,6 +250,14 @@ class UpgradeDecisions:
                 f"{count(len(agents), 'agent')} {'gets' if len(agents) == 1 else 'get'} {up.model_key} again, as one more "
                 f"version each: {named(a.name for a in agents)}."
             )
+            models, recorded = self._rollback_models(view, agents), {r["agent_id"]: r for r in view.item.agents}
+            pinned = [a.name for a in agents if recorded[a.agent_id]["previous_model"] is None and models[a.agent_id]]
+            if pinned:
+                impact.effects.append(
+                    f"The app's default model is no longer {up.model_key}, so {named(pinned)} "
+                    f"{'is' if len(pinned) == 1 else 'are'} set to {up.model_key} as their own model (they followed the "
+                    "default before the switch)."
+                )
         else:
             impact.effects.append("No agent is left to change; the rollback only records that it was done.")
         if skipped:
@@ -275,18 +286,29 @@ class UpgradeDecisions:
             agents.append(now)
         return agents, skipped
 
+    def _rollback_models(self, view: ItemView, agents: Sequence[AgentRef]) -> dict[str, str | None]:
+        """The model each agent gets back. An agent that had a model of its own gets that one. One that followed the
+        app's default gets "follow the default" again only while the default still is the old model; once the default
+        was moved (a natural step of the same upgrade) the old model is written as its own, so the rollback really
+        gives the old model back."""
+        up, recorded = view.upgrade, {r["agent_id"]: r for r in view.item.agents}
+        default = self._agents.default_model()
+        models: dict[str, str | None] = {}
+        for agent in agents:
+            before = recorded[agent.agent_id]["previous_model"]
+            models[agent.agent_id] = before if before is not None or default == up.model_key else up.model_key
+        return models
+
     def rollback(self, org_id: str, upgrade_id: str, prompt: str, by: str, may_edit: Authorize) -> list[AgentRef]:
         """Give the agents the model they had before the switch (a version each). Refused, with the reason, once the old
         model is retired or an agent was changed by hand since the switch."""
         with self._changing:
             view = self._upgrades.item_view(org_id, upgrade_id, prompt)
             agents, _ = self._rollback_plan(view)
-            up, recorded = view.upgrade, {r["agent_id"]: r for r in view.item.agents}
+            up = view.upgrade
             for agent in agents:
                 may_edit(agent)
-            statements, _ = self._agents.new_versions(
-                agents, {a.agent_id: recorded[a.agent_id]["previous_model"] for a in agents}, by
-            )
+            statements, _ = self._agents.new_versions(agents, self._rollback_models(view, agents), by)
             self._agents.run([*statements, self._store.rolled_back(upgrade_id, prompt, by, datetime.now(timezone.utc))])
             self._after([a.agent_id for a in agents], by)
         self.logger.info(
