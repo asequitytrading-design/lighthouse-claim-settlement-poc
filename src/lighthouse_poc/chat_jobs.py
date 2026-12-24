@@ -56,16 +56,16 @@ class ChatTurn(BaseModel):
 _runtime: Callable[[], tuple[Any, Any]] | None = None
 
 
-def use_runtime(provider: Callable[[], tuple[Any, Any]] | None) -> None:
-    """The app's embedded worker runs turns with the app's own (conversation store, agent builder); the API sets this
-    at start. ``None``: build them from the profile, as a worker service does. The agent is built inside the turn, so
+def use_runtime(provider: Callable[[], tuple[Any, Callable[[str], Any]]] | None) -> None:
+    """The app's embedded worker runs turns with the app's own conversation store and agents (by agent ID); the API
+    sets this at start. ``None``: build them from the profile, as a worker service does. The agent is built inside the turn, so
     an agent that cannot be built ends the turn with its own notice."""
     global _runtime
     _runtime = provider
 
 
-def runtime(profile: Any, logger: logging.Logger) -> tuple[Any, Callable[[], Any]]:
-    """(conversation store, agent builder) for a turn."""
+def runtime(profile: Any, logger: logging.Logger) -> tuple[Any, Callable[[str], Any]]:
+    """(conversation store, the agent of an agent ID) for a turn."""
     if _runtime is not None:
         return _runtime()
     from .platform.ops_jobs import _once
@@ -79,15 +79,16 @@ def runtime(profile: Any, logger: logging.Logger) -> tuple[Any, Callable[[], Any
     def build():
         from .sessions.factory import make_store
 
-        store, _cache, effective = make_store(mode, os.environ.get("LIGHTHOUSE_SQLITE_PATH", ""), logger)
+        store, cache, effective = make_store(mode, os.environ.get("LIGHTHOUSE_SQLITE_PATH", ""), logger)
         if effective != mode:
             raise ConversationStoreUnreachable(f"the conversation store is {effective}")
-        return store
+        return store, cache
 
-    store = _once(profile, "chat_store", build)
-    from .agents.claims_copilot.agent import build_copilot
+    store, cache = _once(profile, "chat_store", build)
+    from .agents.runtimes import pool_from_platform
 
-    return store, lambda: _once(profile, "chat_agent", lambda: build_copilot(profile, logger))
+    pool = _once(profile, "chat_agents", lambda: pool_from_platform(profile, logger, cache=cache))
+    return store, pool.get
 
 
 PER_PERSON = 3  # replies running at once per person (a few tabs), unless the profile says otherwise (jobs.kinds)
@@ -118,7 +119,9 @@ def run_turn(ctx: JobContext, request: ChatTurn) -> dict[str, Any]:
             per_thread=True,  # recorded when the turn ends, in the worker: nobody waits for it
             use_case_id=request.use_case,
         ):
-            agent = agent_of()  # inside: an agent that cannot be built here ends the turn with its notice
+            agent = agent_of(
+                request.agent_id
+            )  # inside: an agent that cannot be built here ends the turn with its notice
             for event in agent.run(request.message, history=history_for_agent(earlier), model_key=request.model):
                 data = event.as_dict()
                 if event.type == "tool_result":

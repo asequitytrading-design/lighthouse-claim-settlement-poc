@@ -136,29 +136,50 @@ class AppServices:
         self._execute_fn = timed_sql(execute) if execute else None
 
     # ------------------------------------------------------------ chat
+    @property
+    def agents(self):
+        """The agents this app has built (X-89), one per registry entry."""
+        if getattr(self, "_agents", None) is None:
+            from ..agents.runtimes import AgentPool
+
+            self._agents = AgentPool(
+                self.profile,
+                self.logger,
+                lambda agent_id: self.agent_registry.get(agent_id),
+                lambda: self.config,
+                lambda: self.cache,
+            )
+        return self._agents
+
+    def agent(self, agent_id: str):
+        """The agent of a registry entry, ready to answer."""
+        from ..agents.runtimes import CLAIMS_COPILOT
+        from ..platform.agent_registry import DEFAULT_AGENT_ID
+
+        if self._copilot_factory is not None:  # an injected copilot (tests, embedding) stands in for its runtime
+            entry = self.agent_registry.get(agent_id)
+            if agent_id == DEFAULT_AGENT_ID or (entry is not None and entry.runtime == CLAIMS_COPILOT):
+                if self._copilot is None:
+                    self._copilot = self._copilot_factory()
+                return self._copilot
+        agent = self.agents.get(agent_id)
+        if agent_id == DEFAULT_AGENT_ID:
+            self._copilot = agent  # what the health check and the warm-up report
+        return agent
+
     def copilot(self):
+        from ..platform.agent_registry import DEFAULT_AGENT_ID
         from ..platform.live import live_stamp
 
         stamp = live_stamp(self.profile)
         if stamp != self._copilot_stamp:  # a model was saved: its route or price may be another one now
             self._copilot, self._copilot_stamp = None, stamp
-        if self._copilot is None:
-            if self._copilot_factory is None:
-                from ..agents.claims_copilot.agent import build_copilot
+        return self.agent(DEFAULT_AGENT_ID)
 
-                c = self.config
-                self._copilot = build_copilot(
-                    self.profile,
-                    self.logger,
-                    cache=self.cache if c.semantic_cache == "on" else None,
-                    default_model=c.default_model,
-                    cache_threshold=float(c.cache_threshold),
-                    grounding=c.grounding_check == "on",
-                    portfolio=c.genie == "on",
-                )
-            else:
-                self._copilot = self._copilot_factory()
-        return self._copilot
+    def _forget_agents(self) -> None:
+        """Rebuild on next use (new settings, a new approved prompt)."""
+        self._copilot = None
+        self.agents.clear()
 
     def chat(
         self,
@@ -230,12 +251,19 @@ class AppServices:
             message=message,
             model=model,
             before=before,
-            use_case=self.settings.use_case,
+            use_case=self._use_case_of(agent_id),
         )
         enqueued = self.job_service.enqueue(Requester(*owner), self.turn_kind(), request)  # a refusal: its notice
         self.store.start_turn(session.session_id, enqueued.job.job_id, "queued", fresh=False)
         self.wake_worker()
         return enqueued.job.job_id
+
+    def _use_case_of(self, agent_id: str) -> str:
+        """What the turn's model calls are tagged with: the agent's use case; the app's for the default agent."""
+        from ..platform.agent_registry import DEFAULT_AGENT_ID
+
+        entry = self.agent_registry.get(agent_id) if agent_id != DEFAULT_AGENT_ID else None
+        return (entry.use_case_id if entry else None) or self.settings.use_case
 
     async def follow_turn(
         self, turn_id: str, after: int = 0, *, pause: float = 0.15, slowest: float = 0.75, limit: float = 900.0
@@ -332,7 +360,11 @@ class AppServices:
         """The app's embedded worker runs turns with this app's conversation store and agent (Q11)."""
         from .. import chat_jobs
 
-        chat_jobs.use_runtime(lambda: (self.store, self.copilot))
+        def of(agent_id: str):
+            self.copilot()  # drops what a saved model change made stale
+            return self.agent(agent_id)
+
+        chat_jobs.use_runtime(lambda: (self.store, of))
 
     # ------------------------------------------------------------ playground
     # ------------------------------------------------------------ playground (Q7: playground.run jobs)
@@ -1538,7 +1570,7 @@ class AppServices:
         """A version was published from the UI: rebuild the copilot on its next turn so the
         handoff tool loads the new @champion now, not after its cache expires."""
         with self._lock:
-            self._copilot = None
+            self._forget_agents()
         self.logger.info("copilot_reset_after_publish")
 
     def _recorder(self) -> UsageRecorder:
@@ -2059,7 +2091,7 @@ class AppServices:
                 from dataclasses import replace
 
                 self.settings = replace(self.settings, session_store=effective)
-            self._copilot = None  # rebuilt on next use with the new options
+            self._forget_agents()
         self.logger.info("app_config_applied", extra={"config": wanted.as_dict(), "previous": old.as_dict()})
 
     # ------------------------------------------------------------ setup doctor (Doctor page)

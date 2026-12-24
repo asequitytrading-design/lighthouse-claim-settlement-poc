@@ -200,6 +200,8 @@ def build_copilot(
     cache_threshold: float = 0.95,
     grounding: bool = True,
     portfolio: bool = True,
+    prompt_name: str | None = None,  # the handoff prompt; the profile's when not given
+    allowed_tools: set[str] | None = None,  # the agent's registered tools; None or empty: all of them
 ) -> Agent:
     from ...gateway import build_chat_model
 
@@ -224,13 +226,15 @@ def build_copilot(
             if profile.registry_uri:
                 mlflow.set_registry_uri(profile.registry_uri)
             return published_assistant(
-                MLflowPromptRegistry(logger), models("medium"), logger, profile.prompt_name, __version__
+                MLflowPromptRegistry(logger), models("medium"), logger, prompt_name or profile.prompt_name, __version__
             )
 
         assistant_factory = CachedFactory(load_assistant)
     tools = dict(tools)
     if "get_claim_case" in tools:
         tools["draft_handoff"] = HandoffTool(tools["get_claim_case"], assistant_factory)
+    if allowed_tools:
+        tools = {name: tool for name, tool in tools.items() if name in allowed_tools}
     return Agent(
         AgentConfig("claims_copilot", SYSTEM_PROMPT, default_model=default_model or DEFAULT_MODEL),
         tools,
@@ -239,4 +243,25 @@ def build_copilot(
         guardrails=guardrails(),
         price_of=price_function(profile),
         verifiers=[case_id_verifier()] + ([GuidanceSearchVerifier()] if "search_guidance" in tools else []),
+    )
+
+
+def build_for_entry(entry: Any, deps: Any) -> Agent:
+    """The copilot as a registry entry describes it (X-89): its model, handoff prompt and tools, with the settings
+    saved in the app. The registry's default entry gives exactly the app's settings."""
+    from ...platform.agent_registry import DEFAULT_VERSION
+    from ...prompts import resolve_prompt
+
+    version, config = entry.version, deps.config
+    own_prompt = version is not None and version.prompt_name != DEFAULT_VERSION.prompt_name
+    return build_copilot(
+        deps.profile,
+        deps.logger,
+        cache=deps.cache if config.semantic_cache == "on" else None,
+        default_model=(version.model_key if version else None) or config.default_model,
+        cache_threshold=float(config.cache_threshold),
+        grounding=config.grounding_check == "on",
+        portfolio=config.genie == "on",
+        prompt_name=resolve_prompt(deps.profile, version.prompt_name) if own_prompt else None,
+        allowed_tools={tool.tool_name for tool in entry.tools},
     )
