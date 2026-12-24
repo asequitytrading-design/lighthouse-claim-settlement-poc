@@ -37,8 +37,17 @@ def install_use_cases(web):
 
     @app.get("/api/evals/options")
     def eval_options(request: Request, prompt_name: str | None = None):
+        prompt_name = prompt_name or services.profile.prompt_name  # checked like a named one (X-125)
         _own_prompt(prompt_name, request)
-        return services.catalog.eval_options(prompt_name)
+        options = services.catalog.eval_options(prompt_name)
+        scope = scope_of(request)
+        if scope is None:
+            return options
+        spec = options["spec"]
+        golden = spec.get("golden")
+        if golden and golden["exists"] and not scope.owns("dataset", golden["name"]):
+            spec = {k: v for k, v in spec.items() if k != "golden"}
+        return {**options, "spec": spec, "datasets": scope.keep("dataset", options["datasets"])}
 
     def _run_dataset(prompt_name: str, dataset: str | None, request: Request) -> str | None:
         """The dataset a run of this prompt uses: the chosen one, else the use case's owned golden set (None: the
