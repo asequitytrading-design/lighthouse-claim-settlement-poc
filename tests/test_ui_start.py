@@ -110,7 +110,7 @@ def test_home_cards_are_planned_from_the_features_and_cancelled_on_leaving():
 def test_only_the_deep_check_is_read_for_status():
     for path in ("components/LakebaseTab.tsx", "App.tsx"):
         assert "api.health()" not in _src(path)
-    assert 'healthDeep:()=>json<Record<string,any>>("/api/health/deep")' in _src("api.ts")
+    assert 'healthDeep:()=>json<JsonObject>("/api/health/deep")' in _src("api.ts")
 
 
 def test_the_ui_unit_tests_cover_the_start():
