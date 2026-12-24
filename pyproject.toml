@@ -86,6 +86,7 @@ source_modules = [
     "lighthouse_poc.builtin_gates",
     "lighthouse_poc.cli",
     "lighthouse_poc.config",
+    "lighthouse_poc.csv_file",
     "lighthouse_poc.dataset_import",
     "lighthouse_poc.dataset_records",
     "lighthouse_poc.dataset_template",
