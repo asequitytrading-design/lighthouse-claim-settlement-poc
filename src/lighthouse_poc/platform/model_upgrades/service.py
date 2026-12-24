@@ -72,6 +72,27 @@ class Context:
     agents: Callable[[str, str | None], list[dict]]  # model key, use case -> agents that use it
 
 
+@dataclass(frozen=True)
+class Allow:
+    """What the person asking may do, beyond what the state allows: the API fills it from their permissions."""
+
+    evaluate: bool = True
+    decide: bool = True
+    switch: bool = True
+    rollback: bool = True
+
+
+@dataclass(frozen=True)
+class ItemView:
+    """One item with its derived state and the runs it has now."""
+
+    upgrade: Upgrade
+    item: Item
+    state: str
+    baseline_run: str | None
+    candidate_run: str | None
+
+
 class ModelUpgrades:
     def __init__(self, store: UpgradeStore, jobs: Jobs, context: Context, logger: logging.Logger):
         self._store, self._jobs, self._ctx, self.logger = store, jobs, context, logger
@@ -281,12 +302,42 @@ class ModelUpgrades:
                     candidate=(item.candidate_job_id, cand) if cand and item.candidate_job_id else None,
                 )
 
-    def read(self, org_id: str, upgrade_id: str, can_evaluate: bool = True) -> dict[str, Any]:
+    def read(self, org_id: str, upgrade_id: str, allow: Allow | None = None) -> dict[str, Any]:
         """The answer of ``GET …/{id}`` (the shape the spec fixes)."""
         upgrade, items = self._found(org_id, upgrade_id)
-        return self.describe(upgrade, items, can_evaluate)
+        return self.describe(upgrade, items, allow or Allow())
 
-    def describe(self, upgrade: Upgrade, items: list[Item], can_evaluate: bool = True) -> dict[str, Any]:
+    def item_view(self, org_id: str, upgrade_id: str, prompt: str) -> ItemView:
+        """One item with its state as it is now (the same reading as the page): what a decision, a switch or a rollback
+        checks first. UpgradeNotFound for another organization's upgrade and for a prompt that is not in it."""
+        upgrade, items = self._found(org_id, upgrade_id)
+        item = next((i for i in items if i.prompt_name == prompt), None)
+        if item is None:
+            raise UpgradeNotFound(f"{upgrade_id}/{prompt}")
+        jobs = self._jobs.states([item.baseline_job_id, item.candidate_job_id])
+        state, _ = self._state(upgrade, item, jobs)
+        return ItemView(
+            upgrade,
+            item,
+            state,
+            _run_of(jobs.get(item.baseline_job_id), item.baseline_run_id),
+            _run_of(jobs.get(item.candidate_job_id), item.candidate_run_id),
+        )
+
+    def _state(self, upgrade: Upgrade, item: Item, jobs: Mapping[str, Any]) -> tuple[str, Now]:
+        now = self._ctx.current(item.prompt_name, item.dataset_name)
+        outdated = (
+            upgrade.status == OPEN
+            and now.readable  # what cannot be read is not a change
+            and (
+                now.published != item.prompt_version
+                or (item.dataset_version is not None and now.digest != item.dataset_version)
+            )
+        )
+        return item_state(item, jobs.get(item.baseline_job_id), jobs.get(item.candidate_job_id), outdated), now
+
+    def describe(self, upgrade: Upgrade, items: list[Item], allow: Allow | None = None) -> dict[str, Any]:
+        allow = allow or Allow()
         ctx = self._ctx
         jobs = self._jobs.states([j for i in items for j in (i.baseline_job_id, i.candidate_job_id)])
         if upgrade.status == OPEN:
@@ -294,16 +345,8 @@ class ModelUpgrades:
         shown = []
         for item in items:
             baseline, candidate = jobs.get(item.baseline_job_id), jobs.get(item.candidate_job_id)
-            now = ctx.current(item.prompt_name, item.dataset_name)
-            outdated = (
-                upgrade.status == OPEN
-                and now.readable  # what cannot be read is not a change
-                and (
-                    now.published != item.prompt_version
-                    or (item.dataset_version is not None and now.digest != item.dataset_version)
-                )
-            )
-            state = item_state(item, baseline, candidate, outdated)
+            state, now = self._state(upgrade, item, jobs)
+            is_open = upgrade.status == OPEN
             shown.append(
                 {
                     "prompt_name": item.prompt_name,
@@ -318,14 +361,14 @@ class ModelUpgrades:
                     "candidate": _side(candidate, item.candidate_job_id, item.candidate_run_id),
                     "cases": None,  # better, same and worse per case: MM4 (evidence view) fills this in
                     "decision": item.decision,
-                    "agents": ctx.agents(upgrade.model_key, item.use_case_id),
+                    "agents": list(item.agents) or ctx.agents(upgrade.model_key, item.use_case_id),
                     "can": {
-                        "evaluate": can_evaluate
-                        and upgrade.status == OPEN
+                        "evaluate": allow.evaluate
+                        and is_open
                         and state in ("failed", "outdated", "to_review", "approved", "rejected"),
-                        "decide": False,  # MM5
-                        "switch": False,  # MM5
-                        "rollback": False,  # MM5
+                        "decide": allow.decide and is_open and state in ("to_review", "approved", "rejected"),
+                        "switch": allow.switch and is_open and state == "approved",
+                        "rollback": allow.rollback and state == "switched",
                     },
                 }
             )
