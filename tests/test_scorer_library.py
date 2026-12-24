@@ -65,8 +65,8 @@ def _library_app(rates=lambda names: []):
     index.assign("4", "agenticplatform", lambda *_: None)  # use case dental_pilot
     review = SimpleNamespace(repository=SimpleNamespace(list=lambda org: [CUSTOM] if org == "agenticplatform" else []))
     app, runtime, _ = _app("enforce", experiments=index, scorer_review=review)
-    app.state.services.use_cases = lambda: [SPEC]
-    app.state.services.scorer_pass_rates = rates
+    app.state.services.catalog.use_cases = lambda: [SPEC]
+    app.state.services.catalog.scorer_pass_rates = rates
     return app, runtime
 
 

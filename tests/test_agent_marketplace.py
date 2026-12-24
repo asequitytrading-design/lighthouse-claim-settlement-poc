@@ -466,7 +466,7 @@ def test_switching_off_the_marketplace_leaves_the_agent_registry_alone():
 def test_a_stuck_lookup_runs_on_a_daemon_thread_and_frees_its_slot(monkeypatch):
     import threading
 
-    from lighthouse_poc.api import app as app_module
+    from lighthouse_poc.api import system_routes as app_module
 
     seen = {}
 

@@ -426,7 +426,7 @@ def test_listening_without_any_notify_yet_still_polls():
 
 def test_health_names_the_queue_in_use(monkeypatch):
     app, services = setup()
-    report = services._queue_report()
+    report = services.status._queue_report()
     assert report == {"setting": "none", "in_use": "memory", "survives_restart": False, "worker": "embedded"}
 
 

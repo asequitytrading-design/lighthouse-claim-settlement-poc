@@ -144,7 +144,7 @@ def test_a_large_upload_is_saved_by_a_job_and_claimed_at_once(small_line):
     app, runtime, _ = _app()
     services = small_line(app.state.services)
     store = Datasets()
-    services._datasets_service = store
+    services.catalog._datasets_service = store
     developer = Person(app, "ap-developer")
     body = {"use_case": "intake_triage", "name": "march", "records": _records(3)}
     with dataset_worker(services, runtime) as worker:
@@ -166,7 +166,7 @@ def test_a_large_upload_is_saved_by_a_job_and_claimed_at_once(small_line):
 def test_a_small_upload_answers_inline(small_line):
     app, _, _ = _app()
     services = small_line(app.state.services)
-    services._datasets_service = Datasets()
+    services.catalog._datasets_service = Datasets()
     done = Person(app, "ap-developer").post(
         "/api/datasets", {"use_case": "intake_triage", "name": "few", "records": _records(2)}
     )

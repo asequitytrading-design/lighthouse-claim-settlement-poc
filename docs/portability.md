@@ -1,6 +1,6 @@
 # Vendor portability map
 
-**Version 1.41.0 · 2026-12-24 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
+**Version 1.42.0 · 2026-12-24 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
 
 What would have to change if the platform moved from Databricks to AWS or Snowflake, with MLflow
 staying the same. A living document: read it instead of re-assessing the codebase. Roadmap item
@@ -108,7 +108,7 @@ dialect, system tables, Delta time travel), the agent tools (managed MCP servers
 | `api/registry.py`, `api/evaluations.py`, `eval_jobs.py`, `api/usage_dashboard.py` | P | MLflow + named platform queries (`eval_jobs.py`: MLflow trace search in the worker, Q6) | 4, 6, 7 | no dialect SQL left (window queries via `dialect.latest_per`, time windows via `dialect.since`) |
 | `dataset_service.py` (re-exported as `api/datasets.py`) | A | MLflow managed-evals API (records); `information_schema` via the dialect; built by `build_dataset_store` for the API and the worker (Q9) | 5 | versions and compare through the DatasetStore port (done) |
 | `platform/saved_datasets.py`, `dataset_import.py`, `dataset_jobs.py`, `api/dataset_routes.py` | P | open-source MLflow dataset API for the copy only | 5 | named query `dataset_saves` in the SQL subset |
-| `api/services.py`, `api/warehouse.py`, `api/app.py`, `api/settings.py` | P | – (SQL through `PlatformQueries`, user through the Identity port) | 4, 12 | done in R13 steps 3 and 5 |
+| `api/services.py`, `api/*_service.py`, `api/warehouse.py`, `api/app.py`, `api/*_routes.py`, `api/settings.py` | P | – (SQL through `PlatformQueries`, user through the Identity port) | 4, 12 | done in R13 steps 3 and 5 |
 | `apps/lighthouse_demo/web` (UI) | P | links to the MLflow UI host | – | – |
 | `cli.py` | A | profile defaults, platform commands | 4, 13 | developer commands portable; `platform ...` commands per vendor |
 | notebooks, Asset Bundle (`databricks.yml`), jobs | A | Databricks-only entry points | 13 | optional thin entry points (CLAUDE.md) |
@@ -297,3 +297,4 @@ data-classification and retention checks before anything is copied.
 | 1.39.0 | 2026-12-23 | X-103: one Lakebase path for conversations, background jobs and `grant-app` (`sessions/lakebase.py`): autoscaling projects through the `postgres` API (read-write endpoint looked up, `generate_database_credential` for it), provisioned instances through the `database` API, which stays the fallback; needs `databricks-sdk` 0.81 or later. A failed step (project, endpoint, credential, connection, role, database, schema, extension) is named in health and the Doctor, which connects read-only; a failing semantic cache uses memory and leaves conversations in Lakebase |
 | 1.40.0 | 2026-12-23 | X-104: an autoscaling Lakebase project can be bound to the app as a `postgres` resource (`scripts/lh_env.py`, opt-in; needs the database's resource ID from the `postgres` API); `lighthouse platform lakebase check` (`platform/lakebase_check.py`, read-only: project, endpoint, database, role, schema owner, `vector`); `grant-app` reports a missing `vector`; notebook 08 takes its credential from the project API first; `databricks-sdk` 0.95 is now the lowest allowed (listing a branch's databases) |
 | 1.41.0 | 2026-12-24 | X-92: the API's SQL reads, writes and query cache moved from `api/services.py` to `api/warehouse.py`; no change to the SQL or to what is coupled. |
+| 1.42.0 | 2026-12-24 | X-116 to X-123: `api/services.py` split into one service per area (`api/*_service.py`) and `api/app.py` into routers (`api/*_routes.py`); code moves only, no change to what is coupled. |

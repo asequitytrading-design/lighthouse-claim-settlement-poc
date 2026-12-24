@@ -84,7 +84,7 @@ def _app(mode="enforce"):
         registry_service=registry,
     )
     services.access_runtime = runtime
-    services.use_cases = lambda: []
+    services.catalog.use_cases = lambda: []
     services.prompt_published = lambda: None
     return create_app(services), runtime, registry
 

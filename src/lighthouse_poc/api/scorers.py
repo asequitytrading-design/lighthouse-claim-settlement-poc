@@ -202,7 +202,7 @@ def install_scorers(app: FastAPI, services, runtime: AccessRuntime) -> None:
         org_id = org_of(name)
         review().validate(body.content)
         wanted = studio_jobs.TrialRequest(
-            use_case=name, org_id=org_id, content=body.content, records=services.known_records(name)
+            use_case=name, org_id=org_id, content=body.content, records=services.playgrounds.known_records(name)
         )
         started = services.job_service.enqueue(requester_of(request), studio_jobs.SCORER_TRIAL, wanted)
         return JSONResponse(job_started(services, started), status_code=202)
@@ -212,7 +212,7 @@ def install_scorers(app: FastAPI, services, runtime: AccessRuntime) -> None:
         """One of the person's own trials or checks (Q8): status, progress and, once it ended, the results."""
         org_of(name)
         kinds = (studio_jobs.SCORER_TRIAL, studio_jobs.SCORER_CHECK)
-        return services.studio_job(requester_of(request), kinds, job_id, name)
+        return services.studio.studio_job(requester_of(request), kinds, job_id, name)
 
     @app.get("/api/usecases/{name}/scorers/{scorer}")
     def versions(name: str, scorer: str, request: Request):

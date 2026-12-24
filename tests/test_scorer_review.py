@@ -480,7 +480,7 @@ def test_revision_0014_adds_the_check_columns():
 
 
 def test_a_scorer_is_tried_on_the_records_of_its_use_case(app):
-    app.state.services.known_records = lambda name: [
+    app.state.services.playgrounds.known_records = lambda name: [
         {"inputs": {}, "expectations": {"expected_fields": {"reply_draft": text}}, "tags": {"case_id": case}}
         for case, text in (("A", "We pay $500."), ("B", "Please send the form."))
     ]

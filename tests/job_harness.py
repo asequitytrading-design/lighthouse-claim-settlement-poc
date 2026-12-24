@@ -170,7 +170,7 @@ def dataset_worker(services, runtime=None):
     from lighthouse_poc import dataset_jobs
 
     saved = (dataset_jobs.dataset_store, dataset_jobs.access_admin)
-    dataset_jobs.dataset_store = lambda profile, logger, experiment_id, org_id: services.datasets_service
+    dataset_jobs.dataset_store = lambda profile, logger, experiment_id, org_id: services.catalog.datasets_service
     dataset_jobs.access_admin = lambda profile, logger: runtime or services.access_runtime
     try:
         with Worker(services) as worker:

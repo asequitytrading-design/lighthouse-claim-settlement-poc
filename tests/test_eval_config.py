@@ -522,7 +522,7 @@ LETTERS_GOLDEN = GOLDEN[0]["name"]
 
 def _letters_golden(app):
     """The golden set of a use case made in the app, saved where the configuration screens look for it."""
-    app.state.services._datasets_service = SimpleNamespace(
+    app.state.services.catalog._datasets_service = SimpleNamespace(
         golden_name=lambda use_case: f"lh.claims.{use_case}_golden",
         list=lambda use_cases, strict=False: [{"name": LETTERS_GOLDEN, "short_name": "dental_letters_golden"}],
         versions=lambda name: [{"version": 2, "records": 1, "snapshot": True}],
@@ -544,7 +544,7 @@ def test_a_configuration_uses_a_golden_set_only_of_its_own_organization(app):
 
 
 def test_another_organizations_run_is_not_found(app):
-    app.state.services.eval_run = lambda run_id: {"run": {"run_id": run_id, "prompt_name": PROMPT}}
+    app.state.services.dashboards.eval_run = lambda run_id: {"run": {"run_id": run_id, "prompt_name": PROMPT}}
     app.state.services.run_traces = lambda requester, run_id, prompt_name, **kw: {"traces": []}
     owner = _owner(app)
     for path in ("/api/evals/runs/abc", "/api/evals/runs/abc/traces"):

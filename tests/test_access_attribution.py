@@ -94,6 +94,6 @@ def _patch_services(app, name, fn):
         for cell in cells:
             target = cell.cell_contents
             if type(target).__name__ == "AppServices":
-                setattr(target, name, fn)
+                setattr(target.dashboards, name, fn)
                 return
     raise AssertionError("services not found")
