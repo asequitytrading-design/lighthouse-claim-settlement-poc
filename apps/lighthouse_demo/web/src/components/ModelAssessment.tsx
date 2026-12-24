@@ -294,8 +294,15 @@ function StartDialog({ registerId, onClose, onStarted }: { registerId: string; o
         {estimate ? (
           <>
             <div>
-              <strong>{estimate.screening_calls}</strong> screening calls and <strong>{estimate.evaluations}</strong>{" "}
-              {estimate.evaluations === 1 ? "evaluation" : "evaluations"} of the golden sets. Estimated cost of the screening:{" "}
+              <strong>{estimate.screening_calls}</strong> screening calls
+              {estimate.evaluations > 0 && (
+                <>
+                  {" "}
+                  and <strong>{estimate.golden_calls}</strong> calls on the golden sets ({estimate.golden_set_cases}{" "}
+                  {estimate.golden_set_cases === 1 ? "case" : "cases"}, run for each model), plus the judge's
+                </>
+              )}
+              . Estimated cost:{" "}
               <strong>{estimate.estimated_cost == null ? "no price in force" : `$${estimate.estimated_cost.toFixed(4)}`}</strong>.
             </div>
             {estimate.quality_note && <div className="text-muted mt-1">{estimate.quality_note}</div>}

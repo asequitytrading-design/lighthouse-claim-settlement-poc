@@ -71,11 +71,12 @@ def install_use_cases(web):
         dataset: str | None,
         request: Request,
         between: Callable[[], None] | None = None,
-    ) -> str | None:
+    ) -> tuple[str | None, int]:
         """Everything Run evaluation checks of a prompt, a version and a golden set, in one place so every way of starting an
         evaluation asks the same: the prompt is one the person works on in the active organization, it has an evaluation
         spec, the version is not retired, the dataset is the use case's and the organization's, and it fits the version.
-        Returns the dataset to run (None: the seed file); ``between`` runs after the prompt check (a model check)."""
+        Returns the dataset to run (None: the seed file) and how many cases it has; ``between`` runs after the prompt check
+        (a model check)."""
         _own_prompt(prompt_name, request, works_on=True)
         if between is not None:
             between()
@@ -96,7 +97,7 @@ def install_use_cases(web):
             )
         if not str(version or "").isdigit():
             raise HTTPException(400, "only registered versions can be evaluated from the app; register the draft first")
-        return used
+        return used, int(check.get("cases") or 0)
 
     app.state.checked_golden_set = checked_golden_set  # model assessments choose golden sets the same way (MM10)
 
@@ -106,7 +107,7 @@ def install_use_cases(web):
             if body.model and body.model not in services.offered_models:
                 raise HTTPException(400, f"unknown model: {body.model}")
 
-        body.dataset = checked_golden_set(body.prompt_name, body.version, body.dataset, request, between=known_model)
+        body.dataset, _ = checked_golden_set(body.prompt_name, body.version, body.dataset, request, between=known_model)
         started = services.start_evaluation(
             requester_of(request),
             {

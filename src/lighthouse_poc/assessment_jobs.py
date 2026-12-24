@@ -55,28 +55,43 @@ class ModelAssess(BaseModel):
 
 
 # ------------------------------------------------------------------ what a run would cost
-def plan(profile: Any, models: list[str], datasets: list[GoldenSet], screening: Screening | None = None) -> dict:
-    """The number of calls and an estimated cost, shown before anything starts (MG-D8's dialog)."""
+def plan(
+    profile: Any,
+    models: list[str],
+    datasets: list[GoldenSet],
+    screening: Screening | None = None,
+    golden_cases: int = 0,
+) -> dict:
+    """The number of calls and an estimated cost, shown before anything starts (MG-D8's dialog). The screening is counted
+    from its cases; the golden sets from the number of cases they hold: one call of the model for each case, and the judge's
+    calls on top (not counted: they depend on the use case's judges)."""
     from .agents.claims_copilot.agent import price_function
 
     screening = screening or load_screening()
     entries = {e.key: e for e in _catalog(profile)}
     price = price_function(profile)
-    chat_calls = embedding_calls = 0
+    chat_models = [
+        k for k in models if not _embeds(entries.get(k)) and getattr(entries.get(k), "task", "chat") == "chat"
+    ]
+    screening_calls = sum(
+        1 if _embeds(entries.get(k)) else screening.chat_calls
+        for k in models
+        if _embeds(entries.get(k)) or k in chat_models
+    )
+    golden_calls = golden_cases * len(chat_models) if datasets else 0
     cost: float | None = 0.0
     for key in models:
-        entry = entries.get(key)
-        embeds = entry is not None and entry.task == "embeddings"
-        embedding_calls += 1 if embeds else 0
-        calls = 0 if embeds else screening.chat_calls
-        chat_calls += calls
+        embeds = _embeds(entries.get(key))
+        calls = 0 if embeds else screening.chat_calls + (golden_cases if datasets and key in chat_models else 0)
         cost_of = price(key, calls * TOKENS_IN, calls * TOKENS_OUT)
         cost = None if cost is None or cost_of is None else cost + cost_of
     return {
-        "screening_calls": chat_calls + embedding_calls,
-        "evaluations": len(datasets) * len([k for k in models if not _embeds(entries.get(k))]),
+        "screening_calls": screening_calls,
+        "evaluations": len(datasets) * len(chat_models),
+        "golden_set_cases": golden_cases if datasets else 0,
+        "golden_calls": golden_calls,
         "estimated_cost": None if cost is None else round(cost, 4),
-        "cost_note": "Screening only, from the rate card; the evaluations of the golden sets are counted by their own runs.",
+        "cost_note": "From the rate card and an average call; the judge's calls on the golden sets are not counted.",
     }
 
 

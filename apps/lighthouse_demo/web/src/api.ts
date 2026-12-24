@@ -1285,6 +1285,8 @@ export type AssessmentRequest = {
 export type AssessmentEstimate = {
   screening_calls: number;
   evaluations: number;
+  golden_set_cases: number;
+  golden_calls: number;
   estimated_cost: number | null;
   cost_note: string;
   models: string[];

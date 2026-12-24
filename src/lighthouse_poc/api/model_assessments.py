@@ -179,22 +179,27 @@ def install_model_assessments(app: FastAPI, services, log: logging.Logger) -> No
             raise HTTPException(422, {"message": "Some fields need attention. Nothing was started.", "fields": errors})
         return [k for k in (model, compare) if k]
 
-    def golden_sets(request: Request, sets: list[GoldenSet]) -> list[GoldenSet]:
+    def golden_sets(request: Request, sets: list[GoldenSet]) -> tuple[list[GoldenSet], int]:
         """The chosen golden sets, through the same checks as Run evaluation (the prompt is the person's to work on, not
-        retired, with a spec and a dataset of the use case and the organization that fits it); the dataset it settles on is
-        the one the evaluation runs."""
+        retired, with a spec and a dataset of the use case and the organization that fits it). Returns them with the dataset
+        each settles on (the one the evaluation runs) and the number of cases of all of them."""
         check = getattr(app.state, "checked_golden_set", None)
         if check is None:
             raise HTTPException(409, "Evaluations are not available here, so no golden set can be chosen.")
-        return [g.model_copy(update={"dataset": check(g.prompt_name, g.version, g.dataset, request)}) for g in sets]
+        checked, cases = [], 0
+        for g in sets:
+            dataset, count = check(g.prompt_name, g.version, g.dataset, request)
+            checked.append(g.model_copy(update={"dataset": dataset}))
+            cases += count
+        return checked, cases
 
     @app.post("/api/platform/model-assessments/estimate")
     def estimate(request: Request, body: dict = Body(...)):
         require_for_all(request, ASSESS)
         reg_id, model, compare, judge, sets = asked(body)
         models = checked_models(reg_id, model, compare)
-        sets = golden_sets(request, sets)
-        shown = plan(services.profile, models, sets)
+        sets, cases = golden_sets(request, sets)
+        shown = plan(services.profile, models, sets, golden_cases=cases)
         problem = judge_problem(services.profile, models, judge)
         return {**shown, "models": models, "quality_note": problem or None}
 
@@ -204,10 +209,10 @@ def install_model_assessments(app: FastAPI, services, log: logging.Logger) -> No
         reg_id, model, compare, judge, sets = asked(body)
         current()
         models = checked_models(reg_id, model, compare)
-        sets = golden_sets(request, sets)
+        sets, cases = golden_sets(request, sets)
         db = store()
         who = requester_of(request)
-        shown = plan(services.profile, models, sets)
+        shown = plan(services.profile, models, sets, golden_cases=cases)
         assessment_id = "asm_" + uuid.uuid4().hex[:12]
         grant = new_grant(assessment_id)
         slots = services.job_service.fair_use.max_concurrent(getattr(services.profile.worker, "max_concurrent", 8))

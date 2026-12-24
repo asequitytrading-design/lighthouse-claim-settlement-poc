@@ -776,6 +776,7 @@ def test_the_estimate_counts_calls_and_prices_them(monkeypatch):
     sets = [assessment_jobs.GoldenSet(prompt_name="p", version="1")]
     shown = assessment_jobs.plan(SimpleNamespace(), ["m1", "e1"], sets)
     assert shown["screening_calls"] == 61 and shown["evaluations"] == 1  # 60 chat calls and one embedding call
+    assert shown["golden_set_cases"] == 0 and shown["golden_calls"] == 0  # no case count given
     assert shown["estimated_cost"] == 1.0  # 0.5 for each of the two models
     monkeypatch.setattr("lighthouse_poc.agents.claims_copilot.agent.price_function", lambda p: lambda k, i, o: None)
     assert assessment_jobs.plan(SimpleNamespace(), ["m1"], sets)["estimated_cost"] is None  # no price: no number
@@ -1006,7 +1007,7 @@ def _ready_routes(monkeypatch):
             raise HTTPException(400, "choose one of the use case's golden datasets")
         if version == "7":
             raise HTTPException(400, "Version 7 is retired; choose a version that is not retired.")
-        return dataset or "own_default_set"
+        return dataset or "own_default_set", 12
 
     fixture.application.state.checked_golden_set = check
     return fixture, seen
@@ -1057,3 +1058,33 @@ def test_a_worker_that_runs_one_job_at_a_time_is_refused_before_anything_is_writ
     body = {"register_id": "rg-s", "model_key": "small", "datasets": []}
     refused = fixture.person("ap-admin").post(ASSESSMENTS, body)
     assert refused.status_code == 409 and "two jobs at once" in refused.json()["detail"] and fixture.sql == []
+
+
+def test_the_estimate_counts_the_cases_of_the_golden_sets_for_each_chat_model(monkeypatch):
+    monkeypatch.setattr(
+        assessment_jobs,
+        "_catalog",
+        lambda p: _catalog(("m1", "chat", "a"), ("m2", "chat", "b"), ("e1", "embeddings", "c")),
+    )
+    prices = []
+    monkeypatch.setattr(
+        "lighthouse_poc.agents.claims_copilot.agent.price_function",
+        lambda p: lambda k, i, o: prices.append((k, i)) or 0.0,
+    )
+    sets = [
+        assessment_jobs.GoldenSet(prompt_name="p", version="1"),
+        assessment_jobs.GoldenSet(prompt_name="q", version="1"),
+    ]
+    shown = assessment_jobs.plan(SimpleNamespace(), ["m1", "m2", "e1"], sets, golden_cases=30)
+    assert shown["golden_set_cases"] == 30 and shown["golden_calls"] == 60  # each chat model runs every case once
+    assert shown["evaluations"] == 4 and shown["screening_calls"] == 121
+    assert (("m1", (60 + 30) * assessment_jobs.TOKENS_IN)) in prices  # the golden calls are priced with the screening
+    without = assessment_jobs.plan(SimpleNamespace(), ["m1"], [], golden_cases=30)
+    assert without["golden_calls"] == 0 and without["evaluations"] == 0  # no golden set chosen: nothing to count
+
+
+def test_the_estimate_route_reports_the_cases_it_counted(monkeypatch):
+    fixture, _ = _ready_routes(monkeypatch)
+    body = {"register_id": "rg-s", "model_key": "small", "datasets": [{"prompt_name": "mine", "version": "1"}]}
+    shown = fixture.person("ap-admin").post(f"{ASSESSMENTS}/estimate", body).json()
+    assert shown["golden_set_cases"] == 12 and shown["golden_calls"] == 12 and shown["evaluations"] == 1

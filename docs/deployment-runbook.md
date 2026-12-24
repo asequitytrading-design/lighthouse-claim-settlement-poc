@@ -272,7 +272,8 @@ one place that may call it, and only while it runs. A model that cannot be reach
 and *not met*, never *met*. Limits are edited on the *Parameters* tab; an earlier assessment keeps the limits it used. The
 assessment holds one worker slot while it waits for the evaluations it starts, so the worker must run at least two jobs
 at once (`worker.max_concurrent`, or *jobs at once* on the Job limits page): with one, the app refuses to start it. The
-estimate counts the screening only; the golden sets' own calls come on top. The assessment calls real models and costs money; on a workspace, start one only with the Lead's OK.
+dialog's estimate counts the screening calls and one call per case of each golden set and model (the judge's calls on the
+golden sets are not counted). The assessment calls real models and costs money; on a workspace, start one only with the Lead's OK.
 
 **Where the mode is set.** In the profile file the code ships with (`config/profiles/databricks.yaml`, key
 `model_register.mode`): the app and every job read the same file. `LIGHTHOUSE_MODEL_REGISTER_MODE` overrides it only in the
