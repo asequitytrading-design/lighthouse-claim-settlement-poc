@@ -616,3 +616,9 @@ client's workspace is measured with PF9 (same script, profile with the Lakebase 
 | Adapter name checks | Branches on an evaluation adapter's name | count | `grep -rnE "\.adapter (==\|!=)" src` | baseline 9, target 0 | Lead |
 | Dialect name checks | Comparisons with a dialect's name outside `platform/dialect.py` and the engine factory | count | `tests/test_dialect_only.py` | baseline 16, target 0 | Lead |
 | Known differences between the access stores | Contract cases one store fails | count | `tests/test_access_store_contract.py` (strict xfail) | 1 (a move someone else already made), target 0 | Lead |
+
+## Typed API answers (X-132)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Untyped places in the API client | Lines of `apps/lighthouse_demo/web/src/api.ts` that use `any` | lines | `grep -cE '\bany\b' apps/lighthouse_demo/web/src/api.ts` | baseline 41; target under 10, actual 3 | Lead |
