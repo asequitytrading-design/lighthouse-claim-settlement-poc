@@ -35,7 +35,7 @@ from .person import person_name
 from .platform_scope import holds_for_all, record_for_all, require_for_all
 
 OVERRIDE = "access.override"  # the superadmin's override (ADR-045)
-UNWRITTEN = "The decision could not be written, so nothing was decided. Please try again in a minute."
+UNWRITTEN = "The model register could not be written, so nothing was decided. Please try again in a minute."
 MAX_CONFIRM = 200
 
 

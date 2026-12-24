@@ -318,3 +318,17 @@ def test_the_decisions_export_is_a_csv_for_the_records(monkeypatch):
     got = viewer.get(f"{PATH}/decisions/export")
     assert got.status_code == 200 and got.headers["content-type"].startswith("text/csv")
     assert got.text.startswith("decided_at,provider,model")
+
+
+def test_a_register_that_cannot_be_written_is_a_notice_and_nothing_is_decided(monkeypatch):
+    fixture = _fixture(monkeypatch)
+    rid = _proposed(fixture)
+    council, _ = _council(fixture)
+
+    def down(statements):
+        raise RuntimeError("database down")
+
+    monkeypatch.setattr(fixture.services, "execute_all", down)
+    refused = council.post(f"{PATH}/{rid}/decision", _form(rid, fixture))
+    assert refused.status_code == 503 and refused.json()["detail"]["code"] == "model_register_unreadable"
+    assert "database down" not in refused.text
