@@ -187,7 +187,11 @@ function StartDialog({ registerId, onClose, onStarted }: { registerId: string; o
       .catch(() => setPrompts([]));
   }, [registerId]);
   const assessed = (models ?? []).filter((m) => m.register_id === registerId);
-  const others = (models ?? []).filter((m) => m.key !== model && m.allowed?.state !== "not_allowed" && m.status !== "retired");
+  const task = assessed.find((m) => m.key === model)?.task;
+  const others = (models ?? []).filter(
+    (m) =>
+      m.key !== model && m.task === task && m.roles.includes(task === "embeddings" ? "embedding" : "app") && m.allowed?.state === "allowed",
+  ); // only a model the register allows: nothing else is a fair comparison
   const judges = (models ?? []).filter((m) => m.task === "chat" && m.key !== model && m.key !== compare && m.roles.includes("judge"));
   const body = () => ({
     register_id: registerId,
@@ -379,7 +383,7 @@ export function Scorecard({ id, onRoute }: { id: string; onRoute: (parts: string
         <Stat
           label="Job"
           value={detail.job ? detail.job.status : "–"}
-          note={detail.job?.message ?? (a.created_at ? a.created_at.slice(0, 16).replace("T", " ") : undefined)}
+          note={(open ? detail.job?.message : null) ?? (a.created_at ? a.created_at.slice(0, 16).replace("T", " ") : undefined)}
         />
       </div>
       {open && (
