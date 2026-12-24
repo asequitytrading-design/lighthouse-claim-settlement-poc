@@ -497,11 +497,11 @@ The upgrade is `done` when every item is switched or rejected.
 
 **Tests:** rejecting a model leaves the prompt's own decision and `@champion` as they were, and the prompt can still be
 published; self-approval blocked and allowed; a reviewer without `agent.edit` decides but cannot switch; an agent changed
-after the evaluation; a failed write changes no agent; two people switching at once; chat answers with the new model after
-the switch and with the old one after the rollback (needs X-89, on the local stack).
+after the evaluation; a failed write changes no agent; two people switching at once.
 
-**Done when:** on the local stack an agent's chat really moves to the replacement after approval and switch, and back
-after rollback, and the audit shows who decided, switched and rolled back.
+**Done when:** the audit shows who decided, switched and rolled back, and a switch changes every agent of the prompt that runs
+on the old model or none. The chat answering with the new model is shown in MM6 (the local stack cannot: the Claims Copilot
+needs a Databricks host; decision of the Lead on #271).
 
 **As built (#271).** Routes: `POST …/items/{prompt}/decision {decision: approved|rejected, rationale}` (`prompt.version.approve` or
 `.reject`, checked on the prompt version; the person who started the upgrade counts as its author, so the organization's
@@ -529,10 +529,13 @@ depends on it (the existing dialog); the badge *soon*, every sample value and th
 its navigation line.
 
 **Tests:** Home without a notice makes no visible change; a person of an unaffected organization sees no reminder; brand
-and accessibility checks; the whole flow run twice on the local stack, once with a rejected model.
+and accessibility checks; the whole flow run twice on the local stack, once with a rejected model; on a workspace the Lead
+has approved for it, an agent's chat answers with the replacement after the switch and with the old model after the
+rollback (an agent that follows the app's default model is one of those tried).
 
 **Done when:** a notice can be taken from recording to a retired model on the local stack without leaving the app, and no
-sample data is left on the page.
+sample data is left on the page; and, on that workspace, an agent's chat really moves to the replacement after approval and
+switch and back after rollback, and the audit shows who did each step (moved from MM5, #271).
 
 ### MM7 (later): gradual traffic
 

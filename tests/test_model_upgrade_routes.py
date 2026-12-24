@@ -286,3 +286,14 @@ def test_a_decision_reads_the_published_version_afresh_too(monkeypatch):
     assert refused.status_code == 409
     assert evidence.calls == []
     assert _item(admin.get(f"{PATH}/{uid}").json())["decision"] is None
+
+
+def test_a_switch_alone_reads_the_published_version_afresh(monkeypatch):
+    """Without the impact in between: the page kept version 3, version 4 was published, the switch must refuse."""
+    fixture, agents, evidence, uid = _world(monkeypatch)
+    admin, base = fixture.person("ap-admin"), ITEM.format(uid)
+    assert admin.post(f"{base}/decision", GOOD).status_code == 200
+    admin.get(f"{PATH}/{uid}")  # the page keeps version 3
+    fixture.published[UNDERWRITING] = "4"
+    assert admin.post(f"{base}/switch", {}).status_code == 409
+    assert agents.agents["a1"]["model"] == "medium" and agents.runs == 0
