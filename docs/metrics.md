@@ -666,3 +666,9 @@ client's workspace is measured with PF9 (same script, profile with the Lakebase 
 | KPI | Definition | Unit | Collection point | Baseline / target | Owner |
 |---|---|---|---|---|---|
 | Review findings about structure, speed or timing tests | Must-fix and should-fix findings that a rule of the module guides or the checklist already covers | count per 10 pull requests | pull request reviews | baseline: seen in #227, #267 and #269; target 0 | Lead |
+
+## Lookup slots (X-138)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Failures of the stuck-lookup test | Runs in which `test_a_stuck_lookup_runs_on_a_daemon_thread_and_frees_its_slot` fails | count per month | CI runs of `dev` and pull requests | baseline 2 (2026-12-24); target 0 | Lead |

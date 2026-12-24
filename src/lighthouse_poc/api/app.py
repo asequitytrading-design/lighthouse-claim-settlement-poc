@@ -49,7 +49,6 @@ from __future__ import annotations
 
 import os
 import re
-import threading
 from dataclasses import replace
 
 from fastapi import FastAPI, HTTPException, Request
@@ -67,16 +66,6 @@ from .chat_routes import install_chat
 from .prompt_routes import install_prompts
 from .route_helpers import route_helpers
 from ..logging_config import get_logger
-
-# Prompt Registry lookups of the Agent Registry Marketplace run on daemon threads: one that outlives its
-# time limit (MLflow retries a server that is down) neither holds the request nor delays the app's shutdown,
-# and at most _LOOKUP_SLOTS run at once, so a stopped registry cannot pile them up.
-_LOOKUP_SLOTS = threading.BoundedSemaphore(8)
-
-
-class LookupTimeout(Exception):
-    """A Prompt Registry lookup did not finish in time (or too many are still waiting)."""
-
 
 class ReviewRequest(BaseModel):
     run_id: str = Field(min_length=1, max_length=64)
