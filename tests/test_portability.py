@@ -462,7 +462,7 @@ def test_agent_registry_revision_is_the_head_and_renders_offline():
     from lighthouse_poc.platform.migrations import SchemaMigrator
 
     migrator = SchemaMigrator(NAMES, LOG)
-    assert migrator.heads() == ["0039_model_register"]  # 0010 (access control) to 0039 follow it
+    assert migrator.heads() == ["0040_model_assessment"]  # 0010 (access control) to 0040 follow it
     sql = migrator.offline_sql()
     assert "CREATE TABLE IF NOT EXISTS workspace.dev_alex_ai_marketplace.eval_dataset_snapshot" in sql
     for table in ("agent", "agent_version", "agent_tool"):
