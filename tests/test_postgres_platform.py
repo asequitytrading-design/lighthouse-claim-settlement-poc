@@ -2088,6 +2088,49 @@ def test_a_register_file_is_imported_with_its_approvals_and_the_export_comes_bac
     )  # the next test starts empty
 
 
+def test_a_register_import_that_stopped_before_its_switch_leaves_history_and_savers_as_they_were(pg):
+    """X-134 on Postgres: a version written by a batch whose switch never ran (as on a warehouse after a failure) is
+    neither current nor closed; the entry's history and the savers since the last decision do not count it."""
+    from dataclasses import replace
+
+    from sqlalchemy import text
+
+    from lighthouse_poc.platform.dialect import PostgresDialect
+    from lighthouse_poc.platform.model_register import ModelRegister, RegisterEntry
+    from lighthouse_poc.platform.model_register.csv_import import savers_since_decision
+
+    engine, names, migrator = pg
+    migrator.upgrade("head")
+    table = lambda n: f"{names.catalog}.{names.marketplace}.{n}"  # noqa: E731
+
+    def execute(statements):
+        with engine.begin() as c:
+            for sql in statements:
+                c.execute(text(sql.replace(":", "\\:")))
+
+    live = ModelRegister(
+        lambda sql: _rows(engine, sql.replace(":", "\\:")), table, PostgresDialect(), logging.getLogger("t")
+    )
+    live.refresh()
+    atlas = RegisterEntry("rg-x134", "Example Labs", "Atlas", versions="4.6", platforms=("local",), uses=("app",))
+    execute(live.batch_statements([atlas], "ada@example.com"))
+    execute(live.batch_statements([replace(atlas, note="checked")], "grace@example.com"))
+    before = live.history("rg-x134")
+    assert [v["note"] for v in before] == ["checked", None]
+    assert savers_since_decision(before) == {"ada@example.com", "grace@example.com"}
+    write, _switch = live.batch_statements([replace(atlas, note="never switched on")], "mallory@example.com")
+    execute([write])  # the switch did not run
+    leftover = _rows(
+        engine,
+        f"SELECT is_current, valid_to FROM {table('model_register')} WHERE register_id = 'rg-x134' AND note = 'never switched on'",
+    )
+    assert [(r["is_current"], r["valid_to"]) for r in leftover] == [(False, None)]
+    after = live.history("rg-x134")
+    assert after == before and savers_since_decision(after) == savers_since_decision(before)
+    assert live.refresh()["rg-x134"].note == "checked"
+    execute([f"DELETE FROM {table('model_register')}"])  # the next test starts empty
+
+
 def test_model_register_keeps_history_decisions_and_catalog_columns_and_the_revision_round_trips(pg):
     """0039 (MM8): an entry is saved, edited and read back through the dialect (arrays and dates included), every version
     stays, decisions are read from their own table, the catalog gains three columns, and the revision downgrades and
