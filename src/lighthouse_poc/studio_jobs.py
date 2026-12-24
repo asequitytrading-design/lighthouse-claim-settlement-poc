@@ -116,21 +116,16 @@ def chat_model(profile: Any, key: str, logger: Any):
 class Stoppable:
     """A model that looks for a cancel or a stopping worker before each call: a draft makes up to three calls (its
     repairs), and a cancelled one makes no more. A call already sent is waited for. ``gateway.capped`` still limits the
-    answer: it reads and replaces ``_route`` here as on the model itself."""
+    answer."""
 
     def __init__(self, inner: Any, ctx: JobContext):
         self._inner, self._ctx = inner, ctx
 
-    @property
-    def _route(self) -> Any:
-        return getattr(self._inner, "_route", None)
+    def capped(self, max_tokens: int) -> "Stoppable":
+        """``gateway.capped`` through the stop check: the model inside is limited, never the original."""
+        from .gateway import capped
 
-    @_route.setter
-    def _route(self, route: Any) -> None:  # capped() on a copy of this: cap a copy of the model, never the original
-        import copy
-
-        self._inner = copy.copy(self._inner)
-        self._inner._route = route
+        return Stoppable(capped(self._inner, max_tokens), self._ctx)
 
     def _go(self) -> None:
         _not_stopping(self._ctx)
@@ -278,7 +273,7 @@ def trial_scorer(ctx: JobContext, request: TrialRequest) -> dict[str, Any]:
 def scorer_review(profile: Any, logger: Any):
     """The scorer review on the platform store, built once per profile like the platform operations' (Q10). Reads
     are not cached (the API's ``platform_sql`` is not either), so the app sees the check at once."""
-    from .platform.ops_jobs import _once
+    from .platform.ops_jobs import once_per_profile
 
     def build():
         from sqlalchemy import text
@@ -307,7 +302,7 @@ def scorer_review(profile: Any, logger: Any):
             JudgeMirror(lambda: judge_model_for(profile), logger),
         )
 
-    return _once(profile, "scorer_review", build)
+    return once_per_profile(profile, "scorer_review", build)
 
 
 def check_scorer(ctx: JobContext, request: CheckRequest) -> dict[str, Any]:
