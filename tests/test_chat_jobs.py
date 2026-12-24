@@ -32,8 +32,8 @@ class _Slow:
 
 def _with(agent):
     client, _, _ = _client()
-    client.services._copilot_factory = lambda: agent
-    client.services._copilot = None
+    client.services.chats._copilot_factory = lambda: agent
+    client.services.chats._copilot = None
     return client
 
 
@@ -44,7 +44,7 @@ def _turn(client, message="Prepare A"):
     from lighthouse_poc.sessions.store import Message, _now
 
     services.store.append(session.session_id, Message("user", message, _now()))
-    return session.session_id, services.start_turn(session, "claims_copilot", message, None, 0, (None, None))
+    return session.session_id, services.chats.start_turn(session, "claims_copilot", message, None, 0, (None, None))
 
 
 def _ended(client, turn_id, seconds=10):
@@ -61,7 +61,7 @@ def test_a_turn_is_a_job_and_the_stream_names_it():
     client, copilot, _ = _client()
     events = _events(client.post("/api/chat", json={"message": "Prepare A"}))
     assert [e["type"] for e in events][:2] == ["session", "turn"] and events[-1]["type"] == "done"
-    job = client.services._job_state(events[1]["job_id"])
+    job = client.services.chats._job_state(events[1]["job_id"])
     assert chat_jobs.is_turn(job.kind) and job.result == {"answered": True, "tools": 1}  # counts, never text
     assert "answer to" not in json.dumps(client.get("/api/jobs").json())
 
@@ -132,9 +132,9 @@ def test_a_conversation_deleted_before_the_worker_took_the_turn_ends_the_turn():
     client.services.store.delete(session_id)
     agent.go.set()
     end = time.monotonic() + 5
-    while client.services._job_state(turn_id).status.open and time.monotonic() < end:
+    while client.services.chats._job_state(turn_id).status.open and time.monotonic() < end:
         time.sleep(0.03)
-    assert not client.services._job_state(turn_id).status.open
+    assert not client.services.chats._job_state(turn_id).status.open
 
 
 def test_another_person_cannot_follow_the_turn():
@@ -160,8 +160,8 @@ def test_an_agent_that_cannot_be_built_ends_the_turn_with_its_own_notice():
     def broken():
         raise ConfigurationError("The workspace host is not known: set DATABRICKS_HOST")
 
-    client.services._copilot_factory = broken
-    client.services._copilot = None
+    client.services.chats._copilot_factory = broken
+    client.services.chats._copilot = None
     events = _events(client.post("/api/chat", json={"message": "Prepare A"}))
     error = events[-1]
     assert error["type"] == "error" and error["code"] not in ("turn_failed", "unexpected")
@@ -179,11 +179,11 @@ def test_a_turn_with_conversations_in_a_local_file_runs_only_in_its_own_process(
 
     first, _, _ = _client()
     second, _, _ = _client()
-    one, two = first.services.turn_kind(), second.services.turn_kind()
+    one, two = first.services.chats.turn_kind(), second.services.chats.turn_kind()
     assert one.startswith("chat.turn.local.") and two.startswith("chat.turn.local.") and one != two
     shared = first.services
     shared.settings = replace(shared.settings, session_store="lakebase")
-    assert shared.turn_kind() == chat_jobs.CHAT_TURN
+    assert shared.chats.turn_kind() == chat_jobs.CHAT_TURN
 
 
 def test_turns_left_unfinished_when_the_app_stopped_end_at_its_next_start():
@@ -195,9 +195,9 @@ def test_turns_left_unfinished_when_the_app_stopped_end_at_its_next_start():
     stop_chat_workers()
     session_id, turn_id = _turn(client)
     assert client.services.store.turn(turn_id).status == "queued"
-    worker.prepare_chat_turns()  # what a start does
+    worker.chats.prepare_chat_turns()  # what a start does
     assert client.services.store.turn(turn_id).status == "failed"
-    job = client.services._job_state(turn_id)
+    job = client.services.chats._job_state(turn_id)
     assert job.status.value == "failed" and job.notice_code == "job_interrupted"
     assert client.get(f"/api/sessions/{session_id}").json()["turn"] is None
 
@@ -229,7 +229,7 @@ def test_replies_run_side_by_side_for_a_whole_team_and_profile_limits_reach_a_pr
 def test_the_worker_uses_the_apps_own_store_before_its_first_chat():
     client, _, _ = _client()
     chat_jobs.use_runtime(None)
-    client.services.prepare_chat_turns()
+    client.services.chats.prepare_chat_turns()
     store, _agent = chat_jobs.runtime(client.services.profile, client.services.logger)
     assert store is client.services.store
 
@@ -275,7 +275,7 @@ def _follow(services, **kw) -> list[dict]:
     import asyncio
 
     async def go():
-        return [event async for event in services.follow_turn("job-quiet", **kw)]
+        return [event async for event in services.chats.follow_turn("job-quiet", **kw)]
 
     return asyncio.run(go())
 
@@ -286,7 +286,7 @@ def test_a_quiet_reply_is_read_less_and_less_often(monkeypatch):
     _quiet_turn(client, "running")
     reads, turn = [], services.store.turn
     monkeypatch.setattr(services.store, "turn", lambda *a: reads.append(1) or turn(*a))
-    monkeypatch.setattr(services, "_job_state", lambda job_id: None)
+    monkeypatch.setattr(services.chats, "_job_state", lambda job_id: None)
     assert _follow(services, limit=3.0)[-1]["category"] == "turn_slow"
     assert len(reads) <= 9  # every 0.15 s would be 20
 
@@ -300,7 +300,7 @@ def test_a_reply_whose_job_failed_ends_at_once(monkeypatch, status):
     client = _with(_Slow())
     services = client.services
     _quiet_turn(client, status)
-    monkeypatch.setattr(services, "_job_state", lambda job_id: SimpleNamespace(status=JobStatus.FAILED))
+    monkeypatch.setattr(services.chats, "_job_state", lambda job_id: SimpleNamespace(status=JobStatus.FAILED))
     started = time.monotonic()
     events = _follow(services, limit=30.0)
     assert events[-1]["category"] == "turn_failed" and time.monotonic() - started < 5

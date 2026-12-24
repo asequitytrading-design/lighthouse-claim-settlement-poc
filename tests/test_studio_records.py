@@ -254,11 +254,11 @@ def _studio_app(*answers, published=True):
     services = app.state.services
     gate = Criterion("boundary", "non_decision", options={"field": "benefit_determination", "required": True})
     services._eval_configs = SimpleNamespace(base=lambda name: (SimpleNamespace(hard_gates=[gate]), "v"))
-    services.use_case_shapes = lambda: [
+    services.catalog.use_case_shapes = lambda: [
         {"name": n, "label": "Dental pilot", "input_variables": ["message"], "output_fields": FIELDS}
         for n in ("dental_pilot", "triage")
     ]
-    services._datasets_service = Datasets()
+    services.catalog._datasets_service = Datasets()
     model = Model(*answers)
     services._model_factory = lambda key: model
     registry.champion = lambda name: "1" if published else None

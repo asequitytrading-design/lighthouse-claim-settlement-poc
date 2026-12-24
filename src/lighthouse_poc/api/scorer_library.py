@@ -98,12 +98,12 @@ def install_scorer_library(app: FastAPI, services) -> None:
                 notice = notice or found.body()["detail"]
                 return []
 
-        specs = [u for u in part(services.use_cases) if not u.get("error") and mine("usecase", u["name"])]
+        specs = [u for u in part(services.catalog.use_cases) if not u.get("error") and mine("usecase", u["name"])]
         stored = services.scorer_review is not None and services.experiments is not None
         in_app = [u for u in part(services.experiments.in_app) if mine("usecase", u["name"])] if stored else []
         custom = part(lambda: services.scorer_review.repository.list(org_id)) if stored else []
         names = [u["name"] for u in [*specs, *in_app]]
-        results = part(lambda: services.scorer_pass_rates(names)) if names else []
+        results = part(lambda: services.catalog.scorer_pass_rates(names)) if names else []
         return {
             "scorers": scorer_rows(specs, in_app, custom, results, ctx.principal.principal_id if ctx else None),
             "notice": notice,

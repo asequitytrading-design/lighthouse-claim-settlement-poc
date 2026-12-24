@@ -50,7 +50,7 @@ def _app_client(settings=SETTINGS, datasets=None):
     services = client.services
     index = _experiments()
     index.create(NAME, "Dental letters", "agenticplatform", lambda _: None, settings)
-    services._experiments, services._datasets_service = index, datasets or Datasets()
+    services._experiments, services.catalog._datasets_service = index, datasets or Datasets()
     services._eval_configs = EvalConfigs(None, None, None, index, None, None, {}, "judge", services.logger)
     return client, services
 
@@ -153,8 +153,8 @@ def _two_orgs():
         NAME, "", "group-benefits", lambda n: runtime.store.assign_resource("usecase", n, "group-benefits"), SETTINGS
     )
     services = app.state.services
-    specs = services.use_cases()
-    services.use_cases = lambda: [
+    specs = services.catalog.use_cases()
+    services.catalog.use_cases = lambda: [
         {**u, "prompt_name": f"lh.claims.{u['name']}", "hard_gates": [], "prompt": {"registered": False, "versions": 0}}
         for u in specs
     ]

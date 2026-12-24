@@ -34,7 +34,7 @@ def install_models_admin(app: FastAPI, services, log: logging.Logger) -> None:
 
     @app.get("/api/platform/models")
     def platform_models(request: Request):
-        services.refresh_config(background=True)
+        services.live_config.refresh_config(background=True)
         can_edit = services.profile.catalog is not None and allowed_for_all(request, EDIT)
         listed = models_view(services.profile, services.config)
         agents = services.agent_registry.entries()[0] if can_edit else ()
