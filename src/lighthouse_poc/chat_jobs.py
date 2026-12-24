@@ -27,11 +27,12 @@ from pydantic import BaseModel, Field
 from .exceptions import ConfigurationError
 from .jobs.context import JobCancelRequested, JobContext, WorkerStopping
 from .jobs.kinds import REGISTRY, JobKind
+from .logging_config import get_logger
 
 CHAT_TURN = "chat.turn"
 KEEP_DAYS = 1
 
-LOG = logging.getLogger("lighthouse_poc.chat_jobs")
+LOG = get_logger("lighthouse_poc.chat_jobs")
 
 
 class ConversationGone(ConfigurationError):

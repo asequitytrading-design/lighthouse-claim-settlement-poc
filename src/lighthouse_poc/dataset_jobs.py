@@ -29,6 +29,7 @@ from pydantic import BaseModel, Field
 
 from .jobs.context import JobContext, WorkerStopping
 from .jobs.kinds import REGISTRY, JobKind
+from .logging_config import get_logger
 
 DATASET_PREVIEW = "dataset.preview"
 DATASET_CREATE = "dataset.create"
@@ -40,7 +41,7 @@ DATASET_KINDS = (DATASET_PREVIEW, DATASET_CREATE, DATASET_ADD, GOLDEN_ADOPT)
 PREVIEW_KEEP_DAYS = 1  # a preview holds record text: kept only until the person has looked at it
 KEEP_DAYS = 30  # summaries without text
 
-LOG = logging.getLogger("lighthouse_poc.dataset_jobs")
+LOG = get_logger("lighthouse_poc.dataset_jobs")
 
 
 def reaches_platform(profile: Any) -> bool:

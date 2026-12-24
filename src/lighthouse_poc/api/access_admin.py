@@ -20,18 +20,17 @@ they hold, every org keeps an admin) and is audited. Lists page on the server (`
 
 from __future__ import annotations
 
-import logging
-
 from fastapi import FastAPI, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..access.errors import AccessError, BindingChangeRefused, NotSignedIn
-from ..access.names import DefaultOrgLocked, OrgNameInvalid, OrgNameTaken
 from ..access.model import Resource
+from ..access.names import DefaultOrgLocked, OrgNameInvalid, OrgNameTaken
 from ..access.runtime import AccessRuntime
 from ..impact import Impact, count, named
+from ..logging_config import get_logger
 
-LOG = logging.getLogger(__name__)
+LOG = get_logger(__name__)
 ORG_ID = r"^[a-z0-9][a-z0-9-]{1,62}$"
 ROLE = r"^[a-z_]{2,40}$"
 

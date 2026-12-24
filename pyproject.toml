@@ -3,7 +3,7 @@ name = "lighthouse-claim-settlement-poc"
 version = "0.5.0"
 description = "Lighthouse POC: prompt registry, evaluation and agents for life and medical insurance (synthetic data)"
 requires-python = ">=3.10"
-dependencies = ["mlflow[databricks]>=3.18,<4", "openai>=1.0", "databricks-sdk>=0.95", "pyyaml>=6"]
+dependencies = ["mlflow[databricks]>=3.18,<4", "opentelemetry-api>=1.30,<2", "opentelemetry-sdk>=1.30,<2", "openai>=1.0", "databricks-sdk>=0.95", "pyyaml>=6"]
 
 [project.scripts]
 lighthouse = "lighthouse_poc.cli:main"
@@ -41,7 +41,7 @@ builtins = ["dbutils", "display", "displayHTML", "spark"]         # provided by 
 exclude = ["src/lighthouse_poc/platform/alembic/versions/*.py", "src/lighthouse_poc/platform/alembic_ops/versions/*.py"]
 
 [tool.ruff.lint]
-select = ["E4", "E7", "E9", "F", "B"]
+select = ["E4", "E7", "E9", "F", "B", "T20", "G001", "G002", "G003", "G004", "TID251"]
 ignore = [
     "E731",     # a short lambda with a name is fine here
     "B008",     # FastAPI declares parameters in defaults: Query(...), Body(...)
@@ -49,9 +49,22 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"notebooks/*" = ["E402"]                            # each cell imports what it needs
-"scripts/*" = ["E402"]                              # the path to src is set first
-"tests/*" = ["E402"]
+"notebooks/*" = ["E402", "T20", "TID251"]           # each cell imports what it needs; notebooks print for their reader
+"scripts/*" = ["E402", "T20"]                       # the path to src is set first; scripts print for their reader
+"tests/*" = ["E402", "T20", "TID251", "G"]
+# The one place that may use the logging and OpenTelemetry modules directly (X-113, ADR-057).
+"src/lighthouse_poc/logging_config.py" = ["TID251"]
+"src/lighthouse_poc/telemetry.py" = ["TID251"]
+"src/lighthouse_poc/cli.py" = ["T20"]               # the command line's own output
+"src/lighthouse_poc/platform/alembic/versions/*.py" = ["TID251"]   # applied revisions are never edited
+# Developer tools, not jobs: they silence or collect other loggers.
+"scripts/{setup_local,worker_hosting_test,jobs_acceptance,meeting_summariser_iterate}.py" = ["TID251"]
+
+# Log only through ``lighthouse_poc.logging_config`` (engineering rules, X-113).
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"logging.getLogger".msg = "use lighthouse_poc.logging_config.get_logger"
+"logging.basicConfig".msg = "use lighthouse_poc.logging_config.configure_logging"
+"opentelemetry".msg = "only lighthouse_poc.telemetry imports OpenTelemetry"
 
 # Module boundaries (Q12, ADR-049, spec-async-jobs QD-10): `lint-imports` runs in scripts/check_before_pr.py and CI.
 # Core is every package of lighthouse_poc except the API; tests/test_module_boundaries.py fails when a new package is
@@ -65,6 +78,7 @@ id = "core-never-imports-api"
 name = "Core never imports the API (the API is one consumer of core; the worker will be another)"
 type = "forbidden"
 source_modules = [
+    "lighthouse_poc.telemetry",
     "lighthouse_poc.access",
     "lighthouse_poc.agent",
     "lighthouse_poc.agents",

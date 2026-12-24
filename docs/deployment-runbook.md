@@ -340,6 +340,24 @@ whether it connected. Then send one chat message, restart the app
 (**Apps → the app → Stop**, **Start**) and open the conversation again: it must still be there. SQLite means
 conversations are lost at every restart.
 
+### A7b. Background jobs that survive a restart (optional)
+
+Without this, background jobs are kept in the app's memory and are lost when the app restarts. To keep them in
+Lakebase with PgQueuer:
+
+1. In the environment's settings set `lakebase.ops_store: lakebase` (`config/environments/<env>.local.yaml`), then
+   render and deploy. The app's `requirements.txt` already has `pgqueuer`.
+2. Create the tables, once per release that adds a revision, as the identity that will own them (not the app):
+   set `LIGHTHOUSE_OPS_STORE=lakebase`, `LIGHTHOUSE_OPS_PGHOST` (the endpoint's **direct** host, never `-pooler`),
+   `LIGHTHOUSE_OPS_PGUSER` and `LIGHTHOUSE_OPS_PGDATABASE`, then `lighthouse platform ops upgrade`.
+3. Let the app's service principal use them: `lighthouse platform ops grant --principal <client ID>` (or
+   `lighthouse platform lakebase grant-app --app <app> --apply`, which includes these grants).
+4. Restart the app. Signed in, `/api/health/deep` shows `job_queue` with `in_use: pgqueuer` and
+   `survives_restart: true`. `in_use: memory` means the setting did not reach the app.
+
+The embedded worker stops reading the queue after a few quiet minutes so that Lakebase can scale to zero, and starts
+again with the next request or job.
+
 ### A8. Bundle variables and deploy (step 4)
 
 Fill `config/workspace.yaml` first (host, app, Lakebase, experiment, secret scope and key, model
@@ -595,7 +613,7 @@ When a page is slow, measure before changing anything. There are two views, and 
 
 **1. What the app counts for every request.** Each answer carries a `Server-Timing` header, and the app logs one
 `request_timing` line per API call (route template, status, milliseconds, number of SQL statements, query-cache hits and
-misses; never a cookie, a person, an ID or SQL text). `LIGHTHOUSE_REQUEST_TIMING=off` turns both off. To measure the
+misses; never a cookie, a person, an ID or SQL text). `LIGHTHOUSE_REQUEST_TIMING=off` turns both off. Every log line is JSON in the OpenTelemetry log data model (ADR-057): the fields are under `attributes`, a request and its jobs share one `trace_id`, and a call above `LIGHTHOUSE_SLOW_CALL_MS` (1000) is a `slow_call` line. To measure the
 routes people meet, sign in with a browser, copy the `lh_session` cookie into a file (`lh_session=<value>`, one line,
 kept out of any repository) and run, from a machine that can reach the app:
 

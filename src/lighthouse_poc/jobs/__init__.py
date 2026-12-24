@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 
+from ..logging_config import get_logger
 from .access import AuthorizerJobAccess, JobAccess, OpenJobAccess
 from .context import JobCancelRequested, JobContext, JobResult, WorkerStopping
 from .errors import (
@@ -85,7 +86,7 @@ def build_job_service(
     from ..platform.ops_store import OpsStore
 
     jobs = profile.jobs
-    saved = live_job_limits(profile, logger or logging.getLogger("lighthouse.jobs"))  # set in the app (X-68)
+    saved = live_job_limits(profile, logger or get_logger("lighthouse.jobs"))  # set in the app (X-68)
     fair_use = FairUse(
         per_person=jobs.per_person,
         per_org=jobs.per_org,

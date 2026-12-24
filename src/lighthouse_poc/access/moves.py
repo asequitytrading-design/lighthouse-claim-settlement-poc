@@ -30,11 +30,11 @@ organization IDs and the reason's length (never its text), plus the usual grant 
 
 from __future__ import annotations
 
-import logging
 import threading
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Callable, Sequence
 
+from ..logging_config import get_logger
 from .errors import AccessError, BindingChangeRefused, PermissionDenied
 from .model import Binding, Principal, PrincipalKind, Resource, Scope, Share
 from .people import INVITED, SUSPENDED, PersonNotFound
@@ -45,7 +45,7 @@ if TYPE_CHECKING:
     from .admin import AccessAdmin
     from .store import Organization
 
-LOG = logging.getLogger("lighthouse_poc.access.moves")
+LOG = get_logger("lighthouse_poc.access.moves")
 REASON_MIN, REASON_MAX = 5, 500
 MOVE = "person.move"
 OWNED_KINDS = (PROMPT, "dataset", "usecase")  # what has an owner in ``org_resource``

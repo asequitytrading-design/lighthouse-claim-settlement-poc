@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from ..exceptions import ConfigurationError, LighthouseError
+from ..logging_config import get_logger
 from .dialect import DatabricksDialect, SqlDialect
 from .naming import PlatformNames
 
@@ -102,7 +103,7 @@ def run_sql(*statements: str | PerDialect) -> None:
             if context.is_offline_mode():
                 context.get_context().impl.static_output(note)
             else:
-                logging.getLogger(__name__).info(
+                get_logger(__name__).info(
                     "migration_statement_skipped", extra={"dialect": dialect.name, "reason": statement.reason}
                 )
             continue

@@ -21,22 +21,13 @@ from collections import OrderedDict
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
 
+from ..logging_config import mask
+
 MAX_ENTRIES = 500
 MAX_LOG_LINES = 50
 MAX_TRACE_LINES = 40
-MAX_TEXT = 2000
 TTL = timedelta(hours=24)
 
-_MASKS = [
-    (re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}"), r"\1 ***"),
-    (
-        re.compile(r"(?i)\b(password|passwd|pwd|secret|token|api[_-]?key|client[_-]?secret)(\s*[=:]\s*)([^\s&,;'\"]+)"),
-        r"\1\2***",
-    ),
-    (re.compile(r"(://[^:/\s]+:)[^@/\s]+@"), r"\1***@"),
-    (re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"), "<e-mail>"),
-    (re.compile(r"\bdapi[0-9a-f]{20,}\b"), "<token>"),
-]
 _SKIP_EXTRA = {
     "args",
     "msg",
@@ -63,12 +54,6 @@ _SKIP_EXTRA = {
     "asctime",
 }
 _SENSITIVE_KEYS = re.compile(r"(?i)(email|token|secret|password|prompt|response|content|body|cookie|authorization)")
-
-
-def mask(text: str) -> str:
-    for pattern, replacement in _MASKS:
-        text = pattern.sub(replacement, text)
-    return text[:MAX_TEXT]
 
 
 # The log lines of the request being served (a fresh list per request, see RequestLogCapture).
@@ -199,7 +184,7 @@ class ErrorDetailsStore:
 def install_request_log_capture(app, store: ErrorDetailsStore) -> None:
     """Call last in create_app, so the capture wraps every other middleware."""
     # "lighthouse_poc" does not propagate (logging_config), so it gets its own copy of the handler
-    for logger in (logging.getLogger(), logging.getLogger("lighthouse_poc")):
+    for logger in (logging.getLogger(), logging.getLogger("lighthouse_poc")):  # noqa: TID251 (a handler, no log call)
         if not any(isinstance(h, RequestLogHandler) for h in logger.handlers):
             logger.addHandler(RequestLogHandler(level=logging.INFO))
     app.add_middleware(RequestLogCapture)

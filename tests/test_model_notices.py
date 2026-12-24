@@ -351,7 +351,7 @@ def test_the_model_key_is_a_field_of_the_log_line():
 
     record = logging.LogRecord("t", logging.INFO, __file__, 1, "model_notice_saved", None, None)
     record.model_key = "medium"
-    assert json.loads(JsonFormatter().format(record))["model_key"] == "medium"
+    assert json.loads(JsonFormatter().format(record))["attributes"]["lighthouse.model_key"] == "medium"
 
 
 def test_a_wrong_form_saves_nothing_and_names_the_fields(monkeypatch):

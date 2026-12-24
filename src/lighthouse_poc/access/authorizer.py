@@ -16,6 +16,7 @@ from dataclasses import replace
 from datetime import datetime
 from typing import Callable, Protocol, Sequence
 
+from ..logging_config import get_logger
 from .catalog import RoleCatalog
 from .errors import NotSignedIn, PermissionDenied, PromptNotShared, PromptViewOnly, SeparationOfDutiesViolation
 from .model import AccessMode, Binding, Decision, Principal, Resource, utcnow
@@ -100,7 +101,7 @@ class Authorizer:
         self.bindings = bindings
         self.mode = AccessMode(mode)
         self.engine = engine or RbacPolicyEngine(catalog)
-        self.logger = logger or logging.getLogger("lighthouse_poc.access")
+        self.logger = logger or get_logger("lighthouse_poc.access")
         self.audit = audit or LoggingAuditSink(self.logger)
         self.clock = clock
 

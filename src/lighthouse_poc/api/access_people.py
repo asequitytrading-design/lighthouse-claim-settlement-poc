@@ -21,7 +21,6 @@ organization's person or organization answers "not found". Logs carry principal 
 
 from __future__ import annotations
 
-import logging
 from datetime import datetime
 from typing import Iterable
 
@@ -29,10 +28,11 @@ from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from .. import dataset_jobs
 from ..access.admin import holds_platform_role
 from ..access.errors import NotSignedIn, PermissionDenied
-from ..access.moves import MovePlan, prompt_names
 from ..access.model import Binding, Principal, Resource, Scope, ScopeType
+from ..access.moves import MovePlan, prompt_names
 from ..access.onboarding import (
     MAX_BYTES,
     OnboardingPlan,
@@ -46,10 +46,10 @@ from ..access.onboarding import (
 )
 from ..access.people import PeopleManagedByOrgAdmin
 from ..access.runtime import AccessRuntime
-from .. import dataset_jobs
-from ..jobs.errors import JobNotFound
-from .job_routes import job_started, requester_of
 from ..impact import Impact, count, named
+from ..jobs.errors import JobNotFound
+from ..logging_config import get_logger
+from .job_routes import job_started, requester_of
 
 _NEXT = {
     "self_change": "ask another superadmin",
@@ -60,7 +60,7 @@ _NEXT = {
     "org_suspended": "choose an active organization",
 }
 
-LOG = logging.getLogger(__name__)
+LOG = get_logger(__name__)
 ROLE = r"^[a-z_]{2,40}$"
 
 

@@ -671,3 +671,29 @@ def test_the_queued_gauge_counts_waiting_jobs_by_kind():
     assert counts["test.count"] == 3 and counts["test.slow"] == 1
     assert set(counts) == set(service.kinds.names())  # every kind, 0 included: an empty queue is 0, never "no data"
     assert all(n == 0 for k, n in counts.items() if k not in {"test.count", "test.slow"})
+
+
+def test_a_jobs_lines_carry_the_trace_of_the_request_that_started_it():
+    from lighthouse_poc import telemetry
+
+    seen: list = []
+    service, engine, _ = setup()
+    engine_logger = LOG.handlers[:]
+
+    class Ids(logging.Handler):
+        def emit(self, record):
+            if record.getMessage() == "job_finished":
+                seen.append(telemetry.current_ids())
+
+    LOG.addHandler(Ids(level=logging.INFO))
+    level = LOG.level
+    LOG.setLevel(logging.INFO)
+    try:
+        with telemetry.span("request", "request", new_trace=True):
+            request_trace = telemetry.current_ids()[0]
+            job = service.enqueue(ALICE, "test.async", {"n": 2}).job
+        drain(engine, lambda: not status(service, job.job_id).status.open)
+    finally:
+        LOG.handlers[:] = engine_logger
+        LOG.setLevel(level)
+    assert [trace for trace, _ in seen] == [request_trace]

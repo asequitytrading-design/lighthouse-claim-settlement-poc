@@ -22,10 +22,9 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Callable, Sequence
 
+from ..logging_config import get_logger
 from ..platform.access_queries import AccessQueries
 from .errors import AccessError
-from .names import OrgNameTaken, org_name_key, validate_org_name
-from .people import ACTIVE, SUSPENDED, EmailTaken
 from .model import (
     DEFAULT_ORG_ID,
     AccessMode,
@@ -39,6 +38,8 @@ from .model import (
     Share,
     utcnow,
 )
+from .names import OrgNameTaken, org_name_key, validate_org_name
+from .people import ACTIVE, SUSPENDED, EmailTaken
 from .request_scope import forget_all, remember, reused
 
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
@@ -203,7 +204,7 @@ class AccessStore:
         new_id: Callable[[], str] = lambda: uuid.uuid4().hex,
     ):
         self._query, self._execute_raw, self.q = query, execute, queries
-        self.logger = logger or logging.getLogger("lighthouse_poc.access")
+        self.logger = logger or get_logger("lighthouse_poc.access")
         self.clock, self.new_id = clock, new_id
 
     def _execute(self, sql: str) -> Any:

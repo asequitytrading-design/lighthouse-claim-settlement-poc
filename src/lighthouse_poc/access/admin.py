@@ -7,11 +7,11 @@ pages of item AC6 call this service; nothing writes bindings around it.
 
 from __future__ import annotations
 
-import logging
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Iterable, Sequence
 
+from ..logging_config import get_logger
 from .authorizer import Authorizer
 from .catalog import ORG_ADMIN_ROLE
 from .errors import AccessError, BindingChangeRefused, PermissionDenied
@@ -35,7 +35,7 @@ from .people import (
 from .policy import BindingRules, RbacPolicyEngine, would_leave_no_admin
 from .store import AccessStore, Organization, OrgNotFound
 
-LOG = logging.getLogger("lighthouse_poc.access.admin")
+LOG = get_logger("lighthouse_poc.access.admin")
 PLATFORM_PEOPLE_ROLES = ("superadmin", "auditor")
 
 

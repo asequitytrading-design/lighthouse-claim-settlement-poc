@@ -25,6 +25,7 @@ from typing import Any, Callable, Iterator
 from ..exceptions import ConfigurationError
 from .lakebase import LakebaseError, credential, read_write_endpoint, token_refused
 from .store import DEFAULT_AGENT, Message, Session, Turn, _now, owner_filter
+from .. import telemetry
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS chat_session (
@@ -131,6 +132,10 @@ class Connector:
         return not self._dsn
 
     def _open(self) -> Any:
+        with telemetry.span("db_connect", "lakebase connection"):
+            return self._open_connection()
+
+    def _open_connection(self) -> Any:
         import psycopg
 
         if self._dsn:
@@ -162,7 +167,8 @@ class Connector:
                 connection.execute(f"CREATE SCHEMA IF NOT EXISTS {self.schema}")
                 self._schema_ready = True
             connection.execute(f"SET search_path TO {self.schema}, public")
-            yield connection
+            with telemetry.span("lakebase", "sessions"):
+                yield connection
         finally:
             connection.close()
 

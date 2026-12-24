@@ -9,6 +9,7 @@ from ..exceptions import ConfigurationError
 from ..gateway import GatewayChatClient, GatewayEmbeddingClient, build_auth
 from .connection import WarehouseEngineFactory
 from .naming import PlatformNames
+from ..telemetry import instrument_engine
 
 
 def platform_names(profile: Profile, catalog: str | None = None, prefix: str | None = None) -> PlatformNames:
@@ -81,7 +82,7 @@ def postgres_engine(profile: Profile, names: PlatformNames, logger: logging.Logg
             f"platform.catalog ({names.catalog}) must equal the Postgres database in platform.database_url ({database})"
         )
     logger.info("platform_engine_created", extra={"dialect": "postgres", "database": database})
-    return create_engine(url, isolation_level="AUTOCOMMIT", pool_pre_ping=True)
+    return instrument_engine(create_engine(url, isolation_level="AUTOCOMMIT", pool_pre_ping=True))
 
 
 def schema_gap(profile: Profile, logger: logging.Logger) -> tuple[list[str], list[str]] | None:
