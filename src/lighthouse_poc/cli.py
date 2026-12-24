@@ -38,7 +38,12 @@ from . import __version__
 from .config import Profile, apply_env_overrides, load_dotenv, require
 from .exceptions import ConfigurationError, LighthouseError
 from .approval import TAG
-from .prompts import REF_HELP, PromptResolver, ResolvedPrompt
+from .prompts import (
+    REF_HELP,
+    PromptResolver,
+    ResolvedPrompt,
+    qualify_prompt_name,
+)
 
 _SENTENCE = re.compile(r"(?<=[.!?])\s+")
 
@@ -377,13 +382,6 @@ def cmd_try(ctx: Context, args) -> int:
 
 
 # ---------------------------------------------------------------- eval
-def qualify_prompt_name(profile_prompt_name: str | None, short_name: str) -> str:
-    """Put a spec's short prompt name in the profile's namespace (Unity Catalog: catalog.schema)."""
-    if "." in short_name or not profile_prompt_name or profile_prompt_name.count(".") < 2:
-        return short_name
-    return f"{profile_prompt_name.rsplit('.', 1)[0]}.{short_name}"
-
-
 def _pct(value) -> str:
     return "  -  " if value is None else f"{value * 100:5.1f}%"
 

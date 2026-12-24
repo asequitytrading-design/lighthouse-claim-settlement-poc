@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 from typing import Any
+from ..eval_adapters import adapter_for
 from .part import Part
 
 PLAYGROUND_CASES = 200  # saved records offered as test cases
@@ -52,8 +53,6 @@ class PlaygroundService(Part):
         template is always resolved here, never taken from the client. The use case's hard gates are applied when
         the result is opened (``playground_item``)."""
         from .. import playground_jobs
-        from ..agent import case_user_message
-        from ..prompt_eval import chat_messages
         from ..prompts import PromptResolver
 
         if version:
@@ -62,34 +61,9 @@ class PlaygroundService(Part):
         else:
             label, prompt = self.app.registry_service.published_template(prompt_name)
         spec = self._spec_for(prompt_name)
-        adapter = spec.adapter if spec else "chat_prompt"
+        adapter = adapter_for(spec.adapter if spec else "chat_prompt")
         case = self._case(prompt_name, case_id) if case_id else None
-        if adapter == "claim_settlement":
-            if case:
-                user_input = case_user_message(
-                    case["case_id"],
-                    case["product_segment"],
-                    case["claim_narrative"],
-                    case["submitted_documents"],
-                    case["policy_or_benefit_context"],
-                )
-            if not (user_input or "").strip():
-                raise ValueError("choose a synthetic case or enter an input")
-            rendered = prompt.format(**(variables or {}))
-            messages = (list(rendered) if isinstance(rendered, list) else [{"role": "system", "content": rendered}]) + [
-                {"role": "user", "content": user_input}
-            ]
-        else:
-            inputs = dict(case["inputs"]) if case else dict(variables or {})
-            missing = sorted(prompt.variables - set(inputs))
-            if missing:
-                raise ValueError(f"fill in the prompt variables: {', '.join(missing)}")
-            if not prompt.variables:
-                if not (user_input or "").strip() and not case:
-                    raise ValueError("choose a golden case or enter an input")
-                inputs = inputs or {"input": user_input}
-            messages = chat_messages(prompt, inputs)
-            user_input = messages[-1]["content"]
+        messages, user_input = adapter.playground_messages(prompt, case, variables, user_input)
         run = playground_jobs.PlaygroundRun(
             mode="prompt",
             calls=[playground_jobs.PlaygroundCall(model=model, messages=messages)],
@@ -173,32 +147,25 @@ class PlaygroundService(Part):
 
     def _gate_check(self, spec, case: dict | None, output: dict) -> dict:
         """The use case's hard gates on one output (what the evaluation would block on)."""
-        from ..agent import output_issues
         from ..rubric import evaluate_criterion
 
         if spec is None:
             return {"json": True, "gates": [], "issues": [], "claim_contract": False}
-        if spec.adapter == "claim_settlement":  # the assistant's own contract (+ claim ID and segment)
-            issues = (
-                output_issues(output, case and case["case_id"], case and case["product_segment"])
-                if ("benefit_determination" in output or "claim_id" in output)
-                else []
-            )
-        else:
-            issues = []
+        adapter = adapter_for(spec.adapter)
+        issues = adapter.contract_issues(output, case)
         gates = []
         for criterion in spec.hard_gates:
             score = evaluate_criterion(
                 criterion, (case or {}).get("inputs", {}), output, (case or {}).get("expectations", {})
             )
             gates.append({"name": criterion.name, "passed": score.value >= 1.0, "detail": score.rationale})
-            if score.value < 1.0 and spec.adapter != "claim_settlement":
-                issues.append(f"{criterion.name}: {score.rationale}")
+            if score.value < 1.0:
+                issues.extend(adapter.gate_issues(criterion.name, score.rationale))
         return {
             "json": True,
             "gates": gates,
             "issues": issues,
-            "claim_contract": spec.adapter == "claim_settlement",
+            "claim_contract": adapter.claim_contract,
             "benefit_determination": output.get("benefit_determination"),
             "spec": spec.name,
         }
@@ -213,7 +180,7 @@ class PlaygroundService(Part):
         """Cases for the Playground: the claims assistant uses the 40 synthetic claim files; any
         other use case uses its golden set (inputs = the prompt variables)."""
         spec = self._spec_for(prompt_name) if prompt_name else None
-        if spec is not None and spec.adapter != "claim_settlement":
+        if spec is not None and adapter_for(spec.adapter).record_cases:
             from ..prompt_eval import case_id as record_case_id, load_records
 
             records = self._saved_cases(spec.name) if spec.source == "platform" else load_records(spec)[0]
@@ -249,7 +216,7 @@ class PlaygroundService(Part):
             spec = load_spec(use_case)
         except ConfigurationError:  # a use case with several prompts has no file of its own name
             return []
-        return load_records(spec)[0] if spec.adapter == "chat_prompt" else []
+        return load_records(spec)[0] if adapter_for(spec.adapter).record_cases else []
 
     def _claim_cases(self) -> list[dict]:
         """Synthetic claim cases (data/synthetic_claim_cases.jsonl) for the Playground."""

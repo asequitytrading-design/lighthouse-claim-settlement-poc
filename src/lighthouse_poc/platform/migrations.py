@@ -109,7 +109,7 @@ def run_sql(*statements: str | PerDialect) -> None:
             continue
         for sql in statements_for(statement, names, dialect):
             if (
-                dialect.name == "postgres"
+                dialect.binds_views
                 and not context.is_offline_mode()
                 and re.match(r"\s*CREATE\s+OR\s+REPLACE\s+VIEW\b", sql, re.IGNORECASE)
             ):
@@ -243,8 +243,7 @@ class SchemaMigrator:
     def _config(self, connection: Any = None, output: io.StringIO | None = None):
         from alembic.config import Config
 
-        if self._dialect.name == "databricks":
-            import databricks.sqlalchemy  # noqa: F401  registers the "databricks" Alembic impl
+        self._dialect.load_migration_support()
         config = Config(output_buffer=output) if output is not None else Config()
         config.set_main_option("script_location", str(SCRIPT_LOCATION))
         config.attributes["platform_names"] = self._names

@@ -65,10 +65,10 @@ class AccessAdmin:
         )
         self.rules = BindingRules(authorizer.catalog, engine)
 
-    def _actor_bindings(self, actor: Principal | None):
+    def actor_bindings(self, actor: Principal | None):
         return self.store.bindings_for(actor.principal_id) if actor else []
 
-    def _audit(
+    def audit(
         self,
         action: str,
         actor: Principal | None,
@@ -92,7 +92,7 @@ class AccessAdmin:
     def create_org(self, actor: Principal | None, slug: str, name: str) -> Organization:
         self.authorizer.require(actor, "org.create", Resource.platform())
         org = self.store.create_org(slug, name, actor.principal_id if actor else "system")
-        self._audit("org.create", actor, org.org_id, "org", org.org_id, "allow")
+        self.audit("org.create", actor, org.org_id, "org", org.org_id, "allow")
         return org
 
     def rename_org(self, actor: Principal | None, org_id: str, name: str) -> Organization:
@@ -103,31 +103,31 @@ class AccessAdmin:
             raise OrgNotFound(f"organization {org_id!r} does not exist")
         self.authorizer.require(actor, "org.rename", org.as_resource())
         if org_id == DEFAULT_ORG_ID:
-            self._audit("org.rename", actor, org_id, "org", org_id, "deny", "default_org_locked")
+            self.audit("org.rename", actor, org_id, "org", org_id, "deny", "default_org_locked")
             raise DefaultOrgLocked("Platform Team cannot be renamed")
         try:
             self.store.rename_org(org_id, name)
         except AccessError as exc:
-            self._audit("org.rename", actor, org_id, "org", org_id, "deny", type(exc).__name__)
+            self.audit("org.rename", actor, org_id, "org", org_id, "deny", type(exc).__name__)
             raise
-        self._audit("org.rename", actor, org_id, "org", org_id, "allow")  # IDs only: no old or new name
+        self.audit("org.rename", actor, org_id, "org", org_id, "allow")  # IDs only: no old or new name
         return self.store.require_org(org_id)
 
     def set_org_status(self, actor: Principal | None, org_id: str, status: str) -> None:
         org = self.store.require_org(org_id)
         self.authorizer.require(actor, "org.manage", org.as_resource())
         if org_id == DEFAULT_ORG_ID and status != "active":
-            self._audit("org.manage", actor, org_id, "org", org_id, "deny", "default_org_locked")
+            self.audit("org.manage", actor, org_id, "org", org_id, "deny", "default_org_locked")
             raise DefaultOrgLocked("Platform Team cannot be suspended")
         self.store.set_org_status(org_id, status)
-        self._audit("org.manage", actor, org_id, "org", org_id, "allow", f"status={status}")
+        self.audit("org.manage", actor, org_id, "org", org_id, "allow", f"status={status}")
 
     def set_org_self_approval(self, actor: Principal | None, org_id: str, value: str) -> None:
         """Allow or block authors approving their own work in the org (AC-D11, ADR-029)."""
         org = self.store.require_org(org_id)
         self.authorizer.require(actor, "org.settings.manage", org.as_resource())
         self.store.set_org_self_approval(org_id, value)
-        self._audit("org.settings.manage", actor, org_id, "org", org_id, "allow", f"self_approval={value}")
+        self.audit("org.settings.manage", actor, org_id, "org", org_id, "allow", f"self_approval={value}")
 
     # --------------------------------------------------------------- bindings
     def grant(
@@ -144,13 +144,13 @@ class AccessAdmin:
             self.store.require_org(org_id)
         try:
             self.rules.check_grant(
-                actor, self._actor_bindings(actor), principal_id, role, scope, self.store.clock(), resource
+                actor, self.actor_bindings(actor), principal_id, role, scope, self.store.clock(), resource
             )
         except BindingChangeRefused as exc:
-            self._audit("grant", actor, org_id, "role_binding", f"{principal_id}:{role}", "deny", exc.rule)
+            self.audit("grant", actor, org_id, "role_binding", f"{principal_id}:{role}", "deny", exc.rule)
             raise
         binding = self.store.add_binding(principal_id, role, scope, actor.principal_id, expires_at=expires_at)
-        self._audit("grant", actor, org_id, "role_binding", binding.binding_id, "allow", role)
+        self.audit("grant", actor, org_id, "role_binding", binding.binding_id, "allow", role)
         return binding
 
     def revoke(self, actor: Principal | None, binding_id: str, resource: Resource | None = None) -> None:
@@ -159,10 +159,10 @@ class AccessAdmin:
         try:
             self._check_revoke(actor, binding, resource)
         except BindingChangeRefused as exc:
-            self._audit("revoke", actor, org_id, "role_binding", binding_id, "deny", exc.rule)
+            self.audit("revoke", actor, org_id, "role_binding", binding_id, "deny", exc.rule)
             raise
         self.store.revoke_binding(binding_id, actor.principal_id)
-        self._audit("revoke", actor, org_id, "role_binding", binding_id, "allow", binding.role)
+        self.audit("revoke", actor, org_id, "role_binding", binding_id, "allow", binding.role)
 
     def revocable(self, actor: Principal | None, binding_id: str) -> Binding:
         """The binding when ``actor`` may revoke it; else ``BindingChangeRefused``, as ``revoke`` would. Changes nothing."""
@@ -179,7 +179,7 @@ class AccessAdmin:
     def _check_revoke(self, actor: Principal | None, binding: Binding, resource: Resource | None) -> None:
         self.rules.check_revoke(
             actor,
-            self._actor_bindings(actor),
+            self.actor_bindings(actor),
             binding,
             self.store.bindings_in_scope(binding.scope),
             self.store.clock(),
@@ -203,7 +203,7 @@ class AccessAdmin:
             owner_principal_id=actor.principal_id if actor else None,
         )
         binding = self.grant(actor, principal.principal_id, role, Scope.org(org_id))
-        self._audit("service_principal.create", actor, org_id, "principal", principal.principal_id, "allow")
+        self.audit("service_principal.create", actor, org_id, "principal", principal.principal_id, "allow")
         return principal, binding
 
     def add_mapping(self, actor: Principal | None, issuer: str, group: str, org_id: str | None, role: str):
@@ -220,7 +220,7 @@ class AccessAdmin:
         mapping = self.store.add_mapping(
             issuer.strip(), group.strip(), org_id, role, actor.principal_id if actor else "system"
         )
-        self._audit("mapping.add", actor, org_id, "idp_group_mapping", mapping.mapping_id, "allow", role)
+        self.audit("mapping.add", actor, org_id, "idp_group_mapping", mapping.mapping_id, "allow", role)
         return mapping
 
     def remove_mapping(self, actor: Principal | None, mapping_id: str, org_id: str | None) -> None:
@@ -231,7 +231,7 @@ class AccessAdmin:
         if not any(m.mapping_id == mapping_id for m in self.store.mappings_for_org(org_id)):
             raise BindingChangeRefused("not_found", "this group mapping does not exist in the organization")
         self.store.remove_mapping(mapping_id)
-        self._audit("mapping.remove", actor, org_id, "idp_group_mapping", mapping_id, "allow")
+        self.audit("mapping.remove", actor, org_id, "idp_group_mapping", mapping_id, "allow")
 
     def bootstrap_superadmin(self, principal_id: str) -> Binding | None:
         """First superadmin of a platform (``access.bootstrap_superadmins`` in config/workspace.yaml, at
@@ -260,12 +260,12 @@ class AccessAdmin:
             now = self.store.clock()
             for binding in held:
                 if would_leave_no_admin(self.store.bindings_in_scope(binding.scope), binding, now):
-                    self._audit(
+                    self.audit(
                         "principal.disable", actor, binding.scope.id, "principal", principal_id, "deny", "last_admin"
                     )
                     raise BindingChangeRefused("last_admin", "this principal is the last administrator of its scope")
         self.store.set_principal_active(principal_id, active)
-        self._audit(
+        self.audit(
             "principal.enable" if active else "principal.disable", actor, None, "principal", principal_id, "allow"
         )
 
@@ -345,7 +345,7 @@ class AccessAdmin:
                 )
             )
 
-    def _org_roles(self, roles: Sequence[str]) -> list[str]:
+    def org_roles(self, roles: Sequence[str]) -> list[str]:
         """At least one, each an organization role of the catalogue (UM-D7); platform roles are refused here."""
         wanted = sorted(set(roles))
         if not wanted:
@@ -360,17 +360,17 @@ class AccessAdmin:
                 )
         return wanted
 
-    def _check_grants(self, actor: Principal, target_id: str, roles: Sequence[str], scope: Scope) -> None:
-        now, held = self.store.clock(), self._actor_bindings(actor)
+    def check_grants(self, actor: Principal, target_id: str, roles: Sequence[str], scope: Scope) -> None:
+        now, held = self.store.clock(), self.actor_bindings(actor)
         for role in roles:
             self.rules.check_grant(actor, held, target_id, role, scope, now)
 
-    def _refuse(
+    def refuse(
         self, action: str, actor: Principal | None, org_id: str | None, target: str | None, exc: Exception
     ) -> None:
         decision = getattr(exc, "decision", None)  # PermissionDenied keeps its rule here (e.g. platform_person, X-58)
         reason = getattr(exc, "rule", None) or getattr(decision, "rule", None) or type(exc).__name__
-        self._audit(action, actor, org_id, "principal", target, "deny", reason)
+        self.audit(action, actor, org_id, "principal", target, "deny", reason)
         LOG.info(
             "person_change_refused",
             extra={"action": action, "reason": reason, "org_id": org_id, "principal_id": target},
@@ -383,10 +383,10 @@ class AccessAdmin:
         org = self.visible_org(actor, org_id)
         try:
             self.people_manager(actor, org)
-            address, name, wanted = validate_email(email), validate_person_name(display_name), self._org_roles(roles)
-            self._check_grants(actor, "(new person)", wanted, Scope.org(org_id))
+            address, name, wanted = validate_email(email), validate_person_name(display_name), self.org_roles(roles)
+            self.check_grants(actor, "(new person)", wanted, Scope.org(org_id))
         except (AccessError, PermissionDenied) as exc:
-            self._refuse("person.add", actor, org_id, None, exc)
+            self.refuse("person.add", actor, org_id, None, exc)
             raise
         for _ in range(2):  # a second pass when another add took the address meanwhile
             try:
@@ -417,10 +417,10 @@ class AccessAdmin:
         """What ``add_person`` would do for this row, with the same checks and no write (item UM3): ``add``,
         ``update roles`` or ``unchanged``; raises what ``add_person`` would raise."""
         address, _ = validate_email(email), validate_person_name(display_name)
-        wanted = self._org_roles(roles)
+        wanted = self.org_roles(roles)
         existing = self.store.find_by_email_key(email_key(address))
         if not existing:
-            self._check_grants(actor, "(new person)", wanted, Scope.org(org.org_id))
+            self.check_grants(actor, "(new person)", wanted, Scope.org(org.org_id))
             return "add"
         person = existing[0]
         if not self._belongs_here(person, org.org_id) and not self._adds_themselves(actor, person):
@@ -435,7 +435,7 @@ class AccessAdmin:
         added = [r for r in wanted if r not in held]
         if not added:
             return "unchanged"
-        self._check_grants(actor, person.principal_id, added, Scope.org(org.org_id))
+        self.check_grants(actor, person.principal_id, added, Scope.org(org.org_id))
         return "update roles"
 
     def _add_person(
@@ -452,13 +452,13 @@ class AccessAdmin:
                     "this e-mail address belongs to a person of another organization",
                     (other.name if other else "another organization") if grant_any else None,
                 )
-                self._refuse("person.add", actor, org.org_id, person.principal_id, exc)
+                self.refuse("person.add", actor, org.org_id, person.principal_id, exc)
                 LOG.info("person_in_other_org", extra={"org_id": org.org_id, "principal_id": person.principal_id})
                 raise exc
             try:
                 self._platform_person_guard(actor, person)  # UM-D6: platform people, superadmins only
             except PermissionDenied as exc:
-                self._refuse("person.add", actor, org.org_id, person.principal_id, exc)
+                self.refuse("person.add", actor, org.org_id, person.principal_id, exc)
                 raise
             if person.home_org_id is None:
                 self.store.set_home_org(person.principal_id, org.org_id)
@@ -471,14 +471,14 @@ class AccessAdmin:
             for role in added:
                 self.grant(actor, person.principal_id, role, Scope.org(org.org_id))
             outcome = "roles_added" if added else "unchanged"
-            self._audit("person.add", actor, org.org_id, "principal", person.principal_id, "allow", outcome)
+            self.audit("person.add", actor, org.org_id, "principal", person.principal_id, "allow", outcome)
             return PersonChange(self.store.get_principal(person.principal_id) or person, outcome)
         person = self.store.create_principal(
             email=address, display_name=name, home_org_id=org.org_id, status=INVITED, email_key=key
         )
         for role in roles:
             self.grant(actor, person.principal_id, role, Scope.org(org.org_id))
-        self._audit("person.add", actor, org.org_id, "principal", person.principal_id, "allow", "invited")
+        self.audit("person.add", actor, org.org_id, "principal", person.principal_id, "allow", "invited")
         LOG.info(
             "person_added",
             extra={"org_id": org.org_id, "principal_id": person.principal_id, "status": INVITED, "roles": len(roles)},
@@ -507,7 +507,7 @@ class AccessAdmin:
                 raise BindingChangeRefused("self_change", "nobody changes their own roles")
             self.people_manager(actor, org)
             self._platform_person_guard(actor, person)
-            name, wanted = validate_person_name(display_name), self._org_roles(roles)
+            name, wanted = validate_person_name(display_name), self.org_roles(roles)
             new_email = new_key = None
             if email is not None and email_key(email) != email_key(person.email):
                 if person.status != INVITED:
@@ -527,12 +527,12 @@ class AccessAdmin:
             have = {b.role for b in manual}
             grants = [r for r in wanted if r not in have]
             revokes = [b for b in manual if b.role not in wanted]
-            self._check_grants(actor, principal_id, grants, Scope.org(org_id))
+            self.check_grants(actor, principal_id, grants, Scope.org(org_id))
             in_scope = self.store.bindings_in_scope(Scope.org(org_id))
             for binding in revokes:
-                self.rules.check_revoke(actor, self._actor_bindings(actor), binding, in_scope, now)
+                self.rules.check_revoke(actor, self.actor_bindings(actor), binding, in_scope, now)
         except (AccessError, PermissionDenied) as exc:
-            self._refuse("person.edit", actor, org_id, principal_id, exc)
+            self.refuse("person.edit", actor, org_id, principal_id, exc)
             raise
         self.store.update_person(principal_id, name, new_email, new_key)
         for role in grants:
@@ -540,7 +540,7 @@ class AccessAdmin:
         for binding in revokes:
             self.revoke(actor, binding.binding_id)
         outcome = "updated" if (grants or revokes or new_email or name != person.display_name) else "unchanged"
-        self._audit("person.edit", actor, org_id, "principal", principal_id, "allow", outcome)
+        self.audit("person.edit", actor, org_id, "principal", principal_id, "allow", outcome)
         return PersonChange(self.store.get_principal(principal_id) or person, outcome)
 
     def _status_blocker(self, actor: Principal | None, person: Principal) -> BindingChangeRefused | None:
@@ -570,13 +570,13 @@ class AccessAdmin:
             if blocker is not None and (status == SUSPENDED or blocker.rule == "self_change"):
                 raise blocker
         except (AccessError, PermissionDenied) as exc:
-            self._refuse(action, actor, org_id, principal_id, exc)
+            self.refuse(action, actor, org_id, principal_id, exc)
             raise
         if status == SUSPENDED:
             self.store.set_principal_status(principal_id, SUSPENDED)
         elif person.status == SUSPENDED:  # back to where they were: invited until their first sign-in
             self.store.set_principal_status(principal_id, ACTIVE if person.last_sign_in_at else INVITED)
-        self._audit(action, actor, org_id, "principal", principal_id, "allow")
+        self.audit(action, actor, org_id, "principal", principal_id, "allow")
         return self.store.get_principal(principal_id) or person
 
     def remove_invited(self, actor: Principal | None, org_id: str, principal_id: str) -> None:
@@ -589,10 +589,10 @@ class AccessAdmin:
             if person.status != INVITED:
                 raise PersonNotInvited("only a person who never signed in is removed; suspend the others")
         except (AccessError, PermissionDenied) as exc:
-            self._refuse("person.remove", actor, org_id, principal_id, exc)
+            self.refuse("person.remove", actor, org_id, principal_id, exc)
             raise
         self.store.delete_principal(principal_id)
-        self._audit("person.remove", actor, org_id, "principal", principal_id, "allow")
+        self.audit("person.remove", actor, org_id, "principal", principal_id, "allow")
 
     def person_blockers(
         self, actor: Principal | None, org_id: str, principal_id: str, action: str
@@ -624,9 +624,9 @@ class AccessAdmin:
             if role not in PLATFORM_PEOPLE_ROLES:
                 raise BindingChangeRefused("not_grantable", "the platform roles are superadmin and auditor")
             address, name = validate_email(email), validate_person_name(display_name)
-            self._check_grants(actor, "(new person)", [role], Scope.platform())
+            self.check_grants(actor, "(new person)", [role], Scope.platform())
         except (AccessError, PermissionDenied) as exc:
-            self._refuse("person.add", actor, None, None, exc)
+            self.refuse("person.add", actor, None, None, exc)
             raise
         key = email_key(address)
         existing = self.store.find_by_email_key(key)
@@ -638,7 +638,7 @@ class AccessAdmin:
             ):
                 return PersonChange(person, "unchanged")
             self.grant(actor, person.principal_id, role, Scope.platform())
-            self._audit("person.add", actor, None, "principal", person.principal_id, "allow", "roles_added")
+            self.audit("person.add", actor, None, "principal", person.principal_id, "allow", "roles_added")
             return PersonChange(person, "roles_added")
         try:
             person = self.store.create_principal(
@@ -647,7 +647,7 @@ class AccessAdmin:
         except EmailTaken:
             return self.add_platform_person(actor, email, display_name, role)
         self.grant(actor, person.principal_id, role, Scope.platform())
-        self._audit("person.add", actor, None, "principal", person.principal_id, "allow", "invited")
+        self.audit("person.add", actor, None, "principal", person.principal_id, "allow", "invited")
         return PersonChange(person, "invited")
 
     # ------------------------------------------------------------------ moves (UM4)

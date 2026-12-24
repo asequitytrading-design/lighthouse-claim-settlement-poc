@@ -234,7 +234,7 @@ def test_seed_import_in_the_background_queues_one_job(monkeypatch):
 
 
 def test_the_worker_builds_its_access_runtime_without_a_deadlock(monkeypatch):
-    """``_once`` holds one lock: the SQL functions are built before the access runtime, never inside its build."""
+    """``once_per_profile`` holds one lock: the SQL functions are built before the access runtime, never inside its build."""
     import threading
     from types import SimpleNamespace
 
@@ -245,7 +245,7 @@ def test_the_worker_builds_its_access_runtime_without_a_deadlock(monkeypatch):
     monkeypatch.setattr(
         dataset_jobs,
         "platform_sql",
-        lambda profile, logger: ops_jobs._once(profile, "platform_sql", lambda: ("q", "e")),
+        lambda profile, logger: ops_jobs.once_per_profile(profile, "platform_sql", lambda: ("q", "e")),
     )
     built = []
     monkeypatch.setattr(

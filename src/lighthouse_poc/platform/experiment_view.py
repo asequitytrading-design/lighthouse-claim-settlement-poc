@@ -162,7 +162,7 @@ class ExperimentView:
 
     # ------------------------------------------------------------ everything
     def refresh(self, use_case: str, records: Callable[[EvalSpec], list[dict]] | None = None) -> list[AssetResult]:
-        from ..cli import qualify_prompt_name
+        from ..prompts import qualify_prompt_name
 
         spec = self._spec_of(use_case)
         prompt = qualify_prompt_name(self._profile.prompt_name, spec.prompt_name if spec else use_case)

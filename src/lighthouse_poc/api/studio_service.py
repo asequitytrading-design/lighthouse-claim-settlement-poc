@@ -10,7 +10,7 @@ STUDIO_DATASET_PROMPT = "studio_dataset_draft"
 class StudioService(Part):
     def studio_prompt(self, prompt_name: str = STUDIO_SCORER_PROMPT):
         """The published version of a studio prompt; StudioNotPublished when no version was approved (ADR-010)."""
-        from ..cli import qualify_prompt_name
+        from ..prompts import qualify_prompt_name
         from ..exceptions import StudioNotPublished
         from .registry import PUBLISHED_ALIAS
 

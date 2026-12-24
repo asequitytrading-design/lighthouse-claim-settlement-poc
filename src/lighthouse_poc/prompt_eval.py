@@ -22,10 +22,10 @@ from pathlib import Path
 from typing import Callable
 
 from . import __version__
-from .agent import ClaimSettlementAssistant, extract_json_object
 from .config import PROJECT_ROOT, Profile, scoped_environment
+from .eval_adapters import adapter_for
 from .eval_config import EvalConfig
-from .exceptions import ConfigurationError, LighthouseError, OutputValidationError
+from .exceptions import ConfigurationError, LighthouseError
 from .prompts import ResolvedPrompt
 from .review import RunReview, review_case, summarize
 from .rubric import EvalSpec, criterion_scorers, custom_judge_scorers, judge_scorers
@@ -172,68 +172,12 @@ def chat_messages(prompt: ResolvedPrompt, inputs: dict) -> list[dict]:
 def build_runner(
     spec: EvalSpec, prompt: ResolvedPrompt, model, logger: logging.Logger, registry
 ) -> Callable[[dict], dict]:
-    if spec.adapter == "claim_settlement":
-        assistant = ClaimSettlementAssistant(
-            registry, model, logger, prompt.name, prompt.label, __version__, prompt=prompt
-        )
-        return lambda inputs: assistant.predict(**inputs)
-
-    if spec.runner == "scorer_drafter":
-        from .agents.use_case_studio.scorer_drafter import DraftRequest, ScorerDrafter
-
-        drafter = ScorerDrafter(model, logger)
-
-        def draft(inputs: dict) -> dict:
-            answer = drafter.draft(prompt, DraftRequest.from_inputs(inputs)).answer
-            if not answer:
-                raise OutputValidationError("Model output is not a JSON object")
-            return answer
-
-        return draft
-    if spec.runner == "dataset_drafter":
-        from .agents.use_case_studio.dataset_drafter import DatasetDrafter, RecordRequest
-
-        records_drafter = DatasetDrafter(model, logger)
-
-        def draft_records(inputs: dict) -> dict:
-            found = records_drafter.draft(prompt, RecordRequest.from_inputs(inputs))
-            if found.status == "invalid":
-                raise OutputValidationError(f"No usable record: {'; '.join(found.errors)}")
-            return {"status": found.status, "explanation": found.explanation, "records": list(found.records)}
-
-        return draft_records
-
-    def run(inputs: dict) -> dict:
-        completion = model.complete_messages(chat_messages(prompt, inputs))
-        try:
-            return extract_json_object(completion.text)
-        except Exception as exc:
-            logger.error(
-                "prompt_output_invalid",
-                extra={
-                    "prompt_name": prompt.name,
-                    "prompt_version": prompt.label,
-                    "served_model": completion.served_model,
-                    "error_type": type(exc).__name__,
-                    "error_category": "output_validation",
-                },
-            )
-            raise OutputValidationError("Model output is not a JSON object") from exc
-
-    return run
+    return adapter_for(spec.adapter).runner(spec, prompt, model, logger, registry)
 
 
 def check_variables(spec: EvalSpec, prompt: ResolvedPrompt, records: list[dict]) -> None:
     """Fail before any model call when the dataset cannot fill the prompt's variables."""
-    if spec.adapter != "chat_prompt":
-        return
-    for index, record in enumerate(records):
-        missing = prompt.variables - set(record["inputs"])
-        if missing:
-            raise ConfigurationError(
-                f"Prompt {prompt.name} {prompt.label} needs variables {sorted(missing)} that "
-                f"record {case_id(record, index)} does not provide (inputs: {sorted(record['inputs'])})"
-            )
+    adapter_for(spec.adapter).check_variables(prompt, records)
 
 
 # ---------------------------------------------------------------- run

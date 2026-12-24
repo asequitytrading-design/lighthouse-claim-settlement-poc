@@ -1,6 +1,6 @@
 # Vendor portability map
 
-**Version 1.42.0 · 2026-12-24 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
+**Version 1.43.0 · 2026-12-24 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
 
 What would have to change if the platform moved from Databricks to AWS or Snowflake, with MLflow
 staying the same. A living document: read it instead of re-assessing the codebase. Roadmap item
@@ -69,7 +69,7 @@ dialect, system tables, Delta time travel), the agent tools (managed MCP servers
 | `platform/alembic/versions/0003`, `0004` (cost views, gateway copy) | P | cost views translate (`percentile_approx` → `percentile_cont`); the system-table backfill is SKIPPED where there is none | 3, 4 | gateway rows come from the UsageSource port |
 | `platform/gateway_usage.py` | A | syncs `system.ai_gateway.usage` | 3 | now the Databricks implementation behind UsageSource |
 | `platform/naming.py`, `platform/sql.py` | P/A | UC naming (catalog.schema), Databricks string literals | 4 | Postgres: catalog = database (three-part names resolve in the connected database); migration placeholders unqualified (`sql_names(qualified=False)`); `sql.literal` is the Databricks literal, other dialects use `dialect.literal` |
-| `platform/dialect.py`, `platform/queries.py` | P | – (one dialect class per vendor) | 4 | the place for vendor SQL constructs; services ask for named queries |
+| `platform/dialect.py`, `platform/queries.py` | P | – (one dialect class per vendor) | 4 | the place for vendor SQL constructs and capabilities (upsert, number type, `supports_time_travel`, `supports_vector_search`, `supports_catalogs`, `supports_delta_merge`, `binds_views`, `quick_reads`); other code asks the dialect, never its name (`tests/test_dialect_only.py`; only the engine factory in `platform/runtime.py` reads the profile's setting). Services ask for named queries |
 | `platform/agent_registry.py` | P | – (registry rows through named queries; default entry in code) | 4 | Agent Registry (ADR-026); conversations carry `agent_id` in the session store (port 11) |
 | `platform/agent_admin.py`, `platform/agent_options.py`, `api/marketplace_admin.py` | P | – (create / edit / retire statements with the dialect's literals; versions before the agent row, SCD2 versions of the agent row (ADR-037), one transaction where the dialect has them) | 4, 6 | Agent Registry Marketplace (ADR-031, Alembic 0016 data only); choices from `config/agent_options.yaml`, the model catalog and the Prompt Registry (port 6, time-limited) |
 | `platform/dataset_versions.py` | P (+O) | `SqlSnapshotStore` portable; `DeltaTimeTravel` Databricks-only, optional | 5 | snapshots written best effort (SKIPPED until 0008) |
@@ -298,3 +298,4 @@ data-classification and retention checks before anything is copied.
 | 1.40.0 | 2026-12-23 | X-104: an autoscaling Lakebase project can be bound to the app as a `postgres` resource (`scripts/lh_env.py`, opt-in; needs the database's resource ID from the `postgres` API); `lighthouse platform lakebase check` (`platform/lakebase_check.py`, read-only: project, endpoint, database, role, schema owner, `vector`); `grant-app` reports a missing `vector`; notebook 08 takes its credential from the project API first; `databricks-sdk` 0.95 is now the lowest allowed (listing a branch's databases) |
 | 1.41.0 | 2026-12-24 | X-92: the API's SQL reads, writes and query cache moved from `api/services.py` to `api/warehouse.py`; no change to the SQL or to what is coupled. |
 | 1.42.0 | 2026-12-24 | X-116 to X-123: `api/services.py` split into one service per area (`api/*_service.py`) and `api/app.py` into routers (`api/*_routes.py`); code moves only, no change to what is coupled. |
+| 1.43.0 | 2026-12-24 | X-96: vendor checks moved behind `SqlDialect` (upsert, number type, capability flags); a new vendor sets its flags instead of being added to conditions. No change to the SQL any dialect produces. |

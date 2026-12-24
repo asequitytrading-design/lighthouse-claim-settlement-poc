@@ -164,6 +164,13 @@ def from_prompt_version(prompt, name: str, reference: str) -> ResolvedPrompt:
     )
 
 
+def qualify_prompt_name(profile_prompt_name: str | None, short_name: str) -> str:
+    """Put a spec's short prompt name in the profile's namespace (Unity Catalog: catalog.schema)."""
+    if "." in short_name or not profile_prompt_name or profile_prompt_name.count(".") < 2:
+        return short_name
+    return f"{profile_prompt_name.rsplit('.', 1)[0]}.{short_name}"
+
+
 def resolve_prompt(profile, short_name: str) -> str:
     """A registry prompt name with this environment's prefix (the profile's prompt lives in the same schema)."""
     prefix = profile.prompt_name.rsplit(".", 1)[0] if "." in profile.prompt_name else ""
