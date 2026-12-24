@@ -544,7 +544,7 @@ def test_a_configuration_uses_a_golden_set_only_of_its_own_organization(app):
 
 
 def test_another_organizations_run_is_not_found(app):
-    app.state.services.eval_run = lambda run_id: {"run": {"run_id": run_id, "prompt_name": PROMPT}}
+    app.state.services.dashboards.eval_run = lambda run_id: {"run": {"run_id": run_id, "prompt_name": PROMPT}}
     app.state.services.run_traces = lambda requester, run_id, prompt_name, **kw: {"traces": []}
     owner = _owner(app)
     for path in ("/api/evals/runs/abc", "/api/evals/runs/abc/traces"):

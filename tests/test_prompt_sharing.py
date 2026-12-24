@@ -403,9 +403,12 @@ def test_a_hidden_prompt_shows_no_text_or_results_elsewhere(world):
     mine = world.owner.get("/api/usecases").json()["use_cases"][0]
     assert mine["prompt_hidden"] and mine["latest_run"] is None
     assert "secret-run" in Person(world.app, "ap-admin").get("/api/usecases").text
-    services.eval_runs = lambda limit: [{"run_id": "a", "prompt_name": LEGACY}, {"run_id": "b", "prompt_name": MINE}]
+    services.dashboards.eval_runs = lambda limit: [
+        {"run_id": "a", "prompt_name": LEGACY},
+        {"run_id": "b", "prompt_name": MINE},
+    ]
     assert [r["run_id"] for r in world.owner.get("/api/evals/runs").json()["runs"]] == ["b"]
-    services.eval_run = lambda run_id: {"run": {"run_id": run_id, "prompt_name": LEGACY}}
+    services.dashboards.eval_run = lambda run_id: {"run": {"run_id": run_id, "prompt_name": LEGACY}}
     assert world.owner.get("/api/evals/runs/a").status_code == 404
 
 

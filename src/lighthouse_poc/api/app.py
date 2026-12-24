@@ -326,7 +326,9 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         services.start_worker()
     # registered before access, so it runs after it: only someone who may change a use case hears it is retired (X-85)
     _install_retired_read_only(app, services, life)
-    install_access(app, access, log, shell=services.shell)  # sessions, CSRF, /auth, /api/me, /api/bootstrap (ADR-028)
+    install_access(
+        app, access, log, shell=services.status.shell
+    )  # sessions, CSRF, /auth, /api/me, /api/bootstrap (ADR-028)
     from .experiments import experiments_of_use_cases, install_experiments
 
     install_experiments(app, services, access)  # use cases = MLflow experiments (ADR-030, US2)
@@ -374,27 +376,27 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     @app.get("/api/health")
     def health():
         """Liveness (PF4): answers from memory; no configuration refresh, credential or database."""
-        return services.liveness()
+        return services.status.liveness()
 
     @app.get("/api/health/deep")
     def health_deep():
         """The full check: live settings read again, model connection, conversation store (Doctor, setup, the UI's
         status once the shell shows)."""
-        services.refresh_config()
-        return services.health()
+        services.live_config.refresh_config()
+        return services.status.health()
 
     @app.post("/api/warmup")
     def warmup():
-        return services.warmup()
+        return services.status.warmup()
 
     @app.get("/api/models")
     def models():
-        services.refresh_config(background=True)
+        services.live_config.refresh_config(background=True)
         return {"models": services.models()}
 
     @app.post("/api/chat")
     def chat(request: ChatRequest, http: Request):
-        services.refresh_config(background=True)
+        services.live_config.refresh_config(background=True)
         started = services.chats.chat(
             request.message,
             request.model,
@@ -507,22 +509,22 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     @app.get("/api/usage/summary")
     def usage_summary(request: Request, hours: int = 24, use_case: str | None = None, org_id: str | None = None):
         try:
-            return services.usage_summary(hours, use_case, usage_org(request, org_id))
+            return services.dashboards.usage_summary(hours, use_case, usage_org(request, org_id))
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
 
     @app.get("/api/cache")
     def cache_stats():
-        return services.cache_stats()
+        return services.status.cache_stats()
 
     @app.delete("/api/cache")
     def cache_clear():
-        return services.cache_clear()
+        return services.status.cache_clear()
 
     @app.get("/api/usage/recent")
     def usage_recent(request: Request, limit: int = 50, org_id: str | None = None):
         try:
-            return {"calls": services.usage_recent(limit, usage_org(request, org_id))}
+            return {"calls": services.dashboards.usage_recent(limit, usage_org(request, org_id))}
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
 
@@ -554,12 +556,12 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
             if not asked:
                 return {"runs": [], "total": 0, "facets": {"prompt": [], "version": [], "model": [], "verdict": []}}
             if offset is None and not (prompt or version or model or verdict):
-                return {"runs": scope.keep("prompt", services.eval_runs(limit), key="prompt_name")}
+                return {"runs": scope.keep("prompt", services.dashboards.eval_runs(limit), key="prompt_name")}
             prompt = asked
         if offset is None and not (prompt or version or model or verdict):
-            return {"runs": services.eval_runs(limit)}
+            return {"runs": services.dashboards.eval_runs(limit)}
         try:
-            page = services.eval_runs_page(limit, offset or 0, prompt, version, model, verdict)
+            page = services.dashboards.eval_runs_page(limit, offset or 0, prompt, version, model, verdict)
             if scope is not None and page.get("facets"):  # the filter never names a prompt the person cannot see
                 page = {
                     **page,
@@ -575,7 +577,7 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     @app.get("/api/evals/runs/{run_id}")
     def eval_run(run_id: str, request: Request):
         try:
-            found = services.eval_run(run_id)
+            found = services.dashboards.eval_run(run_id)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
         scope = scope_of(request)
@@ -624,7 +626,7 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
             "status": status,
         }
         try:
-            return services.dashboard(page, days, start, end, filters, usage_org(request, org_id))
+            return services.dashboards.dashboard(page, days, start, end, filters, usage_org(request, org_id))
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
 
@@ -651,7 +653,9 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
             "status": status,
         }
         try:
-            return services.dashboard_calls(days, start, end, filters, limit, offset, usage_org(request, org_id))
+            return services.dashboards.dashboard_calls(
+                days, start, end, filters, limit, offset, usage_org(request, org_id)
+            )
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
 
@@ -802,7 +806,7 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     def agents(request: Request):
         from .platform_view import agents_view
 
-        services.refresh_config(background=True)
+        services.live_config.refresh_config(background=True)
         entries, registry = services.agent_registry.entries()
         scope = scope_of(request)
         if scope is not None:  # enforced: the active organization's agents
@@ -820,7 +824,7 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         from ..platform.agent_registry import shared_prompts
         from .platform_view import marketplace_view
 
-        services.refresh_config(background=True)
+        services.live_config.refresh_config(background=True)
         entries, registry = services.agent_registry.entries()
         scope = scope_of(request)
         if scope is not None:  # enforced: the active organization's agents
@@ -917,7 +921,7 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     def platform_doctor(request: Request):
         from .job_routes import requester_of
 
-        return services.doctor_state(requester_of(request))
+        return services.status.doctor_state(requester_of(request))
 
     @app.post("/api/platform/doctor/run")
     def platform_doctor_run(request: Request):
@@ -925,7 +929,7 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
 
         from .job_routes import requester_of
 
-        status, body = services.run_doctor(requester_of(request))
+        status, body = services.status.run_doctor(requester_of(request))
         return JSONResponse(body, status_code=status)
 
     @app.get("/api/review/queue")
@@ -1170,7 +1174,7 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         """A decision adds the reviewer's assessment to the run's traces (ADR-016): their kept copy is loaded again,
         so the results page shows it. Never fails the decision, which is already recorded."""
         try:
-            found = services.eval_run(run_id) or {}
+            found = services.dashboards.eval_run(run_id) or {}
             services.load_run_traces(requester_of(request), run_id, prompt_name, cases=_case_count(found))
         except Exception as exc:  # noqa: BLE001 - the page loads them on its next open after the copy ages out
             services.logger.warning(
