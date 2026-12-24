@@ -10,6 +10,14 @@ The project rules in the rules file at the repository root apply here in full. P
   contract `core-never-imports-api` in `pyproject.toml`, checked by `lint-imports` and
   `tests/test_module_boundaries.py`). Logic the API and something else both need lives here; the API keeps its old
   name as a re-export (for example `prompt_service.PromptRegistryService`, `dataset_records.dataset_record`).
+- **Never import the CLI** (import contract `library-never-imports-cli`): it is one consumer of core.
+- **Between classes, public methods only:** no reaching into another object's `_` members.
+- **A larger feature is its own folder** (for example `platform/model_register/`).
+- **One place for each:** reading and writing the CSV files people upload or download is `csv_file.py` (the dataset
+  upload and template still do their own); how a spec's records become model calls is `eval_adapters.py`; settings
+  changed in the app are read through `platform/live.py`; database differences are in `platform/dialect.py`.
+- **Many rows are written in one step**, never one statement per row. On a warehouse without transactions the new rows
+  are written not yet current and the last statement switches them on.
 - **A new package** (a folder or a top-level module) goes into that contract's `source_modules` in the same change;
   the test fails until it is there.
 - **Vendor services only through ports**, with dialect SQL in one module per port; platform SQL changes are tested

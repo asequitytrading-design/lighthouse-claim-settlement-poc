@@ -10,7 +10,7 @@ description: Build the current backlog item on its feature branch as its row and
 1. **Item.** From the branch name (`feat/um5-...` → `UM5`); its row in `docs/backlog.md` must belong to the
    developer (`gh api user --jq .login`) with status `in review #<pr>`. On the default branch or a branch without
    an item, stop and suggest `next-item`.
-2. **Read** the item's row and what it links, the newest *Progress* entries, and `AGENTS.md`. Read the code you
+2. **Read** the item's row and what it links, the newest *Progress* entries, and `AGENTS.md`. Read the `AGENTS.md` of each module you will change (core, api, web, worker). Read the code you
    will change before changing it; match its style.
 3. **Plan** in a short list: files, the revision (only the number reserved in *Notes*), routes, permissions,
    notices, UI parts, tests, docs. Show it and go on unless the developer objects.
