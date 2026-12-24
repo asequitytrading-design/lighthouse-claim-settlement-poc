@@ -641,3 +641,9 @@ client's workspace is measured with PF9 (same script, profile with the Lakebase 
 | KPI | Definition | Unit | Collection point | Baseline / target | Owner |
 |---|---|---|---|---|---|
 | Saved records of another organization's dataset shown or used | Playground cases, Playground runs, scorer trials and drafts, dataset templates and prompt clones that read a dataset recorded for another organization, with access enforced | count | `tests/test_saved_cases_scope.py` | baseline: the golden set was read by all of them; target 0 | Lead |
+
+## Typed API answers (X-132)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Untyped places in the API client | Lines of `apps/lighthouse_demo/web/src/api.ts` that use `any` | lines | `grep -cE '\bany\b' apps/lighthouse_demo/web/src/api.ts` | baseline 41; target under 10, actual 3 | Lead |
