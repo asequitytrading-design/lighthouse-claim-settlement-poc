@@ -1,6 +1,6 @@
 # Spec: Model management: approve, use and replace models (MM)
 
-**Status:** planned 2026-12-23 (product owner: the Lead); **MM1 built (#223)**; **MM8 built locally 2026-12-23 (#232)**; **MM2 built locally 2026-12-24 (#225)**. **Part A** adds what comes before a model is used: a register of
+**Status:** planned 2026-12-23 (product owner: the Lead); **MM1 built (#223)**; **MM8 built locally 2026-12-23 (#232)**; **MM2 built (#225)**; **MM13 built locally 2026-12-24 (#257)**. **Part A** adds what comes before a model is used: a register of
 allowed models, CSV import, an assessment and the decision of a model council. **Part B** makes the preview *Model
 Management → Upgrade readiness* (X-4, sample data) real. Builds on ADR-041 (models edited in the Catalog), ADR-009
 (evidence-bound approval), ADR-037 (retire, `/impact`) and the background jobs (`docs/spec-async-jobs.md`). Order, waves and
@@ -325,6 +325,12 @@ caller. The people import uses it and behaves exactly as before.
 **Tests:** the people import's tests pass unchanged; the shared parts are tested with a second, made-up set of columns.
 
 **Done when:** `access/onboarding.py` holds only what is about people, and nothing changes for an administrator.
+
+*As built (MM13, #257):* `lighthouse_poc/csv_file.py`: `CsvSpec` (columns in any order, byte and row limits, the word for a
+row), `read_csv` (numbered rows by column name, cells as written; the whole file refused with `CsvFileInvalid` and a
+log-safe `reason`), `safe_cell` and `write_csv`. The people import wraps it in `PeopleFile.parse`, which turns a refusal
+into `PeopleFileInvalid` with the same words and reason; its parse, template and result file were compared with the
+earlier code on 6,000 generated files and gave the same answer on each.
 
 ### MM9: register by CSV
 
