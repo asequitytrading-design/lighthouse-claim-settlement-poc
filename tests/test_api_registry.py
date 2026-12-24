@@ -395,9 +395,9 @@ def test_approve_then_publish_moves_champion_and_feeds_the_playground():
     assert store.versions[2].tags[f"{TAG}decision"] == "approved"
     assert client.get(f"/api/prompts/{NAME}/versions/2").json()["status"] == "approved"
 
-    client.services._copilot = object()  # a copilot built before the publish
+    client.services.chats._copilot = object()  # a copilot built before the publish
     published = client.post(f"/api/prompts/{NAME}/versions/2/publish").json()
-    assert client.services._copilot is None  # next handoff loads the new @champion
+    assert client.services.chats._copilot is None  # next handoff loads the new @champion
     assert published["version"] == "2" and published["previous_version"] is None and store.alias == {"champion": 2}
     assert store.versions[2].tags[f"{TAG}published_by"] == "tester"
     choices = client.get("/api/playground/prompts").json()["prompts"]

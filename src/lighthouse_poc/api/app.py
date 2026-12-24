@@ -179,7 +179,7 @@ async def _chat_events(services, started):
             turn_id = event["job_id"]
         yield event
     if turn_id is not None:
-        async for event in services.follow_turn(turn_id):
+        async for event in services.chats.follow_turn(turn_id):
             yield event
 
 
@@ -395,7 +395,7 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     @app.post("/api/chat")
     def chat(request: ChatRequest, http: Request):
         services.refresh_config(background=True)
-        started = services.chat(
+        started = services.chats.chat(
             request.message,
             request.model,
             request.session_id,
@@ -459,7 +459,7 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         turn = services.store.open_turn(session_id)
         if turn is None:
             return None
-        job = services._job_state(turn.turn_id)
+        job = services.chats._job_state(turn.turn_id)
         if job is not None and not job.status.open:  # ended in a worker that could not write it down
             return None
         return {"turn_id": turn.turn_id, "status": turn.status, "events": len(turn.events)}
@@ -473,7 +473,7 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         if turn is None or turn.session_id != session_id:
             raise HTTPException(status_code=404, detail="turn not found")
         return StreamingResponse(
-            _sse(services.follow_turn(turn_id, after), log),
+            _sse(services.chats.follow_turn(turn_id, after), log),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )

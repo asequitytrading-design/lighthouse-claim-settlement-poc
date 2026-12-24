@@ -279,6 +279,7 @@ def test_api_stops_and_resumes_and_is_for_administrators():
 
 def test_agents_inside_the_app_are_refused_as_well():
     """They call with the platform's key, so Kong cannot tell them apart."""
+    from lighthouse_poc.api.chat_service import ChatService
     from lighthouse_poc.api.errors import CATALOG
     from lighthouse_poc.api.services import AppServices
     from lighthouse_poc.exceptions import AgentStopped
@@ -293,7 +294,7 @@ def test_agents_inside_the_app_are_refused_as_well():
         AppServices.refuse_stopped(app, prompt)
     assert CATALOG.classify(refused.value).code == "agent_stopped"
     AppServices.refuse_stopped(app, "another_prompt")
-    assert [(e["type"], e["category"]) for e in AppServices.chat(app, "hello", agent_id="drafter")] == [
+    assert [(e["type"], e["category"]) for e in ChatService(app, None).chat("hello", agent_id="drafter")] == [
         ("error", "agent_stopped")
     ]
     stopped.clear()

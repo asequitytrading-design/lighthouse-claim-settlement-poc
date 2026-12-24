@@ -94,7 +94,7 @@ def test_the_second_agent_does_not_need_the_claims_copilot_to_be_buildable(lette
 
     monkeypatch.setattr(claims, "build_copilot", broken)
     client, _, _ = _client()
-    client.services._copilot_factory, client.services._copilot = None, None
+    client.services.chats._copilot_factory, client.services.chats._copilot = None, None
     client.services._agent_registry = _registry(DEFAULT_AGENT, LETTER_AGENT)
 
     events = _chat(client, "letters_agent", "What does this letter ask?")

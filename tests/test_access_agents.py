@@ -43,7 +43,7 @@ def _agents_app(mode="enforce"):
         entries=lambda: ([DEFAULT_AGENT, GB_AGENT], {"source": "registry"}),
         get=lambda a: next((e for e in (DEFAULT_AGENT, GB_AGENT) if e.agent_id == a), None),
     )
-    services._copilot_factory = lambda: Copilot()
+    services.chats._copilot_factory = lambda: Copilot()
     services.copilot_factory = lambda: Copilot()
     chat_worker(services)  # chat turns are jobs (Q11)
     return app, runtime, services
