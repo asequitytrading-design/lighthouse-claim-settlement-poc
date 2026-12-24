@@ -39,7 +39,7 @@ from ..scorer_format import STARTERS, ScorerFormatError, json_schema
 from .auth import _notice
 from .errors import CATALOG
 from .job_routes import job_started, requester_of
-from .org_scope import locate
+from .org_scope import dataset_owner, locate
 
 _FIELDS = Field(default_factory=list, max_length=50)
 
@@ -202,7 +202,10 @@ def install_scorers(app: FastAPI, services, runtime: AccessRuntime) -> None:
         org_id = org_of(name)
         review().validate(body.content)
         wanted = studio_jobs.TrialRequest(
-            use_case=name, org_id=org_id, content=body.content, records=services.playgrounds.known_records(name)
+            use_case=name,
+            org_id=org_id,
+            content=body.content,
+            records=services.playgrounds.known_records(name, owns=dataset_owner(request)),
         )
         started = services.job_service.enqueue(requester_of(request), studio_jobs.SCORER_TRIAL, wanted)
         return JSONResponse(job_started(services, started), status_code=202)

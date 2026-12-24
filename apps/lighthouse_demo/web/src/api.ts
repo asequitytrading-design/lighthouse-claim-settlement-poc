@@ -1862,6 +1862,8 @@ export type EvalOptions = {
     judges?: string[];
     pass_threshold?: number;
     scorer_version?: string;
+    /** The golden set belongs to another organization and is left out. */
+    golden_unavailable?: boolean;
     golden?: {
       available?: boolean;
       name: string | null;
