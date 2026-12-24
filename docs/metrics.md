@@ -623,6 +623,12 @@ client's workspace is measured with PF9 (same script, profile with the Lakebase 
 |---|---|---|---|---|---|
 | Size of the prompt registry component | Lines in the largest file of the prompt registry page | lines | `wc -l apps/lighthouse_demo/web/src/components/{PromptRegistry.tsx,registry/*}` | baseline 2,072; target under 500, actual 473 | Lead |
 
+## Web component split (X-129)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Size of the use case component | Lines in the largest file of the use case and dataset pages | lines | `wc -l apps/lighthouse_demo/web/src/components/{UseCases.tsx,usecases/*}` | baseline 1,823; target under 500, actual 449 | Lead |
+
 ## Saved cases follow the organization (X-126)
 
 | KPI | Definition | Unit | Collection point | Baseline / target | Owner |
