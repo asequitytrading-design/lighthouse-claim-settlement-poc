@@ -8,7 +8,7 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 (`python3 scripts/ledger.py archive`, `python3 scripts/ledger.py find <item>`). Phase 2-3 items of
 `docs/spec-workspace-v2.md` (B4-B9, B7a, D1, E1) were dropped with S1, S2, B1, B2, B10 on 2026-12-20 (X-60).
 
-**Next free:** ADR-061, revision 0049, ops revision ops_0004, coupling map 1.45.0 (claim them in the item's *Notes*).
+**Next free:** ADR-063, revision 0052, ops revision ops_0004, coupling map 1.45.0 (claim them in the item's *Notes*).
 
 | Item | What | Owner | Status | Branch | Updated | Notes | Priority | Area |
 |---|---|---|---|---|---|---|---|---|
@@ -112,7 +112,7 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 | MM9 | Register by CSV: template, check before import, faults explained, result and export | SDE3 | done #268 | `feat/mm9-register-by-csv` | 2026-12-24 | `docs/spec-model-management.md`; after MM8, MM13 | P1 | core, api, web |
 | MM10 | Model assessment: parameters as data, synthetic screening suite, golden sets, one scorecard per model | TL | done #251 | feat/mm10-model-assessment | 2026-12-24 | `docs/spec-model-management.md`; after MM8, X-87; revision 0040, ADR-061 | P1 | core, api, worker, web |
 | MM11 | Council page: queue, decision with reason and review date, records to print and export | SDE3 | open | – | 2026-12-23 | `docs/spec-model-management.md`; after MM2, MM8 | P1 | core, api, web |
-| MM14 | Scorecards side by side on the council page, kept with the decision | SDE3 | open | – | 2026-12-23 | `docs/spec-model-management.md`; after MM10, MM11 | P1 | core, api, web |
+| MM14 | Scorecards side by side on the council page, kept with the decision | SDE3 | open | – | 2026-12-23 | `docs/spec-model-management.md`; after MM10, MM11; with the checklist price, route, assessment (MC-D13) | P1 | core, api, web |
 | MM12 | The model council's own parameters, limits and rules, from the interviews | Lead | blocked: interviews with the model council and enterprise architecture | – | 2026-12-23 | `docs/spec-model-management.md`; after MM10, MM14; guide in `docs/plan-model-management.md` | P1 | docs, core |
 | MM3 | Upgrade record and side-by-side evaluation of the current and the replacement model on the same prompts and golden sets | TL | done #262 | `feat/mm3-upgrade-record` | 2026-12-24 | `docs/spec-model-management.md`; revision 0041, ADR-055; after MM1, MM2, MM8, X-87 | P1 | core, api |
 | MM4 | Evidence view of an upgrade per prompt and per case, cases that got worse first, latency and cost | SDE3 | open | – | 2026-12-23 | `docs/spec-model-management.md`; after MM2, MM9, MM11; built on the API in the spec, beside MM3; MM3 is merged first | P1 | web, core |
@@ -131,3 +131,13 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 | X-139 | Register file: an approval recorded by an import that failed before its last step does not show as a decision of the council | SDE3 | open | – | 2026-12-24 | Left to the Lead in #274, see the log entry; only on a SQL warehouse, no effect on what is allowed; after MM11 | P2 | core |
 | MM6 | Upgrade readiness finished: progress, cutoff reminder on Home, retire the old model, lead-time KPI; no sample data left | SDE3 | open | – | 2026-12-25 | `docs/spec-model-management.md`; after MM4, MM5; done only when an agent's chat is seen moving to the replacement and back (moved from MM5, see the log entry); needs the Lead's OK for a workspace | P1 | web, api |
 | MM7 | Later: gradual traffic (10%, 50%, 100%) to a replacement model through Kong | DevOps | blocked: detailed when AG13 (fallback on several models) is built | – | 2026-12-24 | `docs/spec-model-management.md`; after MM5, AG13 | P2 | core, api |
+| MM23 | Plan for comparing and recommending models: spec part C, implementation plan and board rows | Lead | done #280 | – | 2026-12-25 | `docs/spec-model-management.md`; docs only; closes the gaps found against the quarter plan | – | docs |
+| MM16 | The model that really answered is kept on every evaluation and release decision | TL | open | – | 2026-12-25 | `docs/spec-model-management.md`; after MM10; revision 0049 | P1 | core, web |
+| MM15 | Models that are ending: warning on the Review page, no approval from 30 days before the end, retiring names the published prompts | SDE3 | open | – | 2026-12-25 | `docs/spec-model-management.md`; after MM1, MM2, X-124; `release.py` | P1 | core, api, web |
+| MM17 | Compare allowed models on a prompt or an agent on demand, with the estimated cost first: core and API | TL | open | – | 2026-12-25 | `docs/spec-model-management.md`; after MM5, MM16; revision 0050, ADR-062 | P1 | core, api, worker |
+| MM18 | Compare models: start dialog and the comparison table in Model Management | FSD | open | – | 2026-12-25 | `docs/spec-model-management.md`; after MM4, MM17; the Lead gives it to the SDE3 if nobody has the role by then | P1 | web, api |
+| MM20 | Recommended model per prompt, with the reason | SDE3 | open | – | 2026-12-25 | `docs/spec-model-management.md`; after MM15, MM18 | P1 | core, api, web |
+| MM22 | A provider ends a model: every published prompt and live agent that uses it is compared at once, and its owner gets a suggestion | TL | open | – | 2026-12-25 | `docs/spec-model-management.md`; after MM17, MM20; revision 0051 | P1 | core, api, web |
+| MM19 | Regular comparisons: monthly, quarterly, half-yearly or yearly, each with its estimated cost, and a cost limit | TL | open | – | 2026-12-25 | `docs/spec-model-management.md`; after MM22 | P1 | core, api, worker, web |
+| MM21 | Later: suggestions for a cheaper or faster model, accepted or dismissed | TL | blocked: later, detailed when recommendations are in use | – | 2026-12-25 | `docs/spec-model-management.md`; after MM19, MM20 | P2 | core, web |
+| MM24 | Contract prices instead of the illustrative ones | Lead | blocked: waits for the rates of the environment | – | 2026-12-25 | `docs/spec-model-management.md`; entered in the app, never in the repository | P1 | docs |
