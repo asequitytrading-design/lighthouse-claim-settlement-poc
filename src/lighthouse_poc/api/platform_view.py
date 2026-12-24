@@ -69,6 +69,7 @@ def models_view(profile: Profile, config: AppConfig) -> list[dict]:
     changed = profile.catalog.get().changed if getattr(profile, "catalog", None) is not None else {}
     notices = profile.notices.get() if getattr(profile, "notices", None) is not None else {}  # MM1
     retired = {e.key for e in catalog_entries(profile) if e.status == "retired"}
+    registry = _RegisterView(profile)  # MM8
     today = date.today()
     for entry in catalog_entries(profile):
         route = profile.models.get(entry.key)
@@ -97,6 +98,10 @@ def models_view(profile: Profile, config: AppConfig) -> list[dict]:
                 "changed_by": changed.get(entry.key, (None, None))[0],
                 "changed_at": changed.get(entry.key, (None, None))[1],
                 "notice": _notice(notices, entry.key, retired, today),
+                "register_id": entry.register_id,
+                "model_version": entry.model_version,
+                "platform": entry.platform,
+                **registry.of(entry.key, entry),
                 "in_catalog": True,
                 "gateway_route": route.route if route else None,
                 "default_app": entry.key == config.default_model,
@@ -128,6 +133,10 @@ def models_view(profile: Profile, config: AppConfig) -> list[dict]:
                     "changed_by": None,
                     "changed_at": None,
                     "notice": None,
+                    "register_id": None,
+                    "model_version": None,
+                    "platform": None,
+                    **registry.of(key, None),
                     "in_catalog": False,
                     "gateway_route": route.route,
                     "default_app": key == config.default_model,
@@ -135,6 +144,27 @@ def models_view(profile: Profile, config: AppConfig) -> list[dict]:
                 }
             )
     return listed
+
+
+class _RegisterView:
+    """What the Catalog shows of the register (MM8): the entry a model names, the day the register says it ends, and
+    whether the model may be used here. Without a mode (``off``) nothing is asked and nothing is shown."""
+
+    def __init__(self, profile: Profile):
+        from ..platform.model_register import OFF, ModelPolicy
+
+        self._found = profile.register.get() if getattr(profile, "register", None) is not None else None
+        self._policy = ModelPolicy(profile)
+        self._shown = profile.model_register.mode != OFF
+
+    def of(self, key: str, entry) -> dict:
+        approved = (self._found or {}).get(entry.register_id) if entry is not None and entry.register_id else None
+        verdict = self._policy.model_verdict(key) if self._shown else None
+        return {
+            "register_label": approved.label() if approved else None,
+            "register_retires_on": approved.retires_on.isoformat() if approved and approved.retires_on else None,
+            "allowed": {"state": verdict.state, "reason": verdict.reason} if verdict else None,
+        }
 
 
 def _notice(notices: dict, key: str, retired: set[str], today) -> dict | None:

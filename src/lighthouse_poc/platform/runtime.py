@@ -129,6 +129,9 @@ def catalog_route(entry, params: dict | None = None, profile: Profile | None = N
 def catalog_chat_client(
     profile: Profile, entry, logger: logging.Logger, max_tokens: int = 1024, timeout_seconds: int = 120
 ):
+    from .model_register import require_model  # MM8, MG-D3: a catalog model is called only when the register allows it
+
+    require_model(profile, entry.key, "app" if "app" in entry.roles or not entry.roles else entry.roles[0])
     # reasoning models (qwen3.5) spend tokens before answering: leave room for that
     route = catalog_route(entry, {"temperature": 0, "max_tokens": max_tokens}, profile)
     return GatewayChatClient(
@@ -143,6 +146,9 @@ def catalog_chat_client(
 
 
 def catalog_embedding_client(profile: Profile, entry, logger: logging.Logger, timeout_seconds: int = 120):
+    from .model_register import require_model  # MM8, MG-D3
+
+    require_model(profile, entry.key, "embedding")
     route = catalog_route(entry, profile=profile)
     return GatewayEmbeddingClient(
         profile.base_url_for(route),

@@ -43,7 +43,7 @@ Sizes: S up to 1 developer day, M 2-3 developer days. *After* names every prereq
 | # | Item | Owner | Size | After |
 |---|---|---|---|---|
 | <PREFIX>0 | This spec and the Work board rows | Lead | S | – |
-| <PREFIX>1 | <name> | <TL or SDE3> | S | <PREFIX>0 |
+| <PREFIX>1 | <name> | <a role> | S | <PREFIX>0 |
 
 ### <PREFIX>1: <name>
 

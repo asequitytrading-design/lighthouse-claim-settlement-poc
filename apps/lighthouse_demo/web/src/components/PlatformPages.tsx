@@ -13,7 +13,8 @@ import { Badge, btn, Empty, ErrorNotice, IconButton, Tabs, usePagination } from 
 import { GatewayAgentsCard } from "./GatewayAccess";
 import GatewayConnectionPage from "./GatewayConnection";
 import ModelForm from "./ModelForm";
-import ModelNoticeDialog, { NoticeBadge } from "./ModelNotice";
+import ModelNoticeDialog, { day, NoticeBadge } from "./ModelNotice";
+import ModelRegisterTab from "./ModelRegister";
 import ModelUpgrade from "./ModelUpgrade";
 import type { View } from "./Sidebar";
 
@@ -229,10 +230,13 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 // ------------------------------------------------------------------------------------- Models
 export const STATUS_TONE: Record<string, string> = { approved: "ok", candidate: "accent", unavailable: "muted", retired: "muted" };
 
-type ModelsTab = "catalog" | "upgrade";
+type ModelsTab = "catalog" | "register" | "council" | "upgrade";
 
 export function ModelsPage({ route = [], onRoute, go }: { route?: string[]; onRoute?: (parts: string[]) => void; go?: Go }) {
-  const tab: ModelsTab = route[0] === "upgrade" ? "upgrade" : "catalog";
+  const { features } = useAccess();
+  const governed = features?.model_governance !== false; // MM8: the Register and Council tabs (config/features.yaml)
+  const tab: ModelsTab =
+    route[0] === "upgrade" ? "upgrade" : governed && (route[0] === "register" || route[0] === "council") ? route[0] : "catalog";
   return (
     <Page
       title="Model Management"
@@ -249,6 +253,19 @@ export function ModelsPage({ route = [], onRoute, go }: { route?: string[]; onRo
         onChange={(t) => onRoute?.(t === "catalog" ? [] : [t])}
         tabs={[
           { id: "catalog", label: "Catalog" },
+          ...(governed
+            ? [
+                { id: "register" as const, label: "Register" },
+                {
+                  id: "council" as const,
+                  label: (
+                    <span className="inline-flex items-center gap-1.5">
+                      Council <Badge tone="warn">soon</Badge>
+                    </span>
+                  ),
+                },
+              ]
+            : []),
           {
             id: "upgrade",
             label: (
@@ -259,7 +276,17 @@ export function ModelsPage({ route = [], onRoute, go }: { route?: string[]; onRo
           },
         ]}
       />
-      {tab === "catalog" ? <ModelCatalog route={route} onRoute={(p) => onRoute?.(p)} /> : <ModelUpgrade go={go} />}
+      {tab === "catalog" ? (
+        <ModelCatalog route={route} onRoute={(p) => onRoute?.(p)} />
+      ) : tab === "register" ? (
+        <ModelRegisterTab route={route.slice(1)} onRoute={(p) => onRoute?.(p)} />
+      ) : tab === "council" ? (
+        <Card className="p-4 text-sm text-muted">
+          The model council decides on proposed models here, with the assessment and its scorecard. It comes next.
+        </Card>
+      ) : (
+        <ModelUpgrade go={go} />
+      )}
     </Page>
   );
 }
@@ -407,6 +434,30 @@ function ModelCatalog({ route, onRoute }: { route: string[]; onRoute: (parts: st
                           </div>
                           <div className="text-xs text-muted">{[m.family, m.provider].filter(Boolean).join(" · ") || m.task}</div>
                           {m.notice && <NoticeBadge notice={m.notice} retired={m.status === "retired"} />}
+                          {m.allowed && m.allowed.state !== "allowed" && (
+                            <div className="mt-1">
+                              <Badge
+                                tone={m.allowed.state === "not_allowed" ? "bad" : "warn"}
+                                title={`${m.allowed.reason}. ${list?.form.register_mode === "warn" ? "In warning mode this is only shown and logged." : "It cannot be chosen or called."}`}
+                              >
+                                {m.allowed.state === "not_allowed" ? "Not allowed here" : "Register not readable"}
+                              </Badge>
+                            </div>
+                          )}
+                          {m.register_label && (
+                            <div className="text-xs text-muted">
+                              Register: {m.register_label}
+                              {m.model_version ? ` · ${m.model_version}` : ""}
+                              {m.platform ? ` · ${m.platform}` : ""}
+                            </div>
+                          )}
+                          {m.register_retires_on && !m.notice && (
+                            <div className="mt-1">
+                              <Badge tone="warn" title="The register says this model ends. Use the bell to record it as a notice.">
+                                Register: ends {day(m.register_retires_on)}
+                              </Badge>
+                            </div>
+                          )}
                         </td>
                         <td className={td}>{m.roles.length ? m.roles.join(", ") : m.task}</td>
                         <td className={td}>

@@ -107,3 +107,9 @@ ops_store:
 # continuous job resources/optional/worker.yml runs it (an enterprise workspace).
 worker:
   mode: ${LIGHTHOUSE_WORKER_MODE:-embedded}
+
+# Which models may be used (MM8, ADR-054, docs/spec-model-management.md): off | warn | enforce.
+# off checks nothing (default); warn shows and logs what would be refused; enforce refuses it.
+# Switch to warn only after the register is filled; to enforce when the Doctor is green.
+model_register:
+  mode: ${LIGHTHOUSE_MODEL_REGISTER_MODE:-off}

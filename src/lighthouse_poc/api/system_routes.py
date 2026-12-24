@@ -349,6 +349,9 @@ def install_system(web):
     from .model_notices import install_model_notices
 
     install_model_notices(app, services, log)  # lifecycle notices of models (MM1)
+    from .model_register import install_model_register
+
+    install_model_register(app, services, log)  # which models may be used (MM8)
 
     from .gateway_connection import can_configure, install_gateway_connection
 

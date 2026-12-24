@@ -25,7 +25,8 @@ from .scd2 import Scd2Change, change_time
 
 KEY = re.compile(r"[a-z][a-z0-9._-]{1,59}")
 ROUTE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
-LIMITS = {"model_service": 200, "family": 60, "provider": 60, "notes": 1000, "gateway_model": 200}
+LIMITS = {"model_service": 200, "family": 60, "provider": 60, "notes": 1000, "gateway_model": 200, "platform": 40}
+MODEL_VERSION = re.compile(r"\d{1,6}(?:\.\d{1,6}){0,4}")
 IN_USE = {"approved", "candidate"}
 RETIRED = "retired"
 COLUMNS = [
@@ -47,6 +48,9 @@ COLUMNS = [
     "gateway_route",
     "gateway_model",
     "edited_by",
+    "register_id",
+    "model_version",
+    "platform",
 ]
 
 
@@ -94,7 +98,7 @@ class LiveCatalog(Live):
     def _edited(self) -> Edited:
         rows = self._query(
             f"SELECT model_key, model_service, task, family, provider, roles, status, embedding_dimensions, "
-            f"verified_on, notes, gateway_route, gateway_model, edited_by, valid_from "
+            f"verified_on, notes, gateway_route, gateway_model, edited_by, valid_from, register_id, model_version, platform "
             f"FROM {self._table('model_catalog')} WHERE is_current = TRUE AND edited_by IS NOT NULL"
         )
         prices = self._query(
@@ -116,6 +120,9 @@ class LiveCatalog(Live):
                     notes=r["notes"],
                     gateway_route=r["gateway_route"],
                     gateway_model=r["gateway_model"],
+                    register_id=r.get("register_id"),
+                    model_version=r.get("model_version"),
+                    platform=r.get("platform"),
                 )
                 for r in rows
             },
@@ -154,6 +161,9 @@ class LiveCatalog(Live):
             "gateway_route": entry.gateway_route,
             "gateway_model": entry.gateway_model,
             "edited_by": who,
+            "register_id": entry.register_id,
+            "model_version": entry.model_version,
+            "platform": entry.platform,
         }
         first = {
             "model_key": entry.key,
@@ -254,8 +264,15 @@ class OfferedModels(Mapping):
         self._profile = profile
 
     def _now(self) -> dict[str, ModelRoute]:
+        from .model_register import ModelPolicy  # MM8: in enforce, only models the register allows are offered
+
         retired = {e.key for e in catalog_entries(self._profile) if e.status == RETIRED}
-        return {k: m for k, m in self._profile.models.items() if k not in retired}
+        policy = ModelPolicy(self._profile)
+        return {
+            k: m
+            for k, m in self._profile.models.items()
+            if k not in retired and (m.kind == "mock" or policy.offered(k))
+        }
 
     def __getitem__(self, key: str) -> ModelRoute:
         return self._now()[key]
@@ -340,6 +357,7 @@ def model_from_form(
         errors["gateway_route"] = "can have letters, digits, dots, - and _ only"
     elif "judge" in roles and route and not served:
         errors["gateway_model"] = "is required for a judge, so that scores always come from the same model"
+    register_id, version, platform = _register_fields(raw, old, profile, text, errors)
     price = _price(raw, name, prices_in_force(profile, today).get(key) if key else None, today or date.today(), errors)
     if errors:
         raise ModelInvalid(errors)
@@ -357,8 +375,30 @@ def model_from_form(
         notes=text("notes"),
         gateway_route=None if own and own.route == route else route,  # the profile's own route: not copied
         gateway_model=None if own and own.upstream_model == served else served,
+        register_id=register_id,
+        model_version=version,
+        platform=platform,
     )
     return entry, price
+
+
+def _register_fields(raw, old, profile, text, errors):
+    """The register entry, version and platform the model names (MM8). A form that leaves a field out keeps what the
+    model had; an empty value clears it."""
+    given = lambda name: (text(name) if name in raw else getattr(old, name, None)) or None  # noqa: E731
+    register_id, version, platform = given("register_id"), given("model_version"), given("platform")
+    if version and not MODEL_VERSION.fullmatch(version):
+        errors["model_version"] = "must be whole numbers with dots, such as 4.6"
+    if platform and (len(platform) > LIMITS["platform"] or any(ord(c) < 32 for c in platform)):
+        errors["platform"] = f"can have at most {LIMITS['platform']} characters"
+    if register_id and "register_id" in raw and register_id != getattr(old, "register_id", None):
+        register = getattr(profile, "register", None)
+        found = register.get() if register is not None else None
+        if found is None:
+            errors["register_id"] = "could not be checked now because the register cannot be read; please try again"
+        elif register_id not in found:
+            errors["register_id"] = "is not an entry of the register"
+    return register_id, version, platform
 
 
 def _price(
