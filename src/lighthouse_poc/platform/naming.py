@@ -129,6 +129,8 @@ TABLE_SCHEMAS = {
     "gateway_connection": lambda n: n.marketplace,  # the Kong connection given in the app (0030, ADR-042)
     "job_limit": lambda n: n.marketplace,  # background-job limits set in the app (0037, ADR-051)
     "model_notice": lambda n: n.marketplace,  # lifecycle notices of models (0038, MM1)
+    "model_register": lambda n: n.marketplace,  # which models may be used (0039, MM8)
+    "model_decision": lambda n: n.marketplace,  # decisions on register entries, written once (0039, MM8)
     "claim_case": lambda n: n.claims,
     "claim_document": lambda n: n.claims,
 }

@@ -900,6 +900,9 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     from .model_notices import install_model_notices
 
     install_model_notices(app, services, log)  # lifecycle notices of models (MM1)
+    from .model_register import install_model_register
+
+    install_model_register(app, services, log)  # which models may be used (MM8)
     from .model_dependents import install_model_dependents
 
     install_model_dependents(app, services, log)  # who depends on a model (MM2)

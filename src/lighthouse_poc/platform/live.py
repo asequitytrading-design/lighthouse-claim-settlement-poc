@@ -34,7 +34,29 @@ class Live:
         self._lock, self._busy = threading.Lock(), threading.local()
         self._at: float | None = None
         self._failed = False
+        self._loaded = (
+            False  # True once the table has answered once: before that the value is only the files' or the start
+        )
+        self._failed_at: float | None = None  # when the last read that settle() made failed
         self.version = 0  # counts changes: what was built from the value is built again
+
+    def settle(self, cool_off: float = 5.0) -> bool:
+        """Make sure the table has answered once, reading it now if it has not. After a read that failed, answer False for
+        ``cool_off`` seconds without reading again: a list of eleven models must not make eleven reads (eleven time-outs on
+        a warehouse that does not answer) for one page."""
+        if self._loaded:
+            return True
+        if self._failed_at is not None and time.monotonic() - self._failed_at < cool_off:
+            return False
+        self.refresh()
+        self._failed_at = None if self._loaded else time.monotonic()
+        return self._loaded
+
+    @property
+    def settled(self) -> bool:
+        """The table has answered at least once. Until then ``get()`` is the start value (the files'), which may not be
+        what the table says; a decision that must not rest on that asks ``refresh()`` first."""
+        return self._loaded
 
     def get(self) -> Any:
         fresh = self._at is not None and time.monotonic() - self._at < self._ttl
@@ -64,6 +86,7 @@ class Live:
             if not strict and self._at is not None and time.monotonic() - self._at < self._ttl:
                 return
             value = self._load()
+            self._loaded = True
             if value != self._value:
                 self._value, self.version = value, self.version + 1
         except Exception as exc:  # tables not there yet or not answering: the last value stays
@@ -90,6 +113,7 @@ def live_profile(
     from .dialect import dialect_for
     from .model_admin import LiveCatalog, LiveModels
     from .model_notices import ModelNotices
+    from .model_register import ModelRegister
     from .runtime import platform_names, platform_sql
 
     query = (sql or platform_sql(profile, logger))[0]
@@ -98,7 +122,10 @@ def live_profile(
     names = platform_names(profile)
     catalog = LiveCatalog(query, names.table, dialect_for(profile), logger, **options)
     notices = ModelNotices(query, names.table, dialect_for(profile), logger, **options)  # MM1
-    profile = replace(profile, catalog=catalog, notices=notices, models=LiveModels(profile.models, catalog))
+    register = ModelRegister(query, names.table, dialect_for(profile), logger, **options)  # MM8
+    profile = replace(
+        profile, catalog=catalog, notices=notices, register=register, models=LiveModels(profile.models, catalog)
+    )
     if profile.gateway.kind != "kong":  # the only gateway with a connection to enter (ADR-042)
         return profile
     from .gateway_connection import LiveConnection, LiveGateway

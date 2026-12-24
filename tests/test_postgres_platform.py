@@ -57,7 +57,7 @@ def test_migrations_round_trip_and_match_the_databricks_objects(pg):
     migrator.downgrade("base")
     assert migrator.current() == []
     migrator.upgrade("head")
-    assert migrator.current() == ["0038_model_notice"]
+    assert migrator.current() == ["0039_model_register"]
     schemas = ", ".join(f"'{s}'" for s in names.schemas)
     present = {
         r["table_name"]
@@ -1994,5 +1994,114 @@ def test_model_notices_keep_their_history_and_the_table_round_trips(pg):
     migrator.downgrade("0037_job_limit")
     gone = f"SELECT 1 FROM information_schema.tables WHERE table_name = 'model_notice' AND table_schema = '{names.marketplace}'"
     assert not _rows(engine, gone)
+    migrator.upgrade("head")
+    assert live.refresh() == {}
+
+
+def test_model_register_keeps_history_decisions_and_catalog_columns_and_the_revision_round_trips(pg):
+    """0039 (MM8): an entry is saved, edited and read back through the dialect (arrays and dates included), every version
+    stays, decisions are read from their own table, the catalog gains three columns, and the revision downgrades and
+    upgrades again."""
+    from datetime import date
+
+    from sqlalchemy import text
+
+    from lighthouse_poc.platform.dialect import PostgresDialect
+    from lighthouse_poc.platform.model_register import ModelRegister, RegisterEntry
+
+    engine, names, migrator = pg
+    migrator.upgrade("head")
+    table = lambda n: f"{names.catalog}.{names.marketplace}.{n}"  # noqa: E731
+
+    def execute(statements):
+        with engine.begin() as c:
+            for sql in statements:
+                c.execute(text(sql.replace(":", "\\:")))
+
+    live = ModelRegister(
+        lambda sql: _rows(engine, sql.replace(":", "\\:")), table, PostgresDialect(), logging.getLogger("t")
+    )
+    assert live.refresh() == {}
+    first = RegisterEntry(
+        "rg-1",
+        "O'Neil Labs",
+        "Qwen",
+        "4.5-4.8",
+        ("local", "Bedrock"),
+        "chat",
+        date(2026, 1, 5),
+        None,
+        "proposed",
+        ("app", "judge"),
+        None,
+        None,
+        "ARB-14",
+        "it's new",
+    )
+    execute(live.statements(first, "ada"))
+    execute(live.statements(first, "ada"))  # run again: one more version, still one current row
+    execute(
+        live.statements(
+            first.__class__(
+                **{
+                    **first.__dict__,
+                    "status": "allowed",
+                    "retires_on": date(2028, 1, 31),
+                    "review_on": date(2027, 6, 30),
+                }
+            ),
+            "grace",
+        )
+    )
+    execute(live.statements(RegisterEntry("rg-2", "Meta", "Llama", "", (), "embeddings", uses=("embedding",)), "ada"))
+    read = live.refresh()
+    one = read["rg-1"]
+    assert (
+        set(read) == {"rg-1", "rg-2"}
+        and one.status == "allowed"
+        and one.provider == "O'Neil Labs"
+        and one.note == "it's new"
+    )
+    assert one.platforms == ("local", "Bedrock") and one.uses == ("app", "judge") and one.versions == "4.5-4.8"
+    assert (
+        one.retires_on == date(2028, 1, 31)
+        and one.review_on == date(2027, 6, 30)
+        and one.released_on == date(2026, 1, 5)
+    )
+    assert read["rg-2"].versions == "" and read["rg-2"].platforms == () and read["rg-2"].retires_on is None
+    history = live.history("rg-1")
+    assert [h["status"] for h in history] == ["allowed", "proposed", "proposed"]  # newest first, every version kept
+    rows = _rows(
+        engine, f"SELECT is_current FROM {table('model_register')} WHERE register_id = 'rg-1' ORDER BY valid_from"
+    )
+    assert [r["is_current"] for r in rows] == [False, False, True]
+
+    execute(
+        [
+            f"INSERT INTO {table('model_decision')} (decision_id, register_id, decision, uses, rationale, source, decided_by, decided_at) "
+            "VALUES ('d-1', 'rg-1', 'allowed', ARRAY['app'], 'meets the limits', 'app', 'council', now())"
+        ]
+    )
+    assert live.decisions("rg-1")[0]["decision"] == "allowed" and live.decisions("rg-1")[0]["uses"] == ["app"]
+    cols = {
+        r["column_name"]
+        for r in _rows(
+            engine,
+            f"SELECT column_name FROM information_schema.columns WHERE table_name = 'model_catalog' AND table_schema = '{names.marketplace}'",
+        )
+    }
+    assert {"register_id", "model_version", "platform"} <= cols
+
+    migrator.downgrade("0038_model_notice")
+    gone = f"SELECT table_name FROM information_schema.tables WHERE table_schema = '{names.marketplace}' AND table_name IN ('model_register', 'model_decision')"
+    assert not _rows(engine, gone)
+    cols = {
+        r["column_name"]
+        for r in _rows(
+            engine,
+            f"SELECT column_name FROM information_schema.columns WHERE table_name = 'model_catalog' AND table_schema = '{names.marketplace}'",
+        )
+    }
+    assert not {"register_id", "model_version", "platform"} & cols
     migrator.upgrade("head")
     assert live.refresh() == {}

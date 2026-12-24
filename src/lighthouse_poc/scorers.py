@@ -104,6 +104,9 @@ def build_judge_binding(profile: Profile, alias: str | None = None) -> JudgeBind
     if not alias:
         raise ConfigurationError(f"Profile '{profile.name}' defines no judge model")
     route: ModelRoute = profile.model(alias)
+    from .platform.model_register import require_model  # MM8, MG-D3
+
+    require_model(profile, route.alias, "judge")
     if route.kind == "mock":
         raise ConfigurationError("The mock model cannot act as an LLM judge")
     if route.kind == "mlflow_uri":

@@ -678,9 +678,17 @@ class GatewayEmbeddingClient:
         return embeddings
 
 
+def _may_be_used(profile: Profile, key: str, role: str) -> None:
+    """MM8, MG-D3: where a model is built for a call, the register is asked again (mode ``off``: nothing happens)."""
+    from .platform.model_register import require_model
+
+    require_model(profile, key, role)
+
+
 def build_embedding_model(profile: Profile, alias: str, logger: logging.Logger) -> GatewayEmbeddingClient:
     """Factory: an embeddings-task model of the profile, reached through its gateway."""
     route = profile.model(alias)
+    _may_be_used(profile, route.alias, "embedding")
     if route.kind != "gateway" or route.task != "embeddings":
         raise ConfigurationError(
             f"Model '{route.alias}' is not a gateway embeddings model (kind {route.kind}, task {route.task})"
@@ -726,6 +734,7 @@ def capped(model: ChatModel, max_tokens: int) -> ChatModel:
 def build_chat_model(profile: Profile, alias: str | None, logger: logging.Logger) -> ChatModel:
     """Factory: resolve a logical model name in a profile to a ChatModel adapter."""
     route = profile.model(alias)
+    _may_be_used(profile, route.alias, "app")
     if route.kind == "mock":
         return MockClaimModel()
     if route.kind != "gateway":

@@ -465,9 +465,68 @@ class PlaceholderCheck(_Check):
         return finding(config, "host", self.item, UNKNOWN, "", f"could not check ({type(error).__name__})")
 
 
-def app_checks() -> list[Check]:
-    """Checks that only mean something inside the running app (its own settings)."""
-    return [ConversationStoreCheck()]
+class ModelRegisterCheck(_Check):
+    """The models the profile uses by default must be allowed by the register (MM8, MG-D2). ``off`` checks nothing; in
+    ``warn`` and ``enforce`` a default app, judge or embeddings model that is not allowed is MISSING, because ``enforce``
+    would stop the app's own calls. Reads the app's own live profile, so it belongs to the app's Doctor run only."""
+
+    item, attr = "model register", "model_register"
+
+    def __init__(self, profile):
+        self._profile = profile
+
+    def run(self, config, probe, found):
+        from ..model_register import CANNOT_TELL, OFF, ModelPolicy
+
+        mode = self._profile.model_register.mode
+        if mode == OFF:
+            return [
+                finding(
+                    config,
+                    self.attr,
+                    self.item,
+                    OK,
+                    "off",
+                    "the register is not checked; the platform uses every model it has",
+                )
+            ]
+        policy = ModelPolicy(self._profile)
+        platform = self._profile.platform
+        uses = [
+            ("default app model", self._profile.default_app_model, "app"),
+            ("default judge model", self._profile.default_judge_model, "judge"),
+        ]
+        if platform is not None and getattr(platform, "embedding_model", None):
+            uses.append(("embeddings model", platform.embedding_model, "embedding"))
+        results = []
+        for label, key, role in uses:
+            verdict = policy.verdict(key, role)
+            if verdict.allowed:
+                results.append(
+                    finding(config, self.attr, f"{self.item}: {label}", OK, mode, f"{key} is allowed as {role}")
+                )
+            else:
+                status = UNKNOWN if verdict.state == CANNOT_TELL else MISSING
+                results.append(
+                    finding(
+                        config,
+                        self.attr,
+                        f"{self.item}: {label}",
+                        status,
+                        mode,
+                        f"{key} is not allowed as {role}: {verdict.reason}",
+                        ask="Have the model council allow it in Model Management, Register, or choose another default",
+                    )
+                )
+        return results
+
+    def failed(self, config, error):  # reads the app's own state only
+        return finding(config, self.attr, self.item, UNKNOWN, "", f"could not check ({type(error).__name__})")
+
+
+def app_checks(profile=None) -> list[Check]:
+    """Checks that only mean something inside the running app (its own settings and live profile)."""
+    return [ConversationStoreCheck(), *([ModelRegisterCheck(profile)] if profile is not None else [])]
 
 
 def default_checks() -> list[Check]:

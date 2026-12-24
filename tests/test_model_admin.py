@@ -70,6 +70,9 @@ class Tables:
                     "notes",
                     "gateway_route",
                     "gateway_model",
+                    "register_id",
+                    "model_version",
+                    "platform",
                 )
             },
         }

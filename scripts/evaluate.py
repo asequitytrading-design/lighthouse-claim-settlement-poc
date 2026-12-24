@@ -93,6 +93,11 @@ def main() -> int:
     try:
         apply_env_overrides(args.env)
         profile = load_runtime_profile(args.profile, logger)
+        from lighthouse_poc.platform.live import live_profile
+
+        profile = live_profile(
+            profile, logger, wait=True
+        )  # the model register (MM8) and models saved in the app, as the CLI
         route = profile.model(args.model)
         mlflow.set_tracking_uri(require(profile.tracking_uri, "mlflow.tracking_uri"))
         if profile.registry_uri:

@@ -1560,10 +1560,14 @@ class AppServices:
         from ..agents.claims_copilot.agent import DEFAULT_MODEL, price_function
         from ..platform.model_admin import catalog_entries
 
-        price = price_function(self.profile)
+        from ..platform.model_register import ModelPolicy
+
+        price, policy = price_function(self.profile), ModelPolicy(self.profile)  # MM8: in enforce, what is allowed
         listed = []
         for entry in catalog_entries(self.profile):
             if not (set(entry.roles) & APP_ROLES) or entry.status not in LISTED_STATUSES:
+                continue
+            if not policy.offered(entry.key, "app"):
                 continue
             if entry.key not in self.profile.models:
                 continue
