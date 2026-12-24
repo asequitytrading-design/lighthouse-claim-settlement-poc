@@ -3,9 +3,9 @@ import { head } from "./a11y";
 import type React from "react";
 import { useAccess } from "./Access";
 import { Advice } from "./Guidance";
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, ReactNode, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Check, ChevronDown, ChevronRight, FlaskConical, GitCompare, Loader2, X } from "lucide-react";
-import { api, errorText, fmt, RunTraces } from "../api";
+import { api, CaseScores, CriterionRate, errorText, EvalRun, EvalRunDetail, fmt, RunTraces } from "../api";
 import { ACTIVE_POLL_MS } from "../lib/poller";
 import { usePolling } from "../lib/usePolling";
 import Page, { Card } from "./Page";
@@ -32,7 +32,7 @@ import { UseCaseRoute } from "./UseCasePage";
 import { DatasetView, UseCasesView } from "./UseCases";
 
 const short = (name?: string) => (name ?? "").split(".").pop() ?? "";
-const ver = (v: any) => (/^\d+$/.test(String(v)) ? `v${v}` : String(v ?? "–"));
+const ver = (v: unknown) => (/^\d+$/.test(String(v)) ? `v${v}` : String(v ?? "–"));
 
 // MLflow-style evaluation runs: runs table -> run (overview, evaluation results, review) and compare.
 export default function Evals({
@@ -118,7 +118,7 @@ export function DatasetsPage({ spec, onRoute }: { spec?: string; onRoute: (p: st
 
 function RunsList({ onOpen, onCompare }: { onOpen: (id: string) => void; onCompare: (ids: string[]) => void }) {
   const { can } = useAccess();
-  const [runs, setRuns] = useState<any[] | null>(null);
+  const [runs, setRuns] = useState<EvalRun[] | null>(null);
   const [total, setTotal] = useState(0);
   const [facets, setFacets] = useState<Record<string, string[]>>({ prompt: [], version: [], model: [], verdict: [] });
   const [error, setError] = useState<unknown>(null);
@@ -298,7 +298,7 @@ function RunsList({ onOpen, onCompare }: { onOpen: (id: string) => void; onCompa
 }
 
 function RunView({ runId, onBack, onReview }: { runId: string; onBack: () => void; onReview: (n: string, v: string, r: string) => void }) {
-  const [data, setData] = useState<any>(null);
+  const [data, setData] = useState<EvalRunDetail | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [tab, setTab] = useState<"overview" | "results" | "review">("results");
   useEffect(() => {
@@ -356,10 +356,10 @@ function RunView({ runId, onBack, onReview }: { runId: string; onBack: () => voi
               </Card>
             ))}
           </div>
-          {data.findings?.length > 0 && (
+          {(data.findings?.length as number) > 0 && (
             <div className="mb-4 space-y-2">
               <div className="text-sm font-medium">What to look at first</div>
-              {data.findings.slice(0, 3).map((f: any) => (
+              {data.findings!.slice(0, 3).map((f) => (
                 <Advice key={f.text} level={f.level}>
                   {f.text}
                 </Advice>
@@ -381,7 +381,7 @@ function RunView({ runId, onBack, onReview }: { runId: string; onBack: () => voi
               <Card className="p-4">
                 <div className="text-sm font-medium mb-3">Pass rate per criterion</div>
                 <div className="space-y-2">
-                  {data.criteria.map((c: any) => (
+                  {data.criteria.map((c) => (
                     <div key={`${c.kind}:${c.criterion}`} className="text-sm">
                       <div className="flex justify-between">
                         <span>
@@ -411,7 +411,7 @@ function RunView({ runId, onBack, onReview }: { runId: string; onBack: () => voi
                         "Prompt scorers chosen",
                         run.scorers
                           ? JSON.parse(run.scorers)
-                              .map((s: any) => (s.version ? `${s.name} v${s.version}` : s.name))
+                              .map((s: { name: string; version?: string | number }) => (s.version ? `${s.name} v${s.version}` : s.name))
                               .join(", ")
                           : "all of the spec",
                       ],
@@ -484,7 +484,7 @@ lighthouse --profile databricks eval --prompt <new version>`}</pre>
   );
 }
 
-function Results({ runId, perCase, criteria }: { runId: string; perCase: any[]; criteria: any[] }) {
+function Results({ runId, perCase, criteria }: { runId: string; perCase: CaseScores[]; criteria: CriterionRate[] }) {
   const [traces, setTraces] = useState<RunTraces | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   // Q6: the traces come from the run's eval.traces job; while it loads, asked again by PF2's rules (a few seconds,
@@ -508,7 +508,9 @@ function Results({ runId, perCase, criteria }: { runId: string; perCase: any[]; 
   useEffect(() => update(), [loading, update]);
   const byCase = useMemo(() => Object.fromEntries((traces?.traces ?? []).map((t) => [t.case_id, t])), [traces]);
   const cols = criteria.map((c) => `${c.kind}_${c.criterion}`);
-  const rows = perCase.length ? perCase : (traces?.traces ?? []).map((t) => ({ case_id: t.case_id, scores: {}, failed: [] }));
+  const rows = perCase.length
+    ? perCase
+    : (traces?.traces ?? []).map((t) => ({ case_id: t.case_id, scores: {}, failed: [] }) as unknown as CaseScores);
   const { visible, control } = usePagination(rows, [runId]);
 
   return (
@@ -550,7 +552,7 @@ function Results({ runId, perCase, criteria }: { runId: string; perCase: any[]; 
           </tr>
         </thead>
         <tbody>
-          {visible.map((row: any) => {
+          {visible.map((row) => {
             const t = byCase[row.case_id];
             const isOpen = open === row.case_id;
             return (
@@ -606,8 +608,8 @@ function Results({ runId, perCase, criteria }: { runId: string; perCase: any[]; 
                             <div className="text-xs text-muted mb-1">Assessments ({t.assessments.length})</div>
                             <div className="space-y-2">
                               {t.assessments
-                                .filter((a: any) => a.value != null || a.rationale)
-                                .map((a: any, i: number) => (
+                                .filter((a) => a.value != null || a.rationale)
+                                .map((a, i: number) => (
                                   <div key={i} className="rounded-lg border border-line bg-panel p-2.5">
                                     <div className="flex items-center justify-between gap-2">
                                       <span className="font-mono text-xs">{a.name}</span>
@@ -651,7 +653,7 @@ function Results({ runId, perCase, criteria }: { runId: string; perCase: any[]; 
   );
 }
 
-function AssessmentValue({ value }: { value: any }) {
+function AssessmentValue({ value }: { value: unknown }) {
   const v = String(value).toLowerCase();
   if (["true", "yes", "pass", "1", "1.0"].includes(v)) return <Badge tone="ok">{String(value)}</Badge>;
   if (["false", "no", "fail", "0", "0.0"].includes(v)) return <Badge tone="bad">{String(value)}</Badge>;
@@ -659,7 +661,7 @@ function AssessmentValue({ value }: { value: any }) {
 }
 
 function Compare({ ids, onBack, onOpen }: { ids: string[]; onBack: () => void; onOpen: (id: string) => void }) {
-  const [runs, setRuns] = useState<any[] | null>(null);
+  const [runs, setRuns] = useState<EvalRunDetail[] | null>(null);
   const [error, setError] = useState<unknown>(null);
   useEffect(() => {
     Promise.all(ids.map((id) => api.evalRun(id)))
@@ -667,11 +669,11 @@ function Compare({ ids, onBack, onOpen }: { ids: string[]; onBack: () => void; o
       .catch((e) => setError(e));
   }, [ids.join(",")]);
   const criteria = useMemo(
-    () => Array.from(new Set((runs ?? []).flatMap((r) => r.criteria.map((c: any) => `${c.kind}:${c.criterion}`)))),
+    () => Array.from(new Set((runs ?? []).flatMap((r) => r.criteria.map((c) => `${c.kind}:${c.criterion}`)))),
     [runs],
   );
-  const caseIds = useMemo(() => Array.from(new Set((runs ?? []).flatMap((r) => r.per_case.map((c: any) => c.case_id)))).sort(), [runs]);
-  const metric = (r: any, k: string) => r.mlflow?.metrics?.[k];
+  const caseIds = useMemo(() => Array.from(new Set((runs ?? []).flatMap((r) => r.per_case.map((c) => c.case_id)))).sort(), [runs]);
+  const metric = (r: EvalRunDetail, k: string) => r.mlflow?.metrics?.[k];
   const cases = usePagination(caseIds, [ids.join(",")]);
 
   return (
@@ -708,16 +710,18 @@ function Compare({ ids, onBack, onOpen }: { ids: string[]; onBack: () => void; o
               </tr>
             </thead>
             <tbody>
-              {[
-                ["Verdict", (r: any) => <Badge tone={verdictTone(r.run.verdict)}>{r.run.verdict}</Badge>],
-                ["Cases", (r: any) => r.run.cases],
-                ["Combined", (r: any) => fmt.pct(r.run.combined_score)],
-                ["Hard gates", (r: any) => fmt.pct(metric(r, "lighthouse/hard_gate_pass_rate"))],
-                ["Rubric", (r: any) => fmt.pct(metric(r, "lighthouse/rubric_score"))],
-                ["Judges", (r: any) => fmt.pct(metric(r, "lighthouse/judge_score"))],
-                ["Golden dataset", (r: any) => r.run.dataset_version],
-                ["Eval spec", (r: any) => r.run.scorer_version],
-              ].map(([label, f]: any) => (
+              {(
+                [
+                  ["Verdict", (r: EvalRunDetail) => <Badge tone={verdictTone(r.run.verdict)}>{r.run.verdict}</Badge>],
+                  ["Cases", (r: EvalRunDetail) => r.run.cases],
+                  ["Combined", (r: EvalRunDetail) => fmt.pct(r.run.combined_score)],
+                  ["Hard gates", (r: EvalRunDetail) => fmt.pct(metric(r, "lighthouse/hard_gate_pass_rate"))],
+                  ["Rubric", (r: EvalRunDetail) => fmt.pct(metric(r, "lighthouse/rubric_score"))],
+                  ["Judges", (r: EvalRunDetail) => fmt.pct(metric(r, "lighthouse/judge_score"))],
+                  ["Golden dataset", (r: EvalRunDetail) => r.run.dataset_version],
+                  ["Eval spec", (r: EvalRunDetail) => r.run.scorer_version],
+                ] as [string, (r: EvalRunDetail) => ReactNode][]
+              ).map(([label, f]) => (
                 <tr key={label} className="border-t border-line">
                   <td className="px-4 py-2 text-muted">{label}</td>
                   {runs.map((r) => (
@@ -738,7 +742,7 @@ function Compare({ ids, onBack, onOpen }: { ids: string[]; onBack: () => void; o
                     <Badge>{c.split(":")[0]}</Badge> {c.split(":")[1]}
                   </td>
                   {runs.map((r) => {
-                    const x = r.criteria.find((y: any) => `${y.kind}:${y.criterion}` === c);
+                    const x = r.criteria.find((y) => `${y.kind}:${y.criterion}` === c);
                     return (
                       <td key={r.run.run_id} className="px-4 py-2">
                         {x ? fmt.pct(x.pass_rate ?? x.mean_score) : "–"}
@@ -756,7 +760,7 @@ function Compare({ ids, onBack, onOpen }: { ids: string[]; onBack: () => void; o
                 <tr key={id} className="border-t border-line">
                   <td className="px-4 py-2 font-medium">{id}</td>
                   {runs.map((r) => {
-                    const x = r.per_case.find((y: any) => y.case_id === id);
+                    const x = r.per_case.find((y) => y.case_id === id);
                     return (
                       <td key={r.run.run_id} className="px-4 py-2">
                         {x ? (

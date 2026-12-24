@@ -53,7 +53,7 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 | X-100 | `PromptRegistry.tsx` split by view, data loading in hooks | Lead | done #261 | `refactor/x-100-prompt-registry-split` | 2026-12-24 | Design review 2026-12-23. Part 1 of the component split; only code moves (X-129 to X-132 are the other parts) | P2 | web |
 | X-129 | `UseCases.tsx` split by view, data loading in hooks | Lead | done #263 | `refactor/x-129-use-cases-split` | 2026-12-24 | Part 2 of X-100; only code moves | P2 | web |
 | X-130 | `AccessPages.tsx` split by view, data loading in hooks | Lead | done #264 | `refactor/x-130-access-pages-split` | 2026-12-24 | Part 3 of X-100; only code moves | P2 | web |
-| X-131 | Fewer `any` types in `Evals.tsx` and `Dashboard.tsx` | Lead | open | – | 2026-12-24 | Part 4 of X-100; types only, no change in behaviour | P2 | web |
+| X-131 | Fewer `any` types in `Evals.tsx` and `Dashboard.tsx` | Lead | done #266 | `refactor/x-131-evals-dashboard-types` | 2026-12-24 | Part 4 of X-100; types only, no change in behaviour | P2 | web |
 | X-132 | Fewer `any` types in `api.ts` | Lead | done #265 | `refactor/x-132-api-types` | 2026-12-24 | Part 5 of X-100; after #251 (MM10 changes `api.ts`) | P2 | web |
 | PF8 | Access store on Lakebase (sessions, principals, bindings, audit) | TL | open | – | 2026-12-23 | ADR-047; gate of PD-5 met on 2026-12-23 (numbers in the log entry of X-113): can start; claim the next free revision and coupling-map version when started (0036 and 1.24.0 are passed) | P0 | core |
 | PF9 | Before/after benchmark on the client's workspace (probe, app service principal's query history) | Lead | open | – | 2026-12-20 | After PF0 in a hand-over zip; again after PF1-PF6; decides PF8 | P0 | docs |
