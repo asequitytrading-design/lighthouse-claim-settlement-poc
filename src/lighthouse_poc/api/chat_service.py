@@ -8,6 +8,7 @@ from starlette.concurrency import run_in_threadpool
 from ..sessions.store import Message, _now
 from .part import Part
 
+# how often a quiet chat turn's job is asked whether it is still there (X-83)
 JOB_ASKED_QUEUED, JOB_ASKED = 1.0, 2.0
 
 

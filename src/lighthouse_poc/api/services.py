@@ -1,13 +1,10 @@
-"""Services behind the demo API (no HTTP here): chat, playground, models, usage, evals, health.
+"""Services behind the API (no HTTP here). ``AppServices`` is the composition root: it holds what is shared (profile,
+settings, stores, SQL, jobs, registry, evaluations) and builds one part per area (X-116 to X-119): ``chats``,
+``playgrounds``, ``catalog`` (use cases, datasets, evaluation options), ``studio``, ``dashboards``, ``status`` and
+``live_config``. A part reaches the shared things through ``self.app``.
 
-The Prompt Registry (api/registry.py) and evaluation runs (api/evaluations.py) are separate
-services injected here; the usage dashboard aggregates in api/usage_dashboard.py.
-
-Usage attribution: every chat turn runs inside tracked_run (activity `app`, use case from
-settings), so the dashboard shows the calls per model like any other application. Chat turns
-still use the process-wide tracker (ADR-015) and are serialised with one lock until they move to
-the worker (Q11). Playground runs are ``playground.run`` jobs (Q7, ``lighthouse_poc.playground_jobs``):
-each tags its calls with a tracker kept to its own thread, so many run at once without the lock.
+The Prompt Registry (api/registry.py) and evaluation runs (api/evaluations.py) are separate services injected here.
+Chat turns and Playground runs are background jobs (``chat.turn``, ``playground.run``).
 """
 
 from __future__ import annotations
@@ -20,19 +17,19 @@ from typing import Any, Callable
 from ..config import Profile, workspace_host
 from ..platform.usage_recorder import FlushResult, UsageRecorder
 from ..sessions.store import SessionStore
-from .settings import AppSettings
-from .warehouse import Warehouse
+from .chat_service import ChatService
 from .config_service import LiveConfigService
-from .status_service import StatusService
 from .dashboard_service import DashboardService
-from .studio_service import StudioService
-from .use_case_service import UseCaseService
 from .playground_service import PlaygroundService
 from .playground_service import _RUN_FIELDS
-from .chat_service import ChatService
+from .settings import AppSettings
+from .status_service import StatusService
+from .studio_service import StudioService
+from .use_case_service import UseCaseService
+from .warehouse import Warehouse
+
 
 APP_ROLES = {"app"}
-# how often a quiet chat turn's job is asked whether it is still there (X-83)
 LISTED_STATUSES = {"approved", "candidate"}
 TRACE_RUNS = 200  # the latest evaluation runs whose experiments are searched for traces, and whose traces are placed
 
@@ -85,7 +82,7 @@ class AppServices:
         self.catalog = UseCaseService(self)
         self.playgrounds = PlaygroundService(self, cases)
         self.chats = ChatService(self, copilot_factory)
-        self._lock = threading.Lock()  # one tracked turn at a time (see module doc)
+        self._lock = threading.Lock()  # guards rebuilding the agents and applying new settings
         self._jobs_lock = threading.RLock()  # job_service and job_feed are built once (job_feed builds job_service)
         self.host = host or workspace_host(profile, required=False)
         self._registry_service, self._evaluations = registry_service, evaluations
