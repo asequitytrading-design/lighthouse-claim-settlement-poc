@@ -9,4 +9,4 @@ Moved to `docs/ledger/` on 2026-12-20 (X-60), so a session reads a few kilobytes
 - `docs/ledger/log/`: the Progress log, one file per entry
 - `docs/ledger/archive/`: closed board rows and the ledger before the split
 
-Quick view: `python3 scripts/ledger.py status --role <Lead|TL|SDE3>`.
+Quick view: `python3 scripts/ledger.py status --role <Lead|TL|SDE3|DevOpsTL|DevOps|FSDTL|FSD>`.

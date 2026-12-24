@@ -234,7 +234,7 @@ Sizes: S up to 1 developer day, M 2-3 developer days.
 | MM4 | Evidence view per prompt and per case | SDE3 | M | MM2, MM9, MM11 (built on the API above, beside MM3; MM3 is merged first) |
 | MM5 | Decision, switch and rollback | TL | M | MM3, X-80, X-89, X-91 |
 | MM6 | Finish the page: progress, reminders, retire, KPI | SDE3 | S | MM4, MM5 |
-| MM7 | Later: gradual traffic through Kong | not assigned | – | MM5, AG1 |
+| MM7 | Later: gradual traffic through Kong | DevOps | – | MM5, AG13 |
 
 Who works in which file, and when, is in `docs/plan-model-management.md`.
 

@@ -13,7 +13,7 @@ right thing without asking.
 
 ## Stage 1: understand
 
-1. **Role** as in `.claude/skills/role.md`. The Lead and the TL plan. The SDE3 may brainstorm and draft; the Lead or the TL
+1. **Role** as in `.claude/skills/role.md`. The Lead and the TL plan. The other roles may brainstorm and draft; the Lead or the TL
    finalises. The Lead sets owners and priorities: a TL's plan proposes them and the Lead confirms them by merging.
 2. **Up to date.** `git fetch`. In a clone: clean `dev`, pulled. In a worktree where `dev` is checked out elsewhere: a new
    branch from `origin/dev`. Never touch another checkout.
