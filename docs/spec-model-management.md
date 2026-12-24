@@ -1,6 +1,6 @@
 # Spec: Model management: approve, use and replace models (MM)
 
-**Status:** planned 2026-12-23 (product owner: the Lead); **MM1 built (#223)**; **MM8 built locally 2026-12-23 (#232)**; **MM2 built (#225)**; **MM13 built locally 2026-12-24 (#257)**; **MM10 built (#251)**; **MM3 built 2026-12-24 (#262)**. **Part A** adds what comes before a model is used: a register of
+**Status:** planned 2026-12-23 (product owner: the Lead); **MM1 built (#223)**; **MM8 built locally 2026-12-23 (#232)**; **MM2 built (#225)**; **MM13 built locally 2026-12-24 (#257)**; **MM10 built (#251)**; **MM3 built 2026-12-24 (#262)**; **MM5 built 2026-12-24 (#271)**. **Part A** adds what comes before a model is used: a register of
 allowed models, CSV import, an assessment and the decision of a model council. **Part B** makes the preview *Model
 Management → Upgrade readiness* (X-4, sample data) real. Builds on ADR-041 (models edited in the Catalog), ADR-009
 (evidence-bound approval), ADR-037 (retire, `/impact`) and the background jobs (`docs/spec-async-jobs.md`). Order, waves and
@@ -475,6 +475,17 @@ the switch and with the old one after the rollback (needs X-89, on the local sta
 
 **Done when:** on the local stack an agent's chat really moves to the replacement after approval and switch, and back
 after rollback, and the audit shows who decided, switched and rolled back.
+
+**As built (#271).** Routes: `POST …/items/{prompt}/decision {decision: approved|rejected, rationale}` (`prompt.version.approve` or
+`.reject`, checked on the prompt version; the person who started the upgrade counts as its author, so the organization's
+self-approval setting decides whether they may approve, and a self-approval is recorded on the item); `GET …/switch/impact`,
+`POST …/switch`, `GET …/rollback/impact`, `POST …/rollback` (`agent.edit` on every agent that changes, and own-level `agent.edit`
+for a prompt with no agent, so a reviewer decides but never switches). An item shows `decided` (who, when, reason,
+self-approved) and `can.decide/switch/rollback` from the person's permissions and the item's state. A switch with no agent
+only records that the replacement is in use. The agents' new versions and the item's switch are one list of statements
+(`execute_all`): on Postgres one transaction, so a failed write changes no agent. After a switch the agents' releases and the
+gateway are refreshed like after an edit on the Agents page. The state `rolled_back` ends the item; evaluating it again is a
+new evaluation, not a new switch.
 
 ### MM6: finish the page
 

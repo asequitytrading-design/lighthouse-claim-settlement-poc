@@ -1839,7 +1839,21 @@ differ in the model and in nothing else.
 - **No prompt or answer text** is stored: IDs, versions, digests and numbers only.
 
 **Consequences.** MM3 has no page: the evidence view (MM4) builds on the answer of `GET /api/platform/model-upgrades/{id}`;
-`cases` (better, same, worse per case) is `null` until MM4 fills it in, and `can.decide`, `can.switch` and `can.rollback` are
-false until MM5. An upgrade is read as the person who asks, so a colleague sees the runs but opens the evaluation jobs only as
+`cases` (better, same, worse per case) is `null` until MM4 fills it in. An upgrade is read as the person who asks, so a colleague sees the runs but opens the evaluation jobs only as
 far as the job list allows.
+
+**MM5 amendment (decision, switch, rollback; no new ADR).**
+- **The decision belongs to the item, never to the prompt** (MM-D5): rejecting a replacement leaves the prompt's own decision and
+  `@champion` as they were. It rests on the evidence checks of a release decision (X-91, X-80) run on the candidate run, and needs
+  a reason of 5 to 1000 characters. It is refused while the item is `evaluating`, `failed` or `outdated`. The starter of the
+  upgrade counts as author of the choice, so `self_approval: blocked` stops them approving it.
+- **Switch = new agent versions** (MM-D8): every agent of the prompt in the organization that runs on the old model (or follows
+  it as the app's default) gets one new version with the replacement; its row, the new version and the item's `switched_at`
+  are written in one list of statements, so a failure changes no agent. `agent.edit` is checked on each agent before anything is
+  written; one refusal stops the whole switch.
+- **Rollback** gives the same agents their previous model (or "follows the default") as one more version each. It is refused,
+  with the reason, once the old model is retired or an agent was changed by hand after the switch; an agent that is retired
+  or gone is skipped. One decision, switch or rollback runs at a time per process; the item's conditional updates
+  (`switched_at IS NULL`) keep a second one from recording twice.
+- The upgrade is `done` when every item is switched or rejected.
 
