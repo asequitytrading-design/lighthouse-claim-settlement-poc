@@ -629,6 +629,12 @@ client's workspace is measured with PF9 (same script, profile with the Lakebase 
 |---|---|---|---|---|---|
 | Size of the use case component | Lines in the largest file of the use case and dataset pages | lines | `wc -l apps/lighthouse_demo/web/src/components/{UseCases.tsx,usecases/*}` | baseline 1,823; target under 500, actual 449 | Lead |
 
+## Web component split (X-130)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Size of the access pages component | Lines in the largest file of the access and organization pages | lines | `wc -l apps/lighthouse_demo/web/src/components/{AccessPages.tsx,accessPages/*}` | baseline 1,537; target under 500, actual 335 or less | Lead |
+
 ## Saved cases follow the organization (X-126)
 
 | KPI | Definition | Unit | Collection point | Baseline / target | Owner |
