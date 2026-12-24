@@ -12,12 +12,15 @@ each tags its calls with a tracker kept to its own thread, so many run at once w
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import threading
 import time
 from dataclasses import dataclass
-from typing import Any, Callable, Iterator
+from typing import Any, AsyncIterator, Callable, Iterator
+
+from starlette.concurrency import run_in_threadpool
 
 from ..config import Profile, workspace_host
 from ..platform.usage_recorder import FlushResult, UsageRecorder, tracked_run
@@ -31,6 +34,8 @@ from contextlib import contextmanager
 from .. import telemetry
 
 APP_ROLES = {"app"}
+# how often a quiet chat turn's job is asked whether it is still there (X-83)
+JOB_ASKED_QUEUED, JOB_ASKED = 1.0, 2.0
 LISTED_STATUSES = {"approved", "candidate"}
 STUDIO_SCORER_PROMPT = "studio_scorer_draft"  # also its evaluation spec
 STUDIO_DATASET_PROMPT = "studio_dataset_draft"
@@ -164,7 +169,8 @@ class AppServices:
         owner: tuple[str | None, str | None] = (None, None),
         viewer: tuple[str | None, str | None] = (None, None),
     ) -> Iterator[dict]:
-        """One agent turn as event dicts (session, model_call, tool_call, ..., answer, usage, done).
+        """Start one agent turn: the events up to ``turn``, or an ``error`` that says why none was started. The
+        rest of the reply comes from ``follow_turn`` (session, turn, model_call, ..., answer, usage, done).
         The agent comes from the Agent Registry; this app runs the agents whose runtime it has."""
         from ..platform.agent_registry import DEFAULT_AGENT_ID
 
@@ -209,8 +215,7 @@ class AppServices:
         self.store.append(session.session_id, Message("user", message, _now()))
         yield {"type": "session", "session_id": session.session_id, "title": session.title}
         started = self.start_turn(session, agent_id, message, model, before, (principal_id, org_id))
-        yield {"type": "turn", "job_id": started}
-        yield from self.follow_turn(started)
+        yield {"type": "turn", "job_id": started}  # the route goes on with follow_turn (X-83)
 
     def start_turn(self, session, agent_id: str, message: str, model: str | None, before: int, owner) -> str:
         """Queue the turn as a ``chat.turn`` job (Q11) and mark it waiting in the conversation; its job ID. A refusal
@@ -232,29 +237,51 @@ class AppServices:
         self.wake_worker()
         return enqueued.job.job_id
 
-    def follow_turn(self, turn_id: str, after: int = 0, *, pause: float = 0.15, limit: float = 900.0) -> Iterator[dict]:
+    async def follow_turn(
+        self, turn_id: str, after: int = 0, *, pause: float = 0.15, slowest: float = 0.75, limit: float = 900.0
+    ) -> AsyncIterator[dict]:
         """The turn's events from the conversation store as they come (Q11), until it ended. The person may leave at
-        any moment: the turn goes on in the worker, and the conversation shows it when they come back."""
-        deadline = time.monotonic() + limit
-        while time.monotonic() < deadline:
-            turn = self.store.turn(turn_id, after)
-            for event in turn.events if turn else []:
+        any moment: the turn goes on in the worker, and the conversation shows it when they come back.
+
+        Waiting holds no thread (X-83): only a read of the store or the job does, for as long as it takes. While
+        nothing comes the reads slow down to ``slowest``, and the turn's job is asked whether it is still there."""
+        clock = time.monotonic
+        deadline, wait, ask_job_at = clock() + limit, pause, clock()
+        while clock() < deadline:
+            turn = await run_in_threadpool(self.store.turn, turn_id, after)
+            events = turn.events if turn else []
+            for event in events:
                 after = event["seq"]
                 yield event
             if turn is not None and not turn.open:
                 return
-            if turn is None or turn.status == "queued":
-                job = self._job_state(turn_id)  # ended before the worker wrote anything
-                if job is not None and job.status.value == "cancelled":  # Stop while it waited
-                    if turn is not None:
-                        self.store.set_turn_status(turn_id, "stopped")
-                    yield {"type": "stopped", "message": "Stopped: no answer was saved."}
+            if events:
+                wait = pause
+            elif clock() >= ask_job_at:
+                ask_job_at = clock() + (JOB_ASKED_QUEUED if turn is None or turn.status == "queued" else JOB_ASKED)
+                ending = await run_in_threadpool(self._turn_without_worker, turn_id, after)
+                if ending is not None:
+                    yield ending
                     return
-                if job is not None and not job.status.open:  # refused in the worker
-                    yield {"type": "error", "category": "turn_failed", "message": "The reply could not be made."}
-                    return
-            time.sleep(pause)
+            await asyncio.sleep(wait)
+            wait = min(wait * 1.5, slowest)
         yield {"type": "error", "category": "turn_slow", "message": "Still running: open the conversation later."}
+
+    def _turn_without_worker(self, turn_id: str, after: int) -> dict | None:
+        """How to end a turn whose job is over though nothing closed it (cancelled while it waited, refused, or a
+        worker that could not write it down); None while the job runs or the turn has something left to read."""
+        job = self._job_state(turn_id)
+        if job is None or job.status.open:
+            return None
+        turn = self.store.turn(turn_id, after)  # the worker writes the turn before it finishes the job
+        if turn is not None and (turn.events or not turn.open):
+            return None
+        stopped = job.status.value == "cancelled"
+        if turn is not None:
+            self.store.set_turn_status(turn_id, "stopped" if stopped else "failed")
+        if stopped:
+            return {"type": "stopped", "message": "Stopped: no answer was saved."}
+        return {"type": "error", "category": "turn_failed", "message": "The reply could not be made."}
 
     def _job_state(self, job_id: str):
         with self.job_service.store.transaction() as tx:

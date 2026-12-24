@@ -59,6 +59,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi import Path as PathParam
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
+from starlette.concurrency import iterate_in_threadpool
 
 from ..access.model import DEFAULT_ORG_ID, EDIT, FULL, OUTSIDE
 from ..exceptions import (
@@ -169,14 +170,26 @@ class PlaygroundRequest(BaseModel):
     system: str | None = Field(default=None, max_length=8000)
 
 
-def _sse(events, logger: logging.Logger | None = None) -> Any:
+async def _chat_events(services, started):
+    """A new turn's events: what started it, then the reply as the worker writes it (X-83)."""
+    turn_id = None
+    async for event in iterate_in_threadpool(started):  # storing the message and queueing the turn block
+        if event.get("type") == "turn":
+            turn_id = event["job_id"]
+        yield event
+    if turn_id is not None:
+        async for event in services.follow_turn(turn_id):
+            yield event
+
+
+async def _sse(events, logger: logging.Logger | None = None) -> Any:
     """Server-Sent Events; error events (and a failure mid-stream) become catalogued notices."""
 
     def frame(event: dict) -> str:
         return f"event: {event.get('type', 'message')}\ndata: {json.dumps(event, default=str)}\n\n"
 
     try:
-        for event in events:
+        async for event in events:
             if event.get("type") == "error":
                 notice = chat_error_event(
                     CATALOG,
@@ -358,18 +371,16 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     @app.post("/api/chat")
     def chat(request: ChatRequest, http: Request):
         services.refresh_config(background=True)
+        started = services.chat(
+            request.message,
+            request.model,
+            request.session_id,
+            request.agent_id,
+            owner=_owner(http),
+            viewer=_viewer(http),
+        )
         return StreamingResponse(
-            _sse(
-                services.chat(
-                    request.message,
-                    request.model,
-                    request.session_id,
-                    request.agent_id,
-                    owner=_owner(http),
-                    viewer=_viewer(http),
-                ),
-                log,
-            ),
+            _sse(_chat_events(services, started), log),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
