@@ -293,7 +293,7 @@ export function ModelsPage({ route = [], onRoute, go }: { route?: string[]; onRo
           The model council decides on proposed models here, with the assessment and its scorecard. It comes next.
         </Card>
       ) : (
-        <ModelUpgrade go={go} />
+        <ModelUpgrade go={go} model={route[1]} onModel={(k) => onRoute?.(["upgrade", k])} />
       )}
     </Page>
   );

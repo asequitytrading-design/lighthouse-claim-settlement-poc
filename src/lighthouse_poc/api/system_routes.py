@@ -356,6 +356,10 @@ def install_system(web):
 
     install_model_assessments(app, services, log)  # parameters and assessments of models (MM10)
 
+    from .model_dependents import install_model_dependents
+
+    install_model_dependents(app, services, log)  # who depends on a model (MM2)
+
     from .gateway_connection import can_configure, install_gateway_connection
 
     install_gateway_connection(app, services, log)  # AI Gateway, Kong connection (ADR-042)

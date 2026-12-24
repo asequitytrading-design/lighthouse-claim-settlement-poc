@@ -141,6 +141,7 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("PUT", "/api/platform/models/{key}/notice"): SIGNED_IN,  # the endpoint checks model.catalog.edit in Platform Team
     ("DELETE", "/api/platform/models/{key}/notice"): SIGNED_IN,
     ("GET", "/api/platform/models/{key}/notice/impact"): SIGNED_IN,
+    ("GET", "/api/platform/models/{key}/dependents"): _r("registry.view"),  # rows filtered by organization (MM2)
     ("GET", "/api/platform/gateway"): _r("dashboard.view"),
     (
         "GET",
