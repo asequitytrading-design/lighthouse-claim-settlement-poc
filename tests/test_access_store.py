@@ -185,3 +185,31 @@ def test_seed_pack_seeds_orgs_but_never_people_sessions_or_audit():
     assert {"organization", "idp_group_mapping", "org_resource"} <= seeded
     assert not {"principal", "principal_identity", "role_binding", "auth_session", "access_audit"} & seeded
     assert {"issuer", "owner_principal_id", "reviewer_principal_id"} <= PERSON_FIELDS
+
+
+class _Result:
+    def __init__(self, rows=None, rowcount=-1):
+        self._rows, self.rowcount, self.returns_rows = rows, rowcount, rows is not None
+
+    def mappings(self):
+        return self
+
+    def first(self):
+        return self._rows[0] if self._rows else None
+
+
+@pytest.mark.parametrize(
+    ("result", "expected"),
+    [
+        (_Result(rowcount=1), 1),  # Postgres
+        (_Result(rowcount=0), 0),
+        (_Result(rows=[{"num_affected_rows": 0}]), 0),  # a Databricks SQL warehouse answers a write with its counts
+        (_Result(rows=[{"num_affected_rows": 2}]), 2),
+        (_Result(rowcount=-1), None),  # the database does not say
+        (_Result(rows=[{}]), None),
+    ],
+)
+def test_the_number_of_rows_a_write_changed(result, expected):
+    from lighthouse_poc.platform.dialect import changed_rows
+
+    assert changed_rows(result) == expected

@@ -8,6 +8,7 @@ from ..config import ModelRoute, Profile
 from ..exceptions import ConfigurationError
 from ..gateway import GatewayChatClient, GatewayEmbeddingClient, build_auth
 from .connection import WarehouseEngineFactory
+from .dialect import changed_rows
 from .naming import PlatformNames
 from ..telemetry import instrument_engine
 
@@ -56,9 +57,9 @@ def platform_sql(profile: Profile, logger: logging.Logger):
         with connect() as connection:
             return [dict(r._mapping) for r in connection.execute(text(sql.replace(":", "\\:")))]
 
-    def execute(sql: str) -> None:
+    def execute(sql: str) -> int | None:
         with connect() as connection:
-            connection.execute(text(sql.replace(":", "\\:")))
+            return changed_rows(connection.execute(text(sql.replace(":", "\\:"))))
 
     return query, execute
 
