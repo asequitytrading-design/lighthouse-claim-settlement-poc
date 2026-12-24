@@ -186,7 +186,8 @@ SCAN = (
     ),
     (
         re.compile(
-            rb"docs/ledger|work board|spec-workspace|docs/spec-|\bSDE3\b|\bDevOpsTL\b|team workflow|engineering-guide", re.IGNORECASE
+            rb"docs/ledger|work board|spec-workspace|docs/spec-|\bSDE3\b|\bDevOpsTL\b|team workflow|engineering-guide",
+            re.IGNORECASE,
         ),
         "internal planning reference",
     ),
