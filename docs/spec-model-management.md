@@ -1,6 +1,6 @@
 # Spec: Model management: approve, use and replace models (MM)
 
-**Status:** planned 2026-12-23 (product owner: the Lead); **MM1 built (#223)**; **MM8 built locally 2026-12-23 (#232)**. **Part A** adds what comes before a model is used: a register of
+**Status:** planned 2026-12-23 (product owner: the Lead); **MM1 built (#223)**; **MM8 built locally 2026-12-23 (#232)**; **MM2 built locally 2026-12-24 (#225)**. **Part A** adds what comes before a model is used: a register of
 allowed models, CSV import, an assessment and the decision of a model council. **Part B** makes the preview *Model
 Management → Upgrade readiness* (X-4, sample data) real. Builds on ADR-041 (models edited in the Catalog), ADR-009
 (evidence-bound approval), ADR-037 (retire, `/impact`) and the background jobs (`docs/spec-async-jobs.md`). Order, waves and
@@ -280,6 +280,22 @@ agree; Postgres test of the new named queries.
 
 **Done when:** for any model of the catalog the page lists what depends on it for the signed-in person, and retiring is
 refused for exactly the reasons listed.
+
+**As built (MM2, #225):**
+- `platform/model_dependents.py` (`ModelDependents`); `why_not_retire`, the retire refusal and `/impact` read its rows
+  (`blocks_retire`), so the page and the refusal agree. What blocks is unchanged: the default models (app setting, environment
+  default, default judge) and agents with the model as their own model or judge. An agent that follows the default is listed and
+  is stopped by the default's own row; saved configurations are an effect of retiring (they stop running), not a refusal.
+- The embeddings model of the knowledge index is listed (with the MM-D7 note) but, as before, does not stop retiring.
+- Published prompts are read only together with the agent registry (the agent says whose a release is): an unreadable registry
+  names both parts as missing; retiring is refused on it (503).
+- Owners are shown by display name from the access store, else the agent's team; never an e-mail.
+- A published prompt the person may not see (ADR-043: owner, shares, `prompt.view.all`) is counted but sent without its name,
+  version, agent or owner (`prompt_hidden`); the page shows *prompt not shared* without *Open*.
+- An agent without a judge of its own is not listed under the default judge (one without a model is listed under the default
+  model, as it follows it); the default judge's own row stops the retire, so nothing is retired under it.
+- Retiring is refused (503) only while the agents cannot be read; unread configurations or published prompts are said in the
+  retire question (`/impact` effects).
 
 ### MM8: model register
 

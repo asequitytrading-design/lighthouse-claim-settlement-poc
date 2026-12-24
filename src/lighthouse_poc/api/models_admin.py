@@ -20,6 +20,7 @@ from fastapi import Path as PathParam
 from ..impact import Impact, count
 from ..platform.model_admin import RETIRED, ModelInvalid, catalog_entries, model_from_form, why_not_retire
 from ..platform.model_catalog import STATUSES, TASKS
+from ..platform.model_dependents import AGENTS, CONFIGURATION, CONFIGURATIONS, PUBLISHED_PROMPTS, Found, retire_refusal
 from ..platform.pricing import PRICE_SOURCES
 from .person import person_name
 from .platform_scope import allowed_for_all, record_for_all, require_for_all
@@ -30,6 +31,8 @@ KEY = PathParam(max_length=100, pattern=r"^[A-Za-z0-9_.\-]+$")
 
 
 def install_models_admin(app: FastAPI, services, log: logging.Logger) -> None:
+    from .model_dependents import model_dependents  # that module uses this one's EDIT and KEY
+
     saving = threading.Lock()  # one save at a time, so each version follows the one before it
 
     @app.get("/api/platform/models")
@@ -73,15 +76,17 @@ def install_models_admin(app: FastAPI, services, log: logging.Logger) -> None:
     def defaults() -> tuple[str, ...]:
         return services.config.default_model, services.profile.default_app_model, services.profile.default_judge_model
 
-    def refuse_in_use(key: str) -> None:
-        agents, registry = services.fresh_agents()
-        if registry.get("source") != "registry":
+    def refuse_in_use(key: str) -> Found:
+        """What uses the model, read now; refused for exactly the rows *Who depends on it* marks (MM2)."""
+        found = model_dependents(services, log, fresh=True).of(key)
+        if AGENTS in found.missing:
             raise HTTPException(
                 503,
                 "The agents that use this model could not be read, so it was not retired. Please try again in a minute.",
             )
-        if reason := why_not_retire(key, defaults(), agents):
+        if reason := retire_refusal(key, found.rows):
             raise HTTPException(409, reason)
+        return found
 
     def save(request: Request, body: dict | None, key: str | None) -> dict:
         """``body`` None: retire the model and keep everything else."""
@@ -134,17 +139,20 @@ def install_models_admin(app: FastAPI, services, log: logging.Logger) -> None:
         require_for_all(request, EDIT)
         found = Impact()
         try:
-            refuse_in_use(key)
+            uses = refuse_in_use(key)
         except HTTPException as exc:
             if exc.status_code != 409:
                 raise
             found.blockers.append(f"The model {exc.detail}".rstrip("."))
-        if not found.blockers and services.eval_configs is not None:
-            used = services.eval_configs.using_model(key)
-            if used:
-                found.effects.append(
-                    f"{count(used, 'saved configuration')} use{'s' if used == 1 else ''} it and can no longer run."
-                )
+            return found.as_dict()
+        if CONFIGURATIONS in uses.missing:
+            found.effects.append("The saved configurations could not be read: some may use it and stop running.")
+        elif used := uses.counts()[CONFIGURATION]:
+            found.effects.append(
+                f"{count(used, 'saved configuration')} use{'s' if used == 1 else ''} it and can no longer run."
+            )
+        if PUBLISHED_PROMPTS in uses.missing:  # said, as the page says it (MM2 review)
+            found.effects.append("The published prompts could not be read: some may have been approved on this model.")
         return found.as_dict()
 
     @app.post("/api/platform/models/{key}/retire")
