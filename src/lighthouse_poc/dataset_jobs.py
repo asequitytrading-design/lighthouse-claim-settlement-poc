@@ -104,7 +104,7 @@ class SeedJob(BaseModel):
 # ------------------------------------------------------------------ what the worker builds (test seams)
 def platform_sql(profile: Any, logger: logging.Logger):
     """(query, execute) on the platform tables, one engine per profile (as the platform operations', Q10)."""
-    from .platform.ops_jobs import _once
+    from .platform.ops_jobs import once_per_profile
 
     def build():
         from sqlalchemy import text
@@ -123,7 +123,7 @@ def platform_sql(profile: Any, logger: logging.Logger):
 
         return query, execute
 
-    return _once(profile, "platform_sql", build)
+    return once_per_profile(profile, "platform_sql", build)
 
 
 def dataset_store(profile: Any, logger: logging.Logger, experiment_id: str | None, org_id: str):
@@ -146,10 +146,12 @@ def dataset_store(profile: Any, logger: logging.Logger, experiment_id: str | Non
 def access_admin(profile: Any, logger: logging.Logger):
     """The access runtime on the platform tables, for people imports (its checks are the API's)."""
     from .access.runtime import AccessRuntime
-    from .platform.ops_jobs import _once
+    from .platform.ops_jobs import once_per_profile
 
-    sql = platform_sql(profile, logger)  # built first: ``_once`` holds one lock, so it is never called inside a build
-    return _once(profile, "access_runtime", lambda: AccessRuntime.build(profile, lambda: sql, logger))
+    sql = platform_sql(
+        profile, logger
+    )  # built first: ``once_per_profile`` holds one lock, so it is never called inside a build
+    return once_per_profile(profile, "access_runtime", lambda: AccessRuntime.build(profile, lambda: sql, logger))
 
 
 def _go(ctx: JobContext) -> None:

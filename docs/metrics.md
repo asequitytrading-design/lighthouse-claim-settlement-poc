@@ -605,3 +605,12 @@ client's workspace is measured with PF9 (same script, profile with the Lakebase 
 | Claims wording in shared agent tools | Lines of the shared Databricks and MCP tool modules that name a line of business | count | `tests/test_copilot_behaviour.py` | target 0 | Lead |
 | Size of the API's service class | Lines in `api/services.py` | lines | `wc -l src/lighthouse_poc/api/services.py` | baseline 2,277; target under 500 after X-119, actual 607 (the shared properties stay) | Lead |
 | Size of the API's app factory | Lines in `api/app.py` | lines | `wc -l src/lighthouse_poc/api/app.py` | baseline 1,683; target under 400 after X-123, actual 291 | Lead |
+
+## Design review cleanups (X-95 to X-99)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Library imports of the CLI | Modules outside the CLI that import it (the notebook helper excepted) | count | `lint-imports`, contract `library-never-imports-cli` | baseline 5, target 0 | Lead |
+| Adapter name checks | Branches on an evaluation adapter's name | count | `grep -rnE "\.adapter (==\|!=)" src` | baseline 9, target 0 | Lead |
+| Dialect name checks | Comparisons with a dialect's name outside `platform/dialect.py` and the engine factory | count | `tests/test_dialect_only.py` | baseline 16, target 0 | Lead |
+| Known differences between the access stores | Contract cases one store fails | count | `tests/test_access_store_contract.py` (strict xfail) | 1 (a move someone else already made), target 0 | Lead |

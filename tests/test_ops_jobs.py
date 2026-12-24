@@ -233,9 +233,9 @@ def test_what_a_round_needs_is_built_again_for_a_new_profile_and_the_old_entry_i
         return object()
 
     first, second = SimpleNamespace(), SimpleNamespace()
-    a = ops_jobs._once(first, "gateway", build)
-    assert ops_jobs._once(first, "gateway", build) is a and len(builds) == 1  # kept for the same profile
-    b = ops_jobs._once(second, "gateway", build)  # the app saved new settings: a new profile object
+    a = ops_jobs.once_per_profile(first, "gateway", build)
+    assert ops_jobs.once_per_profile(first, "gateway", build) is a and len(builds) == 1  # kept for the same profile
+    b = ops_jobs.once_per_profile(second, "gateway", build)  # the app saved new settings: a new profile object
     assert b is not a and len(builds) == 2
     assert list(ops_jobs._built) == ["gateway"] and ops_jobs._built["gateway"][0] is second  # the old one is gone
 

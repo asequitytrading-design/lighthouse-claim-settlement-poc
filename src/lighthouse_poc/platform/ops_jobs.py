@@ -37,7 +37,7 @@ _lock = threading.Lock()
 _built: dict[str, tuple[Any, Any]] = {}  # purpose -> (the profile it was built for, what was built)
 
 
-def _once(profile: Any, what: str, build: Callable[[], Any]) -> Any:
+def once_per_profile(profile: Any, what: str, build: Callable[[], Any]) -> Any:
     """``build()`` once per purpose for the profile in use. The entry keeps the profile itself and is compared with
     ``is``, so a different profile object (another process setup, a test) builds anew and the old entry is dropped (an
     ``id`` could be reused by another object). Settings saved in the app do not need a rebuild: ``live_profile`` keeps
@@ -59,7 +59,7 @@ def gateway_check_every(profile: Any) -> float:
 def gateway_check(profile: Any, logger: logging.Logger) -> dict[str, int]:
     from .gateway_agents import gateway_agents_from_profile
 
-    gateway = _once(profile, "gateway", lambda: gateway_agents_from_profile(profile, logger))
+    gateway = once_per_profile(profile, "gateway", lambda: gateway_agents_from_profile(profile, logger))
     if not gateway.enabled:
         return {"agents": 0}
     r = gateway.check()
@@ -82,7 +82,7 @@ def usage_collect(profile: Any, logger: logging.Logger) -> Any:
         names = platform_names(profile)
         return usage_source_for(profile, names, logger), warehouse_engine(profile, names, logger)
 
-    source, engine = _once(profile, "usage", build)
+    source, engine = once_per_profile(profile, "usage", build)
     return source.sync(engine)
 
 
@@ -113,7 +113,7 @@ def clear_results(profile: Any, logger: logging.Logger) -> dict[str, int]:
 
     from ..jobs import build_job_service
 
-    service = _once(profile, "job_service", lambda: build_job_service(profile, logger=logger))
+    service = once_per_profile(profile, "job_service", lambda: build_job_service(profile, logger=logger))
     now = datetime.now(timezone.utc)
     return {
         kind.name: service.clear_results(kind.name, now - timedelta(days=kind.keep_result_days))

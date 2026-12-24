@@ -175,7 +175,7 @@ class SetupVerifier:
         return report
 
     def step_workspace(self) -> tuple[str, str]:
-        if self._dialect.name != "databricks":
+        if not self._dialect.supports_catalogs:
             user, database = self._query("SELECT current_user, current_database()")[0]
             return "PASS", f"{self._dialect.name} database {database} as {user}"
         user, catalog = self._query("SELECT current_user(), current_catalog()")[0]
@@ -250,7 +250,9 @@ class SetupVerifier:
         return "PASS", f"{len(events)} probes recorded with request tags; ok: {notes}"
 
     def step_knowledge(self) -> tuple[str, str]:
-        if self._dialect.name != "databricks":  # VectorIndex port: Databricks Vector Search only (docs/portability.md)
+        if (
+            not self._dialect.supports_vector_search
+        ):  # VectorIndex port: Databricks Vector Search only (docs/portability.md)
             return "SKIP", f"knowledge index is Databricks Vector Search; not ported to {self._dialect.name} yet"
         entry = self._embedding_entry()
         docs = load_documents()
@@ -282,7 +284,7 @@ class SetupVerifier:
         )
 
     def step_vectors(self, timeout_s: int) -> tuple[str, str]:
-        if self._dialect.name != "databricks":
+        if not self._dialect.supports_vector_search:
             return "SKIP", f"Vector Search index is Databricks-only; not ported to {self._dialect.name} yet"
         entry = self._embedding_entry()
         manager = VectorIndexManager(self._names, self._logger, client=self._vector_client)

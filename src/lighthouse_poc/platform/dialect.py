@@ -18,6 +18,7 @@ from datetime import date, datetime
 from typing import Any
 
 from ..exceptions import ConfigurationError
+from .sql import literal as databricks_literal
 
 _UNITS = {"HOURS": "hour", "DAYS": "day"}
 
@@ -50,6 +51,33 @@ class SqlDialect(ABC):
         if isinstance(value, (list, tuple)):
             return self.array([self.literal(v) for v in value])
         return self.string(str(value))
+
+    def write_literal(self, value: Any) -> str:
+        """A literal in the statements that write settings and the model catalog."""
+        return self.literal(value)
+
+    # ------------------------------------------------------------ capabilities (what a vendor's store can do)
+    double_type: str = "DOUBLE"
+    supports_time_travel: bool = False  # older table versions, and commits made outside the app (Delta)
+    supports_vector_search: bool = False  # a managed vector index over a table
+    supports_catalogs: bool = False  # tables are catalog.schema.table, listed with SHOW CATALOGS
+    supports_delta_merge: bool = False  # MERGE ... WHEN NOT MATCHED BY SOURCE, LEFT ANTI JOIN
+    binds_views: bool = False  # a view holds its columns: replacing one means dropping its dependents first
+    quick_reads: bool = False  # a small read is cheap: settings tables are read often, and waited for at start
+
+    def load_migration_support(self) -> None:
+        """Whatever the vendor's package must register before Alembic runs."""
+        return None
+
+    def upsert(self, table: str, key: tuple[str, ...], values: tuple[str, ...], stamp: str, rows: list[tuple]) -> str:
+        """Insert each row (its ``key`` then ``values``), or update ``values`` where the key exists; ``stamp`` is
+        set to now either way. The table's primary key is ``key``."""
+        columns = ", ".join((*key, *values, stamp))
+        rendered = ",\n  ".join(
+            "(" + ", ".join([*(self.write_literal(v) for v in row), self.now()]) + ")" for row in rows
+        )
+        updated = ", ".join(f"{c} = EXCLUDED.{c}" for c in (*values, stamp))
+        return f"INSERT INTO {table} ({columns}) VALUES\n  {rendered}\nON CONFLICT ({', '.join(key)}) DO UPDATE SET {updated}"
 
     # ------------------------------------------------------------ expressions
     @abstractmethod
@@ -134,6 +162,30 @@ class DatabricksDialect(SqlDialect):
     """Databricks SQL (Delta, Unity Catalog): backslash string escapes, percentile_approx, max_by."""
 
     name = "databricks"
+    supports_time_travel = True
+    supports_vector_search = True
+    supports_catalogs = True
+    supports_delta_merge = True
+
+    def write_literal(self, value: Any) -> str:
+        return databricks_literal(value)
+
+    def load_migration_support(self) -> None:
+        import databricks.sqlalchemy  # noqa: F401  registers the "databricks" Alembic impl
+
+    def upsert(self, table: str, key: tuple[str, ...], values: tuple[str, ...], stamp: str, rows: list[tuple]) -> str:
+        columns, given = (*key, *values, stamp), (*key, *values)
+        rendered = ",\n  ".join("(" + ", ".join(self.write_literal(v) for v in row) + ")" for row in rows)
+        matched = ", ".join(f"t.{c} = s.{c}" for c in values)
+        return (
+            f"MERGE INTO {table} t USING (SELECT * FROM VALUES\n  {rendered}\n"
+            f"  AS v({', '.join(given)})) s\n"
+            f"ON {' AND '.join(f't.{c} = s.{c}' for c in key)}\n"
+            f"WHEN MATCHED THEN UPDATE SET {matched}, "
+            f"t.{stamp} = current_timestamp()\n"
+            f"WHEN NOT MATCHED THEN INSERT ({', '.join(columns)}) "
+            f"VALUES ({', '.join(f's.{c}' for c in given)}, current_timestamp())"
+        )
 
     def string(self, value: str) -> str:
         return "'" + str(value).replace("\\", "\\\\").replace("'", "\\'") + "'"
@@ -179,6 +231,9 @@ class PostgresDialect(SqlDialect):
     """PostgreSQL (RDS/Aurora, Lakebase): standard quoting, exact percentiles, DISTINCT ON-free arg max."""
 
     name = "postgres"
+    double_type = "DOUBLE PRECISION"
+    binds_views = True
+    quick_reads = True
 
     def string(self, value: str) -> str:
         return "'" + str(value).replace("'", "''") + "'"

@@ -225,7 +225,7 @@ def test_old_traces_are_cleared_hourly_where_jobs_are_kept(monkeypatch):
     new = jobs.enqueue(ME, "eval.traces", {"run_id": "r-new", "prompt_name": "lh.p"}).job
     jobs.claim(new.job_id)
     jobs.succeed(new.job_id, result={"status": "ok", "traces": ["b"]})
-    monkeypatch.setattr(ops_jobs, "_once", lambda profile, what, build: jobs)
+    monkeypatch.setattr(ops_jobs, "once_per_profile", lambda profile, what, build: jobs)
     profile = SimpleNamespace(ops_store=SimpleNamespace(kind="postgres"))
     assert ops_jobs.clear_results_every(profile) == 3600.0
     assert ops_jobs.clear_results_every(SimpleNamespace(ops_store=SimpleNamespace(kind="none"))) == 0.0

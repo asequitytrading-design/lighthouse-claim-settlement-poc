@@ -24,7 +24,7 @@ OPTIONS = {
 
 def _after_revision(ctx, step, heads, run_args) -> None:
     """Postgres: restore dependent views a revision dropped (migrations.run_sql) and did not recreate."""
-    if dialect.name == "postgres" and not context.is_offline_mode():
+    if dialect.binds_views and not context.is_offline_mode():
         restore_pending_views(ctx.connection, config.attributes)
 
 

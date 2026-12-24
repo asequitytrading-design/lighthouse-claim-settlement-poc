@@ -1308,10 +1308,11 @@ def test_golden_set_is_adopted_once_then_owned_and_the_default_for_runs(tmp_path
         "/api/evals/jobs", json={"prompt_name": store_prompt["name"], "version": "1", "model": "small"}
     ).json()
     assert job["status"] == "queued"
+    result = "import json; print(json.dumps({'candidate': {'run_id': 'r1', 'verdict': 'READY'}}))"
+    # the fakes go in before the worker starts: the job is queued, and a worker that is quicker would run the real command
+    monkeypatch.setattr(eval_jobs, "COMMAND", lambda name, request: [sys.executable, "-c", result])
+    monkeypatch.setattr(eval_jobs, "SEARCH", lambda run_id: [])
     with Worker(services) as worker:  # the default dataset is in the job's request: the run's result names it
-        result = "import json; print(json.dumps({'candidate': {'run_id': 'r1', 'verdict': 'READY'}}))"
-        monkeypatch.setattr(eval_jobs, "COMMAND", lambda name, request: [sys.executable, "-c", result])
-        monkeypatch.setattr(eval_jobs, "SEARCH", lambda run_id: [])
         assert worker.wait(job["job_id"]).result["dataset"] == golden
         worker.idle()
 
