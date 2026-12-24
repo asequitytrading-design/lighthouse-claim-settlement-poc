@@ -2,11 +2,12 @@
 // entries; the model council decides (MM11). What is enforced is checked where a model is offered and called, in the
 // mode the deployment chose (off, warn, enforce). The server checks every field again and says what is wrong per field.
 import { ReactNode, useEffect, useState } from "react";
-import { ArrowLeft, CheckCircle2, History, Loader2, Pencil, Plus, Search, Timer, ListChecks, Library } from "lucide-react";
+import { ArrowLeft, CheckCircle2, ClipboardCheck, History, Loader2, Pencil, Plus, Search, Timer, ListChecks, Library } from "lucide-react";
 import { api, ApiError, fmt, RegisterDetail, RegisterEntry, RegisterFields, RegisterList } from "../api";
 import { announce } from "./a11y";
 import { day } from "./ModelNotice";
 import { Card } from "./Page";
+import { AssessEntry, Scorecard } from "./ModelAssessment";
 import { Badge, btn, Empty, ErrorNotice, IconButton, Pagination, Stat, usePageState } from "./ui";
 
 const input = "mt-1 w-full rounded-lg border border-line bg-bg px-3 py-1.5 text-sm";
@@ -104,6 +105,8 @@ export default function ModelRegisterTab({ route, onRoute }: { route: string[]; 
         }}
       />
     );
+  if (route[0] === "assess" && route[1]) return <AssessEntry id={route[1]} onRoute={onRoute} />;
+  if (route[0] === "assessment" && route[1]) return <Scorecard id={route[1]} onRoute={onRoute} />;
   if (route[0] === "history" && route[1])
     return <RegisterHistory id={route[1]} onBack={() => onRoute(["register"])} onEdit={(id) => onRoute(["register", "edit", id])} />;
 
@@ -251,6 +254,12 @@ export default function ModelRegisterTab({ route, onRoute }: { route: string[]; 
                           label={`History of ${e.model} ${e.versions}`.trim()}
                           tip="History"
                           onClick={() => onRoute(["register", "history", e.register_id])}
+                        />
+                        <IconButton
+                          icon={ClipboardCheck}
+                          label={`Assess ${e.model} ${e.versions}`.trim()}
+                          tip="Assess"
+                          onClick={() => onRoute(["register", "assess", e.register_id])}
                         />
                         {list.can_edit && (
                           <IconButton

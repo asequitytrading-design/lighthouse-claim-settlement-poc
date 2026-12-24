@@ -109,6 +109,7 @@ print("Schemas:", ", ".join(f"{names.catalog}.{s}" for s in names.schemas))
 # MAGIC | 0035_people | New column `principal.email_key` (e-mail addresses unique across the platform; a shared address is logged, never merged); `disabled` becomes `suspended`; every person gets a home organization (Platform Team when they have a role there, else their oldest role's); people can be added before their first sign-in (ADR-044) |
 # MAGIC | 0037_job_limit | New table `job_limit`: background-job limits set by superadmins on the *Job limits* page; empty until one is saved, so the deployment's limits count (ADR-051). |
 # MAGIC | 0038_model_notice | New table `model_notice`: a provider's announcement that a model is deprecated or ends, recorded on the Catalog tab of *Model Management*; empty until one is recorded, nothing is retired by a notice (MM1). |
+# MAGIC | 0040_model_assessment | New tables `model_parameter` (what a model is measured against, with the starter set), `model_assessment` and `model_assessment_result`; not read until a person starts an assessment (MM10, ADR-061). |
 # MAGIC | 0039_model_register | New tables `model_register` (which models may be used, with history) and `model_decision`; three columns on `model_catalog` (register entry, version, platform); empty, and not read while `model_register.mode` is `off` (MM8, ADR-054). |
 # MAGIC
 # MAGIC The operational store for background jobs (Postgres only: Lakebase in the POC phase, ADR-048) has its own chain in
@@ -241,7 +242,7 @@ display(
 
 # MAGIC %md
 # MAGIC ## Optional: prove a migration round trip
-# MAGIC Downgrade the newest revision (`0039_model_register`: drops the model register and its decisions and the three register columns of the catalog; then `0038_model_notice`: drops the table of model notices; then `0037_job_limit`: drops the table of job limits set in the app; then `0035_people`: drops the comparison form of e-mail addresses and its unique index, and turns invited and suspended people into disabled ones; run it only on a fresh setup), then upgrade again. Restore points for the downgrade are printed. The rate card is re-loaded from `config/model_pricing.yaml` as well,
+# MAGIC Downgrade the newest revision (`0040_model_assessment`: drops the parameters, assessments and results; then `0039_model_register`: drops the model register and its decisions and the three register columns of the catalog; then `0038_model_notice`: drops the table of model notices; then `0037_job_limit`: drops the table of job limits set in the app; then `0035_people`: drops the comparison form of e-mail addresses and its unique index, and turns invited and suspended people into disabled ones; run it only on a fresh setup), then upgrade again. Restore points for the downgrade are printed. The rate card is re-loaded from `config/model_pricing.yaml` as well,
 # MAGIC since reference data comes back from its source, not from a migration.
 
 # COMMAND ----------
