@@ -549,7 +549,7 @@ def test_the_list_compares_the_reported_prompt_and_survives_a_missing_table():
         kong,
         [_agent("a")],
         usage_source="kong_log",
-        _query=query,
+        sql=SimpleNamespace(query=query),
         queries=SimpleNamespace(gateway_agent_usage=lambda: "usage", published_prompts=lambda: "live"),
     )
     read = lambda: client.get("/api/platform/gateway/agents").json()  # noqa: E731

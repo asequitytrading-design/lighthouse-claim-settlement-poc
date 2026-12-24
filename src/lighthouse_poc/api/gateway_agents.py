@@ -111,14 +111,14 @@ def install_gateway_agents(
         if getattr(services.profile.platform, "usage_source", "none") == "none":
             return None
         try:
-            return {r["agent_id"]: r for r in services._query(services.queries.gateway_agent_usage(), ttl=15)}
+            return {r["agent_id"]: r for r in services.sql.query(services.queries.gateway_agent_usage(), ttl=15)}
         except Exception as exc:  # the list still shows; the calls stay empty
             services.logger.warning("gateway_agent_usage_unavailable", extra={"error_type": type(exc).__name__})
             return None
 
     def published() -> dict[str, dict]:
         try:
-            return {r["agent_id"]: r for r in services._query(services.queries.published_prompts(), ttl=15)}
+            return {r["agent_id"]: r for r in services.sql.query(services.queries.published_prompts(), ttl=15)}
         except Exception as exc:  # the list still shows, without the comparison
             services.logger.warning("published_prompts_unavailable", extra={"error_type": type(exc).__name__})
             return {}
