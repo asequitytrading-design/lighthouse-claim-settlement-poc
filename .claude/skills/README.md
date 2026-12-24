@@ -9,7 +9,7 @@ Add one line to your own `CLAUDE.local.md` in the repository root (git-ignored; 
 
     My role: SDE3
 
-Use `Lead`, `TL` or `SDE3`: the role in the *Owner* column of `docs/ledger/board.md`. The skills act only on rows in
+Use `Lead`, `TL`, `SDE3`, `DevOpsTL` or `DevOps`: the role in the *Owner* column of `docs/ledger/board.md`. The skills act only on rows in
 that role's name. They never write a person's name into git.
 
 ## Planning (Lead and TL)

@@ -8,7 +8,7 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 (`python3 scripts/ledger.py archive`, `python3 scripts/ledger.py find <item>`). Phase 2-3 items of
 `docs/spec-workspace-v2.md` (B4-B9, B7a, D1, E1) were dropped with S1, S2, B1, B2, B10 on 2026-12-20 (X-60).
 
-**Next free:** ADR-058, revision 0043, ops revision ops_0004, coupling map 1.41.0 (claim them in the item's *Notes*).
+**Next free:** ADR-061, revision 0049, ops revision ops_0004, coupling map 1.43.0 (claim them in the item's *Notes*).
 
 | Item | What | Owner | Status | Branch | Updated | Notes | Priority | Area |
 |---|---|---|---|---|---|---|---|---|
@@ -52,9 +52,25 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 | Q14 | Acceptance: nothing blocks, restart and worker-kill survival, 1 vs 3 workers, numbers in `docs/metrics.md` | Lead | done #201 | `feat/q14-jobs-acceptance` | 2026-12-22 | After Q6-Q11 | P0 | docs |
 | AC12 | Test the complete access-control package once as a Databricks App, then stop everything | Lead | open | – | 2026-12-23 | After SI5, which adds the access settings the Databricks profiles lack; Lead's OK; AC1-AC11 are local only | P0 | api |
 | US12 | Next phase: Python scorers written by the studio from the user's description, approved, run only in evaluation jobs | TL | open | – | 2026-12-20 | Starts once every P0 and P1 item of the team is done | P2 | core |
-| AG1 | Six questions for the client's Kong team (licence, version, Redis, Admin API, logs, other tools) | Lead | blocked: questions sent to the client's Kong team; answers expected first week of January 2027 | – | 2026-12-22 | AG5 waits for the answers | P1 | docs |
-| AG5 | Budgets counted by Kong, using the stop of AG7 | Lead | open | – | 2026-12-20 | Revision 0031; after AG1, AG7, B3; needs the AI Gateway Enterprise licence | P1 | core |
-| AG6 | Later: automated prompt delivery to agents, with the client's team | SDE3 | open | – | 2026-12-20 | With the client's team | P1 | docs |
+| AG1 | Six questions for the client's Kong team (licence, version, Redis, Admin API, logs, other tools) | DevOpsTL | blocked: questions sent to the client's Kong team; answers expected first week of January 2027 | – | 2026-12-24 | `docs/spec-ai-gateway.md`; taken over from the Lead; also ask: Konnect or self-hosted, version 3.14 or later; needed before anything is installed at the client | P1 | docs |
+| AG21 | Plan: AI gateway controlled from Nebula (models, limits, fallback, guardrails); roles DevOps and DevOpsTL on the board and in `ledger.py` | Lead | done #PR | `docs/ag21-gateway-plan` | 2026-12-24 | `docs/spec-ai-gateway.md`; implementation plan `docs/plan-ai-gateway.md`; unplanned part: the role filter matched parts of role names | – | docs |
+| AG22 | Operating guide for Kong: who owns which object, limited sync of other tools, private Admin API with a limited account, logs, network rules | DevOpsTL | open | – | 2026-12-24 | `docs/spec-ai-gateway.md`; after AG21 | P1 | docs |
+| AG9 | Decision: Kong alone, or together with Unity AI Gateway | DevOpsTL | open | – | 2026-12-24 | `docs/spec-ai-gateway.md`; after AG21; ADR-058 | P1 | docs |
+| AG23 | A licensed Kong for development, and a tried list of what it can do | DevOpsTL | open | – | 2026-12-24 | `docs/spec-ai-gateway.md`; after AG22; licence and hosts stay out of git | P1 | docs |
+| AG10 | Gateway adapter: what this Kong can do (version, plugins), contract tests every adapter passes, the paid model plugin, a limited account | DevOps | open | – | 2026-12-24 | `docs/spec-ai-gateway.md`; after AG21; coupling map 1.42.0 | P1 | core, api, web |
+| AG8 | Trace and conversation ID on every model call and in the usage record; agents that do not report their prompt version are named | DevOps | open | – | 2026-12-24 | `docs/spec-ai-gateway.md`; after AG21; revision 0043 | P1 | core, web |
+| AG12 | Request limit per agent and size limit per model, set in Nebula | DevOps | open | – | 2026-12-24 | `docs/spec-ai-gateway.md`; after AG10; revision 0045 | P1 | core, api, web |
+| AG11 | Publish, change and remove a model in the gateway from Model Management, only allowed ones | DevOps | open | – | 2026-12-24 | `docs/spec-ai-gateway.md`; after AG10, MM8; revision 0044, ADR-059 | P1 | core, api, web |
+| AG14 | Guardrail rules in Nebula: versions, test cases, second-person approval, watch and block; prompt rules first | DevOps | open | – | 2026-12-24 | `docs/spec-ai-gateway.md`; after AG10; revision 0047, ADR-060 | P1 | core, api |
+| AG15 | Guardrails page | DevOps | open | – | 2026-12-24 | `docs/spec-ai-gateway.md`; after AG14 | P1 | web |
+| AG13 | Fallback order per model alias; usage shows which model answered | DevOps | open | – | 2026-12-24 | `docs/spec-ai-gateway.md`; after AG11, AG23; revision 0046 | P1 | core, api, web |
+| AG16 | Output check for decision wording and format as a small service of its own next to the gateway | DevOps | open | – | 2026-12-24 | `docs/spec-ai-gateway.md`; after AG14, AG23; measure the delay of streamed answers first | P1 | core |
+| AG17 | Personal data and content safety guardrails | DevOps | open | – | 2026-12-24 | `docs/spec-ai-gateway.md`; after AG14, AG23 | P1 | core, web |
+| AG18 | Guardrail results: blocked, watched, false alarms, added delay | DevOps | open | – | 2026-12-24 | `docs/spec-ai-gateway.md`; after AG15; revision 0048 | P1 | core, api, web |
+| AG5 | Budgets counted by Kong, using the stop of AG7 | DevOps | open | – | 2026-12-24 | `docs/spec-ai-gateway.md`; revision 0031; after AG7, B3, AG10, AG23; needs the AI Gateway Enterprise licence | P1 | core |
+| AG19 | Later: scoring live traffic per prompt version | DevOps | blocked: needs an agreement with the client's information security team | – | 2026-12-24 | `docs/spec-ai-gateway.md`; after AG8 | P2 | core |
+| AG20 | Later: Konnect adapter | DevOps | blocked: only if a deployment uses Konnect; needs a test gateway | – | 2026-12-24 | `docs/spec-ai-gateway.md`; after AG10; agents need new keys then | P2 | core |
+| AG6 | Later: automated prompt delivery to agents, with the client's team | SDE3 | blocked: later, after a session with the client's team | – | 2026-12-20 | `docs/spec-ai-gateway.md`; after AG3; with the client's team | P1 | docs |
 | SI0 | Plan for sign-in with the default System account, SSO and password: spec, implementation plan and board rows | Lead | done #222 | `docs/si0-sign-in-plan` | 2026-12-23 | `docs/spec-sign-in.md`; docs only | P1 | docs |
 | SI1 | System account (default superadmin) made by a revision, without a password; password service with waiting time; first password from the environment's secret, reset by command | TL | open | – | 2026-12-23 | `docs/spec-sign-in.md`; revision 0042, ADR-056 | P1 | core |
 | SI2 | Several ways to sign in at once (SSO, proxy, password), remembered sessions, password must be changed first | TL | open | – | 2026-12-23 | `docs/spec-sign-in.md`; after SI1, X-74, X-75 | P1 | core, api |
@@ -90,4 +106,4 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 | MM4 | Evidence view of an upgrade per prompt and per case, cases that got worse first, latency and cost | SDE3 | open | – | 2026-12-23 | `docs/spec-model-management.md`; after MM2, MM9, MM11; built on the API in the spec, beside MM3; MM3 is merged first | P1 | web, core |
 | MM5 | Decision per prompt, switch of its agents to the replacement, and rollback | TL | open | – | 2026-12-23 | `docs/spec-model-management.md`; after MM3, X-80, X-89, X-91 | P1 | core, api, web |
 | MM6 | Upgrade readiness finished: progress, cutoff reminder on Home, retire the old model, lead-time KPI; no sample data left | SDE3 | open | – | 2026-12-23 | `docs/spec-model-management.md`; after MM4, MM5 | P1 | web, api |
-| MM7 | Later: gradual traffic (10%, 50%, 100%) to a replacement model through Kong | – | blocked: needs weighted model routes in Kong, waits for AG1 | – | 2026-12-23 | `docs/spec-model-management.md`; after MM5, AG1; owner when planned | P2 | core, api |
+| MM7 | Later: gradual traffic (10%, 50%, 100%) to a replacement model through Kong | DevOps | blocked: detailed when AG13 (fallback on several models) is built | – | 2026-12-24 | `docs/spec-model-management.md`; after MM5, AG13 | P2 | core, api |

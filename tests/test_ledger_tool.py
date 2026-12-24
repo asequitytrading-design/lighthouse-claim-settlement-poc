@@ -223,3 +223,11 @@ def test_plan_check_says_when_there_is_nothing_to_check(tmp_path):
         tool.plan_check(tool.ROOT / SPEC)
     with pytest.raises(tool.LedgerError, match="does not exist"):
         tool.plan_check(tool.ROOT / "docs/spec-none.md")
+
+
+def test_a_role_lists_only_its_own_rows(tmp_path):
+    owners = {"X-1": "TL", "X-2": "DevOpsTL", "X-3": "DevOps", "X-4": "Lead, DevOps"}
+    tool = _tool(tmp_path, [_row(i, owner, "open", "2026-12-20") for i, owner in owners.items()])
+    tool.new_entry("DevOpsTL", "X-2", "work", None, date(2026, 12, 20))
+    shown = {role: [i for i in owners if f"| {i} |" in tool.status(role)] for role in ("TL", "DevOpsTL", "DevOps")}
+    assert shown == {"TL": ["X-1"], "DevOpsTL": ["X-2"], "DevOps": ["X-3", "X-4"]}

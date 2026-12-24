@@ -14,7 +14,7 @@ The same steps for everyone: by hand, with Claude Code or with GitHub Copilot. T
 ## At the start of a session
 
 1. `git switch dev && git pull`, then `python3 scripts/setup_local.py`.
-2. `python3 scripts/ledger.py status --role <Lead|TL|SDE3>`: active rows, next free numbers and the newest log
+2. `python3 scripts/ledger.py status --role <Lead|TL|SDE3|DevOpsTL|DevOps>`: active rows, next free numbers and the newest log
    entries. Read those entries and `state.md`. Also `gh pr list --base dev`.
 3. Work only on a row in your role's name. A prerequisite on another row: `python3 scripts/ledger.py find <item>`
    (it also looks in the archive).

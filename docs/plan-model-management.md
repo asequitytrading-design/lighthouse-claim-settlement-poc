@@ -12,7 +12,7 @@ says in which order, by whom, and what can go wrong. The Work board has the stat
 | 3 | **MM10** assessment | **MM11** council page, then **MM14** its scorecards | assess a model and decide on one page; then `enforce` |
 | 4 | **MM3** side-by-side evaluation | **MM4** evidence view | compare a replacement on their own prompts |
 | 5 | **MM5** decision, switch, rollback | **MM6** finish the page (after MM5) | replace a model from notice to retirement |
-| Later | MM7 gradual traffic (owner open, waits for AG1) | | |
+| Later | MM7 gradual traffic (DevOps, after AG13) | | |
 
 The Lead does the interviews during waves 1 to 3 and enters the result as MM12.
 

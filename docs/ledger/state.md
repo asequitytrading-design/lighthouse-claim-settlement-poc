@@ -27,6 +27,8 @@ Current state only: short, overwritten when it changes (history goes to `log/`).
   `docs/spec-model-management.md`, order in `docs/plan-model-management.md`; MM1 and MM2 can start.
 - **Planned (P1):** sign-in with a default System account, SSO and password, SI1-SI5: `docs/spec-sign-in.md`,
   order in `docs/plan-sign-in.md`. The Databricks profiles have access control off until SI5.
+- **Planned (P1), DevOps and DevOpsTL:** the AI gateway controlled from Nebula (AG8 to AG23): `docs/spec-ai-gateway.md`, order in
+  `docs/plan-ai-gateway.md`; built against Kong's Admin API, Konnect only if a deployment uses it. AG8, AG9, AG10 and AG22 can start.
 - **Open work:** see `board.md` (`python3 scripts/ledger.py status`).
 
 ## Open actions (outside the board)

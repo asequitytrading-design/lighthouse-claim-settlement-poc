@@ -1,6 +1,6 @@
 <!-- Easiest: /next-item, /build-item, /ready-for-review (.claude/skills/README.md). One planned item per pull request. Title: `<item>: <what changed>`. Base: `dev` (only `dev` goes to `main`). Open as a draft at your first push. -->
 
-**Item:** <!-- e.g. C1, from docs/spec-workspace-v2.md; or X-<n> --> · **Owner:** <!-- Lead / TL / SDE3 -->
+**Item:** <!-- e.g. C1, from docs/spec-workspace-v2.md; or X-<n> --> · **Owner:** <!-- Lead / TL / SDE3 / DevOpsTL / DevOps -->
 
 ## What changed
 
