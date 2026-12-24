@@ -265,8 +265,9 @@ Follow `docs/deployment-runbook.md` (route B: workspace UI and notebooks only).
 
 **Before you upgrade from the previous release (v10)**
 
-- No new platform revision: the schema stays at 0038. From a release before v10, apply revision 0038 first
-  (runbook *Upgrade*).
+- One new platform revision, 0039: the tables of the model register (empty until filled, and not read while the
+  profile's `model_register.mode` is `off`, the default). Apply it (runbook *Upgrade*) with or before this code. From a
+  release before v10, apply 0038 first.
 - The app needs `databricks-sdk` 0.95 or later, `opentelemetry-api` and `opentelemetry-sdk` 1.30 or later and
   `pgqueuer` (all in `requirements.txt`).
 - **Keep your own settings** (`config/workspace.yaml` and `config/environments/<env>.local.yaml`), your Lakebase
@@ -277,6 +278,9 @@ Follow `docs/deployment-runbook.md` (route B: workspace UI and notebooks only).
 
 **Changes**
 
+- **Model register**: which models may be used, kept in the app with history (Model Management, Register). It checks
+  nothing until `model_register.mode` is `warn` or `enforce`; the default is `off`. The runbook says how to bring it into
+  an environment.
 - **Lakebase setup check**: `lighthouse platform lakebase check` reads the project, endpoint, database, the app's
   role and the `vector` extension, and changes nothing. An autoscaling project can optionally be bound to the app
   (`bind_as_app_resource: postgres`); the default stays as before.

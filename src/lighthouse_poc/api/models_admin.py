@@ -50,8 +50,25 @@ def install_models_admin(app: FastAPI, services, log: logging.Logger) -> None:
                 "tasks": sorted(TASKS),
                 "statuses": sorted(STATUSES),
                 "price_sources": sorted(PRICE_SOURCES),
+                "register": register_choices(),  # MM8: the entries a model may name
+                "register_mode": services.profile.model_register.mode,
             },
         }
+
+    def register_choices() -> list[dict]:
+        found = services.profile.register.get() if getattr(services.profile, "register", None) is not None else None
+        return [
+            {
+                "register_id": e.register_id,
+                "label": e.label(),
+                "provider": e.provider,
+                "type": e.type,
+                "status": e.status,
+                "versions": e.versions,
+                "platforms": list(e.platforms),
+            }
+            for e in sorted((found or {}).values(), key=lambda e: e.label().casefold())
+        ]
 
     def defaults() -> tuple[str, ...]:
         return services.config.default_model, services.profile.default_app_model, services.profile.default_judge_model

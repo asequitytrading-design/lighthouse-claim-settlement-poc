@@ -1,6 +1,6 @@
 # Spec: Model management: approve, use and replace models (MM)
 
-**Status:** planned 2026-12-23 (product owner: the Lead); **MM1 built locally 2026-12-23 (#223)**. **Part A** adds what comes before a model is used: a register of
+**Status:** planned 2026-12-23 (product owner: the Lead); **MM1 built (#223)**; **MM8 built locally 2026-12-23 (#232)**. **Part A** adds what comes before a model is used: a register of
 allowed models, CSV import, an assessment and the decision of a model council. **Part B** makes the preview *Model
 Management → Upgrade readiness* (X-4, sample data) real. Builds on ADR-041 (models edited in the Catalog), ADR-009
 (evidence-bound approval), ADR-037 (retire, `/impact`) and the background jobs (`docs/spec-async-jobs.md`). Order, waves and
@@ -48,6 +48,7 @@ Two things are kept apart: the **register** says what is allowed (a provider's m
 | MG-D11 | **The screening is a first check, not a security certification**, and the page says so. | A few dozen cases cannot prove a model safe. |
 | MG-D12 | **A passed review date warns and lists the model for review; it does not switch the model off.** | Stopping agents is a person's decision. |
 | MG-D13 | **Decisions count for all organizations.** Approval per use case or per kind of data is an interview question. | Smallest useful start. |
+| MG-D14 | **An edit of what the council agreed to sends an *allowed* entry back to *proposed*:** provider, model, versions, platforms, type and uses (enforced), and also the conditions and the review date. An edit of a rejected or withdrawn entry proposes it again. The note, the approval reference and the release and retirement dates are free and keep the status. | Otherwise an administrator could widen an approval, drop its conditions or keep postponing its review (decided by the Lead on #232, ADR-054). |
 
 **Limit to know:** Nebula enforces the register for the calls it makes and for the models it lets agents' gateway keys use
 (AG4). A client that calls a provider directly, past Nebula and its gateway, is outside its reach.

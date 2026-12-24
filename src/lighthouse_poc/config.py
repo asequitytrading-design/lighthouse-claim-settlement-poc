@@ -237,6 +237,17 @@ class WorkerConfig:
 ACCESS_MODES = {"off", "audit", "enforce"}
 
 
+MODEL_REGISTER_MODES = ("off", "warn", "enforce")
+
+
+@dataclass(frozen=True)
+class ModelRegisterConfig:
+    """Which models may be used (MM8, MG-D2). ``off`` checks nothing; ``warn`` shows and logs what would be refused;
+    ``enforce`` refuses it. Deployment configuration, like the access mode."""
+
+    mode: str = "off"
+
+
 @dataclass(frozen=True)
 class AccessConfig:
     """Access control (ADR-028): rollout mode and the role catalog. ``off`` until AC5 enforces."""
@@ -293,6 +304,8 @@ class Profile:
     catalog: Any = field(default=None, repr=False, compare=False)  # models saved in the app (platform/live.py, ADR-041)
     connection: Any = field(default=None, repr=False, compare=False)  # the Kong connection saved in the app (ADR-042)
     notices: Any = field(default=None, repr=False, compare=False)  # lifecycle notices of models (MM1, revision 0038)
+    register: Any = field(default=None, repr=False, compare=False)  # which models may be used (MM8, revision 0039)
+    model_register: ModelRegisterConfig = field(default_factory=ModelRegisterConfig)
 
     def model(self, alias: str | None = None) -> ModelRoute:
         alias = current_model_name(alias or self.default_app_model)
@@ -502,6 +515,7 @@ def _parse(name: str, data: Mapping, source: Path) -> Profile:
         ops_store=_ops_store_config(data.get("ops_store"), source.name),
         jobs=_jobs_config(data.get("jobs"), source.name),
         worker=_worker_config(data.get("worker"), source.name),
+        model_register=_model_register_config(data.get("model_register"), source.name),
     )
     profile.model(profile.default_app_model)  # fail fast on a dangling default
     if profile.default_judge_model:
@@ -530,6 +544,19 @@ def _ops_store_config(raw: Any, source_name: str) -> OpsStoreConfig:
         database=str(raw.get("database") or "") or None,
         user=str(raw.get("user") or "") or None,
     )
+
+
+def _model_register_config(raw: Any, source_name: str) -> ModelRegisterConfig:
+    if raw is None:
+        return ModelRegisterConfig()
+    if not isinstance(raw, Mapping):
+        raise ConfigurationError(f"Profile {source_name}: model_register must be a mapping")
+    mode = str(raw.get("mode") or "off").lower()
+    if mode not in MODEL_REGISTER_MODES:
+        raise ConfigurationError(
+            f"Profile {source_name}: model_register.mode must be one of {list(MODEL_REGISTER_MODES)}"
+        )
+    return ModelRegisterConfig(mode=mode)
 
 
 def _jobs_config(raw: Any, source_name: str) -> JobsConfig:

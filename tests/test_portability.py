@@ -462,7 +462,7 @@ def test_agent_registry_revision_is_the_head_and_renders_offline():
     from lighthouse_poc.platform.migrations import SchemaMigrator
 
     migrator = SchemaMigrator(NAMES, LOG)
-    assert migrator.heads() == ["0038_model_notice"]  # 0010 (access control) to 0038 follow it
+    assert migrator.heads() == ["0039_model_register"]  # 0010 (access control) to 0039 follow it
     sql = migrator.offline_sql()
     assert "CREATE TABLE IF NOT EXISTS workspace.dev_alex_ai_marketplace.eval_dataset_snapshot" in sql
     for table in ("agent", "agent_version", "agent_tool"):
@@ -508,6 +508,23 @@ def test_agent_registry_revision_is_the_head_and_renders_offline():
         "is_current BOOLEAN NOT NULL",
     ):
         assert column in notice
+    register = sql[
+        sql.index("CREATE TABLE IF NOT EXISTS workspace.dev_alex_ai_marketplace.model_register (") :
+    ]  # 0039 (MM8)
+    register = register[: register.index("TBLPROPERTIES")]
+    assert "CONSTRAINT model_register_pk PRIMARY KEY (register_id, valid_from)" in register
+    for column in (
+        "platforms ARRAY<STRING>",
+        "uses ARRAY<STRING>",
+        "retires_on DATE",
+        "status STRING NOT NULL",
+        "is_current BOOLEAN NOT NULL",
+    ):
+        assert column in register
+    decision = sql[sql.index("CREATE TABLE IF NOT EXISTS workspace.dev_alex_ai_marketplace.model_decision (") :]
+    assert "CONSTRAINT model_decision_pk PRIMARY KEY (decision_id)" in decision[: decision.index("TBLPROPERTIES")]
+    for column in ("register_id", "model_version", "platform"):
+        assert f"ALTER TABLE workspace.dev_alex_ai_marketplace.model_catalog ADD COLUMNS ({column} STRING" in sql
 
 
 # ---------------------------------------------------------------- ToolProvider

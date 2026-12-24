@@ -77,6 +77,8 @@ Platform (one enterprise deployment)
 | Retire a use case nothing relies on any more (`usecase.retire`): no agent, prompt or evaluation of it left; nothing deleted (ADR-037) | – | – | ✓ | ✓ (own + shared with) | – | – |
 | Add and edit models and prices (`model.catalog.edit`, ADR-041; organization admins: only those of Platform Team) | ✓ | – | ✓ | – | – | – |
 | Configure the connection to the AI gateway (`gateway.connection.manage`, ADR-042; organization admins: only those of Platform Team) | ✓ | – | ✓ | – | – | – |
+| Propose and edit entries of the model register, and assess models (`model.register.propose`, `model.assess`, MM8; organization admins: only those of Platform Team; the role `model_council` too) | ✓ | – | ✓ | – | – | – |
+| Decide on register entries and set the assessment parameters (`model.register.decide`, `model.parameter.manage`; only the role `model_council` in Platform Team, granted by superadmins) | ✓ | – | – | – | – | – |
 | Run evaluations, playground, chat with agents | – | – | ✓ | ✓ | ✓ | – |
 | Approve, reject or publish a prompt version (`@champion`) | – | – | ✓ (own org) | ✓ (AC13) | ✓ | – |
 | Approve or publish **own** version | – | – | only where the org's `self_approval` is `allowed` (default; recorded as self-approved) | same | same | – |

@@ -43,10 +43,19 @@ class ModelEntry:
     notes: str | None = None
     gateway_route: str | None = None  # given in the app only (ADR-041); None: the profile's route
     gateway_model: str | None = None
+    register_id: str | None = None  # the register entry that allows this model (MM8); given in the app only
+    model_version: str | None = None
+    platform: str | None = None
 
     def record_hash(self) -> str:
         values = asdict(self)
-        for name in ("gateway_route", "gateway_model"):  # left out when empty: the files' hashes stay the same
+        for name in (
+            "gateway_route",
+            "gateway_model",
+            "register_id",
+            "model_version",
+            "platform",
+        ):  # left out when empty: the files' hashes stay the same
             if values[name] is None:
                 del values[name]
         payload = json.dumps(values, sort_keys=True, default=list)

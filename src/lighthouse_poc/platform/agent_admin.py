@@ -151,11 +151,13 @@ def eval_spec_choices(spec_dir: Path | None = None) -> tuple[SpecChoice, ...]:
 def model_choices(role: str, profile: Any) -> list[dict]:
     """Catalog models with ``role`` (app | judge) that are not retired, marked when not routed here."""
     from .model_admin import catalog_entries
+    from .model_register import ModelPolicy
 
+    policy = ModelPolicy(profile)  # MM8: in enforce, only models the register allows for this use are offered
     return [
         {"key": m.key, "status": m.status, "family": m.family, "routed": m.key in profile.models}
         for m in catalog_entries(profile)
-        if role in m.roles and m.status != "retired"
+        if role in m.roles and m.status != "retired" and policy.offered(m.key, role)
     ]
 
 
