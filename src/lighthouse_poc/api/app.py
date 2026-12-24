@@ -67,6 +67,7 @@ from .prompt_routes import install_prompts
 from .route_helpers import route_helpers
 from ..logging_config import get_logger
 
+
 class ReviewRequest(BaseModel):
     run_id: str = Field(min_length=1, max_length=64)
     decision: str = "approved"
