@@ -349,6 +349,16 @@ RULES: tuple[ErrorRule, ...] = (
         types=("ModelRegisterUnreadable",),
     ),
     ErrorRule(
+        "model_retire_unreadable",
+        503,
+        "The model was not retired",
+        "What uses the model (its agents or the knowledge index) could not be read, so it was not retired and nothing was "
+        "changed.",
+        f"Please try again in a minute. If it keeps happening, please contact {ADMIN} and mention the reference below.",
+        retryable=True,
+        patterns=(r"could not be read, so (it|this model) was not retired",),
+    ),
+    ErrorRule(
         "model_notices_unreadable",
         503,
         "The model notices could not be read",

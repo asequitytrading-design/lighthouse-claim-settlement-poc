@@ -20,7 +20,7 @@ from ..config import ModelRoute
 from ..exceptions import LighthouseError
 from .live import Live
 from .model_catalog import ROLES, STATUSES, TASKS, ModelEntry, load_model_catalog
-from .model_dependents import DEFAULT, DEFAULT_CHAT, Dependent, agent_dependents, retire_refusal
+from .model_dependents import DEFAULT, DEFAULT_CHAT, EMBEDDINGS, Dependent, agent_dependents, retire_refusal
 from .pricing import PRICE_SOURCES, ModelPrice, load_rate_card
 from .scd2 import Scd2Change, change_time
 
@@ -285,10 +285,15 @@ class OfferedModels(Mapping):
         return len(self._now())
 
 
-def why_not_retire(key: str, defaults: Iterable[str], agents: Iterable[Any]) -> str | None:
-    """Why the model has to stay, or None. ``agents``: registry entries; a retired agent uses nothing. Read from the
-    rows *Who depends on it* lists (MM2, :mod:`lighthouse_poc.platform.model_dependents`), so both always agree."""
+def why_not_retire(
+    key: str, defaults: Iterable[str], agents: Iterable[Any], embeddings_in_index: str | None = None
+) -> str | None:
+    """Why the model has to stay, or None. ``agents``: registry entries; a retired agent uses nothing.
+    ``embeddings_in_index``: the embeddings model the knowledge index uses (X-124). Read from the rows *Who depends on
+    it* lists (MM2, :mod:`lighthouse_poc.platform.model_dependents`), so both always agree."""
     rows = [Dependent(DEFAULT, k, k, DEFAULT_CHAT, blocks_retire=True) for k in defaults if k == key]
+    if embeddings_in_index == key:
+        rows.append(Dependent(DEFAULT, EMBEDDINGS, key, EMBEDDINGS, blocks_retire=True))
     return retire_refusal(key, rows + agent_dependents(key, agents, None))
 
 

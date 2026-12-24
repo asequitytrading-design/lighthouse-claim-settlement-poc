@@ -3,7 +3,8 @@
   GET  /api/platform/models          every model with its route and price here; what the form offers, and whether to show it
   POST /api/platform/models          add a model (model.catalog.edit in Platform Team)
   PUT  /api/platform/models/{key}    change a model: a new version of its row; an earlier version is never rewritten
-  POST /api/platform/models/{key}/retire    no longer offered; refused for a default and while an agent uses it
+  POST /api/platform/models/{key}/retire    no longer offered; refused for a default, while an agent uses it and while
+                                            the knowledge index uses it (X-124)
 
 The rules live in :mod:`lighthouse_poc.platform.model_admin`.
 """
@@ -20,7 +21,15 @@ from fastapi import Path as PathParam
 from ..impact import Impact, count
 from ..platform.model_admin import RETIRED, ModelInvalid, catalog_entries, model_from_form, why_not_retire
 from ..platform.model_catalog import STATUSES, TASKS
-from ..platform.model_dependents import AGENTS, CONFIGURATION, CONFIGURATIONS, PUBLISHED_PROMPTS, Found, retire_refusal
+from ..platform.model_dependents import (
+    AGENTS,
+    CONFIGURATION,
+    CONFIGURATIONS,
+    KNOWLEDGE_INDEX,
+    PUBLISHED_PROMPTS,
+    Found,
+    retire_refusal,
+)
 from ..platform.pricing import PRICE_SOURCES
 from .person import person_name
 from .platform_scope import allowed_for_all, record_for_all, require_for_all
@@ -31,7 +40,7 @@ KEY = PathParam(max_length=100, pattern=r"^[A-Za-z0-9_.\-]+$")
 
 
 def install_models_admin(app: FastAPI, services, log: logging.Logger) -> None:
-    from .model_dependents import model_dependents  # that module uses this one's EDIT and KEY
+    from .model_dependents import model_dependents, platform_defaults  # that module uses this one's EDIT and KEY
 
     saving = threading.Lock()  # one save at a time, so each version follows the one before it
 
@@ -41,8 +50,9 @@ def install_models_admin(app: FastAPI, services, log: logging.Logger) -> None:
         can_edit = services.profile.catalog is not None and allowed_for_all(request, EDIT)
         listed = models_view(services.profile, services.config)
         agents = services.agent_registry.entries()[0] if can_edit else ()
+        in_index = embeddings_in_index() if can_edit else None
         for row in listed:  # shown in the question before retiring; checked again when it is done
-            row["retire_note"] = why_not_retire(row["key"], defaults(), agents) if can_edit else None
+            row["retire_note"] = why_not_retire(row["key"], defaults(), agents, in_index) if can_edit else None
             if row.get("notice") and not can_edit:
                 row["notice"]["edited_by"] = None  # who saved it is for the people who may edit (as in the dialog)
         return {
@@ -76,6 +86,12 @@ def install_models_admin(app: FastAPI, services, log: logging.Logger) -> None:
     def defaults() -> tuple[str, ...]:
         return services.config.default_model, services.profile.default_app_model, services.profile.default_judge_model
 
+    def embeddings_in_index() -> str | None:
+        """The embeddings model the knowledge index uses (X-124), or None; a read that fails says nothing here, the
+        retire itself reads again and refuses."""
+        key = platform_defaults(services).embeddings
+        return key if key and model_dependents(services, log).index_uses(key) else None
+
     def refuse_in_use(key: str) -> Found:
         """What uses the model, read now; refused for exactly the rows *Who depends on it* marks (MM2)."""
         found = model_dependents(services, log, fresh=True).of(key)
@@ -83,6 +99,11 @@ def install_models_admin(app: FastAPI, services, log: logging.Logger) -> None:
             raise HTTPException(
                 503,
                 "The agents that use this model could not be read, so it was not retired. Please try again in a minute.",
+            )
+        if KNOWLEDGE_INDEX in found.missing:
+            raise HTTPException(
+                503,
+                "The knowledge index could not be read, so this model was not retired. Please try again in a minute.",
             )
         if reason := retire_refusal(key, found.rows):
             raise HTTPException(409, reason)
