@@ -7,13 +7,14 @@ worker's idle stop. The Postgres claim: tests/test_postgres_worker.py.
 
 import asyncio
 import logging
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 from lighthouse_poc.config import WorkerConfig
 from lighthouse_poc.jobs import InMemoryJobQueue, InMemoryJobStore, JobKindRegistry, JobService
-from lighthouse_poc.jobs.schedules import InMemoryScheduleStore, Schedule, ScheduleRegistry
+from lighthouse_poc.jobs.schedules import SLACK, InMemoryScheduleStore, Schedule, ScheduleRegistry
 from lighthouse_worker.embedded import EmbeddedWorker
 from lighthouse_worker.engines import MemoryEngine
 from lighthouse_worker.metrics import WorkerMetrics
@@ -45,43 +46,73 @@ def scheduler(schedules, store=None, metrics=None):
     )
 
 
-def run_for(*schedulers, seconds=0.3):
+def run_until(done, *schedulers, limit=30.0):
+    """Run the schedulers until ``done()``. The limit only ends a broken run: a busy machine is slow, not wrong."""
+
     async def go():
         stop = asyncio.Event()
         tasks = [asyncio.create_task(s.run(stop)) for s in schedulers]
-        await asyncio.sleep(seconds)
+        deadline = time.monotonic() + limit
+        while not done() and time.monotonic() < deadline:
+            await asyncio.sleep(0.01)
         stop.set()
         await asyncio.gather(*tasks)
 
     asyncio.run(go())
 
 
+class Claims(InMemoryScheduleStore):
+    """The store, noting when it granted each round: spacing is checked on its clock, not on when threads started."""
+
+    def __init__(self):
+        super().__init__()
+        self.granted, self._noting = [], threading.Lock()
+
+    def claim(self, name, every):
+        with self._noting:
+            won = super().claim(name, every)
+            if won:
+                self.granted.append(self.last()[0]["last_started"])
+            return won
+
+    def spaced(self, every):
+        return all((b - a).total_seconds() > every * SLACK - 1e-6 for a, b in zip(self.granted, self.granted[1:]))
+
+
 def test_a_due_schedule_runs_every_interval_and_one_that_is_off_never():
     on, ran = counting()
     off, never = counting("t.off", every=lambda p: 0)
-    s = scheduler(registry(on, off))
+    store = Claims()
+    s = scheduler(registry(on, off), store)
     assert s.active() == ["t.count"]
-    run_for(s, seconds=0.3)
-    assert 3 <= len(ran) <= 8 and never == []
+    run_until(lambda: len(ran) >= 3, s)
+    assert len(ran) >= 3 and never == []
+    assert store.spaced(PROFILE.every)  # no more often than the interval
 
 
 def test_a_failed_round_is_recorded_by_its_type_and_runs_again():
-    failing, ran = counting(fail=True)
+    failing, ran = counting(fail=True, every=lambda p: p.every if len(ran) < 2 else 0)  # off after the second round
     store, metrics = InMemoryScheduleStore(), WorkerMetrics()
-    run_for(scheduler(registry(failing), store, metrics), seconds=0.2)
-    assert len(ran) >= 2  # tried again at the next round
+
+    def both_recorded():
+        rows = store.last()
+        recorded = metrics.schedule_total.get(("t.count", "ConnectionError"), 0)
+        return recorded == 2 and rows[0]["last_finished"] >= rows[0]["last_started"]
+
+    run_until(both_recorded, scheduler(registry(failing), store, metrics))
+    assert len(ran) == 2  # tried again at the next round
     row = store.last()[0]
-    assert row["last_status"] == "ConnectionError" and row["runs"] == len(ran)
-    assert metrics.schedule_total[("t.count", "ConnectionError")] == len(ran)
+    assert row["last_status"] == "ConnectionError" and row["runs"] == 2
+    assert metrics.schedule_total[("t.count", "ConnectionError")] == 2
     assert "gateway unreachable" not in str(row)  # the type, never the text
 
 
 def test_two_workers_on_one_store_run_each_round_once():
     one, ran = counting()
-    store = InMemoryScheduleStore()
-    run_for(scheduler(registry(one), store), scheduler(registry(one), store), seconds=0.3)
-    gaps = [b - a for a, b in zip(ran, ran[1:])]
-    assert ran and all(g >= 0.05 * 0.9 - 0.01 for g in gaps)  # never two rounds at once
+    store = Claims()
+    run_until(lambda: len(ran) >= 3, scheduler(registry(one), store), scheduler(registry(one), store))
+    assert 3 <= len(ran) <= len(store.granted)  # every run had a claim of its own
+    assert store.spaced(PROFILE.every)  # never two rounds at once
 
 
 def test_the_store_claims_a_round_once_per_interval():
@@ -89,6 +120,7 @@ def test_the_store_claims_a_round_once_per_interval():
     store = InMemoryScheduleStore(clock=lambda: now[0])
     assert store.claim("a", 60) and not store.claim("a", 60)
     store.finish("a", "ok")
+    assert not store.claim("a", 60)  # finished, and still not due
     now[0] += timedelta(seconds=55)  # 90 % of the interval: due again (timers of workers drift)
     assert store.claim("a", 60)
     store.finish("a", "ok")
@@ -112,14 +144,14 @@ def test_schedules_run_beside_the_engine_and_stop_with_the_embedded_idle_stop():
     one, ran = counting()
     service = JobService(InMemoryJobStore(), InMemoryJobQueue(), JobKindRegistry(()), logger=LOG)
     metrics = WorkerMetrics()
-    config = WorkerConfig(dequeue_timeout=0.05, heartbeat_timeout=1, idle_stop=0.3)
+    config = WorkerConfig(dequeue_timeout=0.05, heartbeat_timeout=1, idle_stop=1.0)  # room for two rounds
     engine = MemoryEngine(
         service.queue, JobRunner(service, service.kinds, logger=LOG, metrics=metrics), config, metrics, LOG
     )
     engine.scheduler = scheduler(registry(one), metrics=metrics)
     worker = EmbeddedWorker(engine, LOG)
     worker.wake()
-    deadline = time.monotonic() + 5
+    deadline = time.monotonic() + 30
     while worker.running and time.monotonic() < deadline:
         time.sleep(0.02)
     assert not worker.running  # schedule rounds are not activity: the idle stop still comes
@@ -128,7 +160,7 @@ def test_schedules_run_beside_the_engine_and_stop_with_the_embedded_idle_stop():
     time.sleep(0.2)
     assert len(ran) == counted  # nothing runs while it is stopped
     worker.wake()  # the next request
-    deadline = time.monotonic() + 2
+    deadline = time.monotonic() + 30
     while len(ran) == counted and time.monotonic() < deadline:
         time.sleep(0.02)
     assert len(ran) > counted
