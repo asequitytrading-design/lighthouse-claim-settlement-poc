@@ -7,7 +7,7 @@ The team works with Claude Code and GitHub Copilot side by side; both follow the
    assistant). Read all three before changing anything. Each module folder has its own `AGENTS.md` (core
    `src/lighthouse_poc/`, API `src/lighthouse_poc/api/`, web `apps/lighthouse_demo/web/`), and
    `.github/instructions/<module>.instructions.md` applies to its files: follow the one for the files you change.
-2. **Your role:** the developer's role (`Lead`, `TL`, `SDE3`, `DevOpsTL` or `DevOps`) is the line `My role: <role>` in their git-ignored
+2. **Your role:** the developer's role (`Lead`, `TL`, `SDE3`, `DevOpsTL`, `DevOps`, `FSDTL` or `FSD`) is the line `My role: <role>` in their git-ignored
    `CLAUDE.local.md`; ask once if it is missing. Act only on Work board rows in that role's name. Owners are roles:
    never write a person's name, e-mail, workspace host or ID into the repository, a commit or a pull request.
 3. **The ledger:** follow `docs/ledger/README.md`. At the start: `git switch dev && git pull`,

@@ -201,7 +201,7 @@ Sizes: S up to 1 developer day, M 2-3, L more (split it when it does not fit one
 
 | # | Item | Owner | Size | After |
 |---|---|---|---|---|
-| AG21 | This plan, the roles DevOps and DevOpsTL, the board rows | Lead | S | – |
+| AG21 | This plan, the roles DevOps, DevOpsTL, FSD and FSDTL, the board rows | Lead | S | – |
 | AG22 | Operating guide: who owns which gateway object, access, network, logs | DevOpsTL | S | AG21 |
 | AG9 | Decision: Kong alone, or together with Unity AI Gateway | DevOpsTL | S | AG21 |
 | AG23 | A licensed Kong for development, and what it can do | DevOpsTL | S | AG22 |
