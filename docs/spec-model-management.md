@@ -4,8 +4,8 @@
 allowed models, CSV import, an assessment and the decision of a model council. **Part B** makes the preview *Model
 Management → Upgrade readiness* (X-4, sample data) real. Builds on ADR-041 (models edited in the Catalog), ADR-009
 (evidence-bound approval), ADR-037 (retire, `/impact`) and the background jobs (`docs/spec-async-jobs.md`). Order, waves and
-the interview guide are in `docs/plan-model-management.md`. Shared numbers claimed here: **revisions 0038** (MM1), **0039**
-(MM8), **0040** (MM10), **0041** (MM3); **ADR-054** (MM8), **ADR-055** (MM3), **ADR-061** (MM10). No coupling-map version: every change stays in
+the interview guide are in `docs/plan-model-management.md`. **Part C** (planned 2026-12-25) compares and recommends models. Shared numbers claimed here: **revisions 0038** (MM1), **0039**
+(MM8), **0040** (MM10), **0041** (MM3); **ADR-054** (MM8), **ADR-055** (MM3), **ADR-061** (MM10); Part C: **revisions 0049** (MM16), **0050** (MM17), **0051** (MM22), **ADR-062** (MM17). No coupling-map version: every change stays in
 our own tables, named queries and existing ports. An item that finds it needs one claims it on its row.
 
 ## How to pick up an item (for the TL, the SDE3 and their assistant)
@@ -15,7 +15,7 @@ our own tables, named queries and existing ports. An item that finds it needs on
 2. Tell your assistant: *"Implement MM<n> from `docs/spec-model-management.md`"*. A question this file does not answer goes
    to the Lead, and the answer is added here in the same pull request.
 3. **Read before building** (the assistant too): the item's section; the decisions, data and API of its part (Part A for
-   MM8 to MM14, Part B for MM1 to MM7); *Rules for every item*; and in `docs/plan-model-management.md` the wave, the steps
+   MM8 to MM14, Part B for MM1 to MM7, Part C for MM15 to MM24); *Rules for every item*; and in `docs/plan-model-management.md` the wave, the steps
    inside an item and *Who works where*.
 4. Branch `feat/mm<n>-<slug>` from `dev`, draft pull request at the first push (`docs/rules/team-workflow.md`).
 5. Local stack only. Nothing on Databricks without the Lead's OK.
@@ -206,13 +206,90 @@ do). `unread` is true when the registry or the golden set could not be read: the
 change is not known. The list of upgrades counts the prompts by state without *outdated* (that needs the registry and the
 golden set of every prompt); the page of one upgrade has it.
 
+# Part C: comparing and recommending models (MM15 to MM24)
+
+## What people get
+
+Today a team learns which model suits a prompt only when it replaces one (Part B), and only for two models. After Part C:
+
+- every prompt has a table of the allowed models with quality, hard gates, cost, speed and errors, measured on the same
+  golden set, and one **recommended** model with the reason;
+- **on demand**, anyone who may run evaluations compares models for a prompt or an agent, and sees the cost first;
+- **regularly**, at a frequency the organization's admin picks with the estimated cost next to each choice;
+- **at once**, when a provider ends a model: every published prompt and live agent that uses it is evaluated on possible
+  replacements, and its owner sees a suggestion.
+
+Reused: pinned inputs and the all-or-none start of `platform/model_upgrades/` (MM3), the estimate of `assessment_jobs.py`
+(MM10), who depends on a model (`platform/model_dependents.py`, MM2), notices (`platform/model_notices.py`, MM1), the
+comparison table of MM4, the worker's schedules (`jobs/schedules.py`) and the job kind `eval.run`. Evaluations are recorded in
+every profile that has a platform store, so this works on the local stack too.
+
+## Decisions
+
+| # | Decision | Why |
+|---|---|---|
+| MC-D1 | **Only results with the same inputs are compared:** same published prompt version, golden set, scorers and judge. Results with other inputs are never ranked against each other. | A difference could come from the inputs (MM-D6). |
+| MC-D2 | **Three triggers, one mechanism:** a person, the schedule, a notice. They differ only in who starts them and which models and prompts they take. | One set of rules and tests. |
+| MC-D3 | **The frequency is set per organization** (`org.settings.manage`): off (default), monthly, quarterly, half-yearly, yearly. Each choice shows the estimate per run and per year. | Evaluations cost money; prompts and golden sets belong to organizations. |
+| MC-D4 | **The estimate is a ballpark for a full run and says what it rests on** (a run that skips unchanged results costs less): cases × models, the judge's calls included, average call size of the prompt's earlier evaluations (a fixed average when there are none), prices in force. Illustrative prices are named as such. A price that is missing makes the estimate *not known*, never zero. | People choose by it, so it must not look cheaper than it is. |
+| MC-D5 | **A cost limit per run** applies to everything that starts without a person. Above it, or when the cost is not known, nothing starts and the admins see a *Start* button with the estimate. It starts at **25 USD per run** (`model_comparison.cost_limit_usd` in the profile, set by the Lead) and an admin of the organization changes it. | No surprise bill. |
+| MC-D6 | **A notice *retiring* starts by itself; *deprecated* is only offered.** Models compared: the current one, the replacement named in the notice, and other allowed models, at most three candidates. | Only an end date makes it urgent. |
+| MC-D7 | **The dialog of a notice shows the estimate before it is saved**, as totals over all organizations (number of prompts, agents and cost), never names of another organization. | The person who records a notice causes the cost. |
+| MC-D8 | **An agent is compared through its prompt and its model.** Its tools are not tested, and the page says so. | Evaluating tool use is roadmap item R6. |
+| MC-D9 | **The recommendation is a rule, not a weighted score:** a model must pass every hard gate and the minimum score; among those within 0.02 of the best score the cheapest wins, then the fastest. The distance is configuration (`model_comparison.close_to_best`), an evaluation spec may set its own. | It can be explained in one sentence; one total hides what matters (MG-D10). |
+| MC-D10 | **It is advice.** Nothing switches by itself; *Start upgrade* opens Part B with the model filled in, and the upgrade evaluates both models again. | ADR-009; MM-D6. |
+| MC-D11 | **One judge per prompt in a comparison,** of another family than the models it scores. Models of the judge's family are left out, with the reason. | ADR-003; another judge changes every score. |
+| MC-D12 | **A model that is ending warns, then stops approvals:** a prompt version evaluated on it can be approved with a warning from the notice on, and no longer from 30 days before the end date. The rule is in `release.py`, for the app and the CLI. Rejecting stays possible. | Urgent prompt fixes stay possible; nothing new is published on a model that is about to end. |
+| MC-D13 | **No state *preferred*.** *Recommended* per prompt says it with evidence. Price, gateway route and assessment are shown to the council as a checklist and do not block its decision (MM14). | One model is not the best for every prompt; the council decides (MG-D10). |
+| MC-D14 | **A comparison never crowds people out:** at most one of its evaluations per organization runs at a time, the others wait as items and are queued in portions. | `eval.run` allows two per organization and 20 waiting per person. |
+| MC-D15 | **What starts without a person runs for the organization** (`Requester(None, org_id)`, a system job) and is shown as started by the schedule or by a notice. It reads only that organization's prompts and golden sets. | It must not depend on one person's account. |
+
+## Data
+
+| Revision | Item | What |
+|---|---|---|
+| 0049 | MM16 | `eval_run.served_model`, `release_decision.served_model`: the model the gateway says answered (comma list if several), empty when it does not say. `model_service` stays what was asked for |
+| 0050 | MM17 | `model_comparison` (ID, organization, trigger `person`, `schedule` or `notice`, the ending model for a notice, started by or empty, status `open`, `done` or `cancelled`, estimated cost, times) and `model_comparison_item` (comparison, prompt, published version, use case, agent if started from one, golden set and digest, scorer version, judge, model, price date, job, run, state `waiting`, `queued`, `finished`, `failed` or `left_out` with the reason) |
+| 0051 | MM22 | `model_comparison_setting` (organization, cost limit, frequency, last run, changed by and when); MM22 uses the limit, MM19 the frequency |
+
+No prompt or answer text in these tables. Scores, cost and latency are read from the runs, not copied. The new tables are
+operational state: no seed pack entry. **ADR-062** (MM17) records MC-D1, D5, D9 and D14.
+
+A result is **outdated** when the published version, the golden set, the scorers, the price or the served model is no longer the
+one of the item. This is worked out when it is read, in one query per page, never stored.
+
+## API
+
+| Route | Who | Item |
+|---|---|---|
+| `POST /api/platform/model-comparisons/estimate` | `eval.run` | MM17 |
+| `POST /api/platform/model-comparisons` | `eval.run` | MM17 |
+| `GET /api/platform/model-comparisons`, `GET …/{id}` | `eval.view` | MM17 |
+| `GET …/{id}/impact`, `POST …/{id}/cancel` | `eval.run` | MM17 |
+| `GET /api/platform/model-results?use_case=&prompt=&limit=&offset=` | `eval.view` | MM18 |
+| `GET /api/platform/model-recommendations?prompt=` | `eval.view` | MM20 |
+| `GET /api/platform/models/{key}/notice/estimate` | `model.catalog.edit` in Platform Team | MM22 |
+| `GET`, `PUT /api/platform/model-comparison-settings` | `org.settings.manage` | MM22 (limit), MM19 (frequency) |
+
+Request of the first two: `{prompts: [name], agent_id: null, models: [key]}`; an agent stands for its prompt. Answer of the estimate:
+
+```json
+{"evaluations": 8, "model_calls": 160, "judge_calls": 320, "cost_usd": 1.92, "prices": "illustrative",
+ "unchanged": 2, "left_out": [{"prompt": "…", "model": "…", "reason": "of the judge's family"}]}
+```
+
+`model-results` has one row per prompt with its models: `model_key`, `verdict`, `gates_passed`, `score`, `cases`,
+`cost_per_1000_usd`, `p95_ms`, `error_rate`, `measured_at`, `outdated` (reasons, empty when current), `current` (the prompt's
+agents run on it) and `run_id`. A value that was not measured is `null`. A prompt the person may not see is left out before
+paging; its ID in a path is 404.
+
 # Building it
 
 ## Rules for every item
 
 - **Platform first:** wording, names and test data work for underwriting, member questions, prior authorization and
   policy service as well as claims. Tests use at least two use cases of which one is not claims.
-- **Business rules in core** (`platform/model_upgrades/`, `platform/model_register/`; new packages go into the import contract), routes in one new
+- **Business rules in core** (`platform/model_upgrades/`, `platform/model_register/`, `platform/model_comparisons/`; new packages go into the import contract), routes in one new
   file per area; nothing new in `api/app.py` or `AppServices` beyond wiring (X-92, X-93).
 - **Another organization's** prompt, agent, run or upgrade is 404 without a hint that it exists. Tests try it by changing
   the ID in the path and the prompt name in the body.
@@ -223,7 +300,7 @@ golden set of every prompt); the page of one upgrade has it.
 
 ## Work items
 
-Sizes: S up to 1 developer day, M 2-3 developer days.
+Sizes: S up to 1 developer day, M 2-3 developer days, L about 5.
 
 | # | Item | Owner | Size | After |
 |---|---|---|---|---|
@@ -242,6 +319,16 @@ Sizes: S up to 1 developer day, M 2-3 developer days.
 | MM5 | Decision, switch and rollback | TL | M | MM3, X-80, X-89, X-91 |
 | MM6 | Finish the page: progress, reminders, retire, KPI | SDE3 | S | MM4, MM5 |
 | MM7 | Later: gradual traffic through Kong | DevOps | – | MM5, AG13 |
+| MM23 | Part C of this spec and its Work board rows | Lead | S | – |
+| MM15 | Models that are ending: warning, approval rule, impact of retiring | SDE3 | M | MM1, MM2, X-124 |
+| MM16 | The model that really answered, on evaluations and decisions | TL | S | MM10 |
+| MM17 | Compare models on demand: core, estimate, API | TL | L | MM5, MM16 |
+| MM18 | Compare models: dialog and table | FSD | M | MM4, MM17 |
+| MM20 | Recommended model per prompt | SDE3 | M | MM15, MM18 |
+| MM22 | A model ends: its prompts and agents are compared at once | TL | M | MM17, MM20 |
+| MM19 | Regular comparisons at a chosen frequency | TL | M | MM22 |
+| MM21 | Later: other suggestions | TL | – | MM19, MM20 |
+| MM24 | Contract prices instead of illustrative ones | Lead | S | – |
 
 Who works in which file, and when, is in `docs/plan-model-management.md`.
 
@@ -425,7 +512,7 @@ holds who, what, why and when.
 **Builds:** on the model's council page the scorecard of its assessment, up to three models side by side, each parameter with
 value, limit and *met*, *not met* or *missing* (MG-D10), links to the evaluation runs; the decision records its
 `assessment_id`, asks for an answer to every required parameter that is missing or not met, and the printed summary and the
-CSV of decisions carry the evidence.
+CSV of decisions carry the evidence. Beside it a checklist: price, gateway route and assessment present or missing (MC-D13); it does not block.
 
 **Tests:** a decision with a required parameter missing or not met and no answer refused, in the API too; a model without an
 assessment can still be decided, and the summary says there was none; assessments with different parameter versions side by
@@ -541,3 +628,103 @@ switch and back after rollback, and the audit shows who did each step (moved fro
 
 10% → 50% → 100% with thresholds on quality, errors, latency and cost. Needs weighted model routes in Kong; planned when
 the client's Kong team has answered AG1. It adds a step between approval and full switch and changes nothing above.
+
+### MM15: models that are ending
+
+**Builds:** MC-D12: a check in `release.py` from the run's model and its notice, so *Review*, `lighthouse promote` and the
+decision of an upgrade follow it; the warning on the Review page and in the CLI; the days (30) in `config/lifecycle.yaml`. The
+impact of retiring a model names the published prompts that were approved on it; the person confirms, it does not block
+(agents and defaults still do). Notices that cannot be read: the approval goes on and says that this could not be checked.
+
+**Tests:** 31, 30 and 0 days before the end; *deprecated* without a date only warns; a rejection on the last day; the CLI refuses
+too; unreadable notices; the impact names the prompts of the person's organization and only counts the others.
+
+**Done when:** nobody can publish a prompt on a model that ends within 30 days, and whoever retires a model sees which
+published prompts were tested on it.
+
+### MM16: the model that really answered
+
+**Builds:** revision **0049**; `eval_records.py` writes `served_model` from the calls of the run (today only the tag
+`lighthouse.served_models` in MLflow), the release decision takes it from its run; the results page and the review show it
+when it differs from the model asked for. Old rows stay empty and read *not known*.
+
+**Tests:** one, several and no served model; a gateway that answers with the alias; downgrade; Postgres test.
+
+**Done when:** after an evaluation through the local gateway the row names the model that answered.
+
+### MM17: compare models on demand
+
+**Builds:** revision **0050**, **ADR-062**; `platform/model_comparisons/` (records, store, rules, service, estimate) and
+`api/model_comparisons.py`; the routes of the table; the worker schedule `model.comparisons` that queues waiting items in
+portions (MC-D14) and closes a comparison when all are finished. The dialog that starts one comes with MM18. Prompts go through the same checks as Run evaluation (`checked_golden_set`, `own_prompt`); only
+models the register offers (MG-D3). An item whose inputs, price and served model have not changed is not run again; its
+earlier result counts, with its date. By hand at most 40 evaluations per comparison (profile). An
+evaluation limited to some cases is never used.
+
+**Tests:** another organization's or an unshared prompt; no golden set; a model that is not allowed, or of the judge's family;
+missing price; two starts at once; more items than may wait; a worker that stops in between; cancel keeps finished runs and does not
+stop a person's own identical evaluation; a person's evaluation starts while a comparison is open; Postgres test.
+
+**Done when:** over the API, a developer gets an estimate, compares three models on a prompt of their own on the local
+stack, and `GET …/{id}` answers with the runs.
+
+### MM18: start a comparison, and the table
+
+**Builds:** *Compare models* on a prompt and on an agent (choose models, see the estimate, start; for an agent the note of
+MC-D8); tab *Comparison* in Model Management: filter by use case and prompt, paged on the server, one row per prompt and model
+from `model-results`; number of cases shown, with *too few cases* below 10; links to the run and to the cases side by side
+(MM4's component, not a copy); cost marked when prices are illustrative.
+
+**Tests:** nothing measured yet; a missing cost or latency; more than one page; a prompt that is not shared; `npm run a11y`.
+
+**Done when:** a person sees for each of their prompts which models were compared, how they did and when.
+
+### MM20: recommended model
+
+**Builds:** MC-D9 as one pure function in core with the reason as data; the route; *Recommended* with its sentence in the
+comparison, Playground and Run evaluation (never preselected); *Start upgrade* when it is not the current model. Not
+recommended: a model with a notice, one that is not allowed now, an outdated result.
+
+**Tests:** gates failed with the best score; two within 0.02; equal cost; no price; only one model; nothing passes (it says so);
+the current model wins; the distance of an evaluation spec.
+
+**Done when:** every compared prompt shows one recommended model with a reason a reviewer can repeat, or why there is none.
+
+### MM22: a model ends, its users are evaluated at once
+
+**Builds:** revision **0051**; saving a notice *retiring* queues a job `model.notice_compare` that starts one comparison per
+organization that uses the model (MC-D6), within its cost limit; the estimate in the notice dialog; the suggestion for the owners of
+the prompts and agents: on Home, on the prompt and on the agent ("ends on 30 June; the recommended replacement scores the same and
+costs less"), with *Start upgrade*. For *deprecated*, and above the limit, admins get *Start*. A prompt without a golden set
+is listed as *cannot be compared* with what to do. Changing the notice's date or note starts nothing again; withdrawing it cancels what
+is still waiting.
+
+**Tests:** two organizations, one without a user of the model; above the limit; unknown cost; the same notice saved twice; withdrawn while
+running; an agent that follows the default model; a prompt without a golden set; no candidate allowed; the dialog shows no
+name of another organization; access re-checked in the job.
+
+**Done when:** a notice recorded on the local stack leads, without another click, to a suggestion with evidence for each owner.
+
+### MM19: regular comparisons
+
+**Builds:** the frequency in the organization's settings with the estimate per run and per year for each choice (MC-D3, MC-D4),
+the next date, and the last run with its cost; the schedule starts what is due for the organization's published prompts and
+allowed models, skipping what has not changed; *outdated* with its reason and *Run again* in the comparison.
+
+Where the worker runs inside the app, schedules run only while the app is awake: a run that is due starts when the app is next
+used. The setting says "on or shortly after". A run that was missed for long is made once, not several times.
+
+**Tests:** each frequency over the end of a month and a leap year, with a clock passed in; due twice at once with two workers; changed
+to off while running; above the limit; nothing changed (no evaluation, the date moves on); a suspended organization.
+
+**Done when:** an admin picks a frequency knowing its cost, and a due run happens once and is shown as started by the schedule.
+
+### MM21 (later): other suggestions
+
+A cheaper model of equal quality, or a faster one at the same cost, with *accept* or *dismiss* and a reason, kept so that the rule can be
+improved. A drop in live quality needs scoring of live traffic (AG19).
+
+### MM24: contract prices
+
+The rates of the environment replace the illustrative ones in the Catalog (`price_source: contract`), entered in the app and
+never in the repository. Until then every estimate says that prices are illustrative.
