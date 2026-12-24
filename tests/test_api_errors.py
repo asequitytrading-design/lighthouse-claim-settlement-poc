@@ -8,7 +8,7 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
-from lighthouse_poc.api.app import _sse
+from lighthouse_poc.api.chat_routes import _sse
 from lighthouse_poc.api.errors import CATALOG, FALLBACK, RULES, install_error_handlers
 from lighthouse_poc.exceptions import ConfigurationError, ModelInvocationError, PromptRegistryError
 from lighthouse_poc.platform.migrations import MigrationError
