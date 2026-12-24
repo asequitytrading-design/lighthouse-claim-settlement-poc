@@ -185,6 +185,8 @@ def test_the_model_register_is_never_seeded_or_shipped():
         "model_notice",
         "model_assessment",
         "model_assessment_result",
+        "model_upgrade",
+        "model_upgrade_item",
     }
     manifest = (ROOT / "seed" / "demo" / "manifest.json").read_text(encoding="utf-8")
     assert "model_register" not in manifest and "model_decision" not in manifest

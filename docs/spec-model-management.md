@@ -1,6 +1,6 @@
 # Spec: Model management: approve, use and replace models (MM)
 
-**Status:** planned 2026-12-23 (product owner: the Lead); **MM1 built (#223)**; **MM8 built locally 2026-12-23 (#232)**; **MM2 built (#225)**; **MM13 built locally 2026-12-24 (#257)**; **MM10 built locally 2026-12-24 (#251)**. **Part A** adds what comes before a model is used: a register of
+**Status:** planned 2026-12-23 (product owner: the Lead); **MM1 built (#223)**; **MM8 built locally 2026-12-23 (#232)**; **MM2 built (#225)**; **MM13 built locally 2026-12-24 (#257)**; **MM10 built (#251)**; **MM3 built locally 2026-12-24 (#262)**. **Part A** adds what comes before a model is used: a register of
 allowed models, CSV import, an assessment and the decision of a model council. **Part B** makes the preview *Model
 Management → Upgrade readiness* (X-4, sample data) real. Builds on ADR-041 (models edited in the Catalog), ADR-009
 (evidence-bound approval), ADR-037 (retire, `/impact`) and the background jobs (`docs/spec-async-jobs.md`). Order, waves and
@@ -423,6 +423,21 @@ both models carry the same dataset, scorer and judge versions; worker restart in
 
 **Done when:** a developer starts an upgrade for two prompts of different use cases, four evaluations run in the
 background, and `GET …/{id}` answers the shape above with real runs.
+
+**As built (MM3, #262):**
+- `platform/model_upgrades/` (records, store, rules, `ModelUpgrades`) and `api/model_upgrades.py`; the six routes of the table
+  above are there (`eval.run` to start, repeat, cancel and ask `/impact`; `eval.view` to read). Prompts go through the same
+  checks as Run evaluation (`checked_golden_set` and `own_prompt`, shared with MM10); another organization's prompt, upgrade or
+  item is a plain 404. `JobService` gained `room`, `states` and `stop_started_for` (an upgrade's jobs are read and stopped
+  after its organization was checked; a colleague's jobs are not visible to the job list).
+- The dataset is pinned as `digest:<8>` of its records (`eval_config.records_digest`), the scorers as the spec's
+  `scorer_version`, the judge as the app's default judge; both evaluations are the same request apart from `model`.
+- **Not in the answer yet:** `cases` (better, same, worse per case) is `null`, for MM4; `can.decide`, `can.switch` and
+  `can.rollback` are false, for MM5. The agents listed per item are the organization's agents that use the model in the item's
+  use case (`ModelDependents`), not yet matched to the prompt.
+- A cancelled upgrade shows an item whose jobs were stopped as `failed` (no run): its state is read from jobs and runs only.
+- Question for the Lead: the replacement is refused when it has *any* notice (deprecated or retiring), reading "a retirement
+  notice of its own" (MM-D9) as "a model that is ending or is not recommended".
 
 ### MM4: evidence view
 

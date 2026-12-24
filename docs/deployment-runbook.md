@@ -266,6 +266,14 @@ default) and embeddings model from the allowed ones; (4) set `model_register.mod
 correct them; the Doctor must show no missing default model; (5) switch to `enforce`. Way back: set `warn` or `off`; no data
 changes. The environment's real list of allowed models is entered in the app and never goes into the repository.
 
+**Replacing a model (MM3, ADR-055).** Needs revision 0041 and a running worker. A developer starts an upgrade with
+`POST /api/platform/model-upgrades {model_key, replacement_key, prompts}` (the page comes with MM4): the replacement is a chat
+model that is approved or a candidate, has no notice of its own, is offered by the register's mode and is of another family
+than the judge; every prompt is one the person works on, published, with a golden set. Two evaluations per prompt are queued
+(all or none), so the person's evaluations waiting must leave room for two for each prompt. Evaluating a prompt again after a
+failure, a new published version or a changed golden set replaces both runs. Cancelling stops what is still running and keeps
+the runs. An upgrade costs model calls for both models on every golden set; on a workspace, start one only with the Lead's OK.
+
 **Assessing a model (MM10, ADR-061).** Needs revision 0040 and a running worker (or the embedded one). In *Register* choose
 *Assess* on an entry, pick the model, an allowed model to compare with, a judge of another family and the golden sets, read the
 number of calls and the estimated cost, and start. The model may be only *proposed* in the register: the assessment's job is the

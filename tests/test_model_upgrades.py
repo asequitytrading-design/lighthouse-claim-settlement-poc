@@ -537,3 +537,16 @@ def test_a_start_that_cannot_fit_says_how_many_prompts_do(monkeypatch):
     assert answer.status_code == 409 and '"fits": 2' in answer.json()["detail"]
     assert list(pins) == ["a", "b", "c"]  # a prompt named twice is one
     assert pins["a"].dataset_version.startswith("digest:") and pins["a"].prompt_version == "3"
+
+
+def test_every_refusal_of_an_upgrade_is_a_catalogued_notice_with_one_next_step():
+    from lighthouse_poc.api.errors import CATALOG
+
+    for exc, code, status in (
+        (UpgradeConflict("an open upgrade of medium"), "model_upgrade_conflict", 409),
+        (UpgradeClosed("This upgrade is cancelled."), "model_upgrade_closed", 409),
+    ):
+        notice = CATALOG.classify(exc)
+        assert (notice.code, notice.status) == (code, status)
+        assert "medium" not in notice.message and "cancelled" not in notice.message  # never the raw exception text
+        assert notice.action.startswith("Please")

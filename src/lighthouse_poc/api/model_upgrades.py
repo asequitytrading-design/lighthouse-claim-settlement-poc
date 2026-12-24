@@ -259,7 +259,7 @@ def install_model_upgrades(app: FastAPI, services, log: logging.Logger) -> None:
         except Exception as exc:
             raise _http(exc) from None
         _audit(request, org_id, upgrade_id, f"evaluated again {_short(prompt)}")
-        return JSONResponse(upgrades(org_id).read(org_id, upgrade_id), status_code=202)
+        return JSONResponse(_named(upgrades(org_id).read(org_id, upgrade_id), request), status_code=202)
 
     @app.get("/api/platform/model-upgrades/{upgrade_id}/impact")
     def impact(request: Request, upgrade_id: str = MIN_ID):
