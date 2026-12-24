@@ -85,6 +85,23 @@ def test_a_second_agent_answers_with_its_own_prompt_model_and_tools(letters):
     assert len(letters.model.seen) == 2
 
 
+def test_the_second_agent_does_not_need_the_claims_copilot_to_be_buildable(letters, monkeypatch):
+    """A deployment without the claims tools still runs its other agents."""
+    from lighthouse_poc.exceptions import ConfigurationError
+
+    def broken(*args, **kwargs):
+        raise ConfigurationError("the claims tools are not set up here")
+
+    monkeypatch.setattr(claims, "build_copilot", broken)
+    client, _, _ = _client()
+    client.services._copilot_factory, client.services._copilot = None, None
+    client.services._agent_registry = _registry(DEFAULT_AGENT, LETTER_AGENT)
+
+    events = _chat(client, "letters_agent", "What does this letter ask?")
+
+    assert [e["text"] for e in events if e["type"] == "answer"] == ["The letter asks for a new address."]
+
+
 def test_a_registered_runtime_is_runnable_and_unknown_ones_are_not(letters):
     assert LETTER_AGENT.runnable and RUNTIMES[LETTERS] == "chat"
     assert not replace(LETTER_AGENT, runtime="tests.nobody").runnable

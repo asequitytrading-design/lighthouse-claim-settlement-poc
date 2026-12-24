@@ -119,9 +119,8 @@ def run_turn(ctx: JobContext, request: ChatTurn) -> dict[str, Any]:
             per_thread=True,  # recorded when the turn ends, in the worker: nobody waits for it
             use_case_id=request.use_case,
         ):
-            agent = agent_of(
-                request.agent_id
-            )  # inside: an agent that cannot be built here ends the turn with its notice
+            # inside: an agent that cannot be built here ends the turn with its notice
+            agent = agent_of(request.agent_id)
             for event in agent.run(request.message, history=history_for_agent(earlier), model_key=request.model):
                 data = event.as_dict()
                 if event.type == "tool_result":

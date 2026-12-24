@@ -361,8 +361,10 @@ class AppServices:
         from .. import chat_jobs
 
         def of(agent_id: str):
-            self.copilot()  # drops what a saved model change made stale
-            return self.agent(agent_id)
+            from ..platform.agent_registry import DEFAULT_AGENT_ID
+
+            # only the default agent builds the copilot: another one must not depend on it
+            return self.copilot() if agent_id == DEFAULT_AGENT_ID else self.agent(agent_id)
 
         chat_jobs.use_runtime(lambda: (self.store, of))
 
