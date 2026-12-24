@@ -124,8 +124,8 @@ class AgentPool:
 class Cached:
     """A value read at most once per ``seconds``."""
 
-    def __init__(self, read: Callable[[], Any], seconds: float = 60.0, clock: Callable[[], float] = time.monotonic):
-        self._read, self._seconds, self._clock = read, seconds, clock
+    def __init__(self, read: Callable[[], Any], seconds: float = 60.0, clock: Callable[[], float] | None = None):
+        self._read, self._seconds, self._clock = read, seconds, clock or (lambda: time.monotonic())
         self._value: Any = None
         self._until = 0.0
 
@@ -149,19 +149,19 @@ def pool_from_platform(
     from .claims_copilot.agent import DEFAULT_MODEL
 
     app_name = app_name or os.environ.get("LIGHTHOUSE_APP_NAME") or "lighthouse-demo-local"
-    query = Cached(lambda: platform_sql(profile, logger)[0]).__call__
+    query, _execute = platform_sql(profile, logger)  # one engine for the process, opened on first use
     base = AppConfig(default_model=DEFAULT_MODEL)
 
     def settings() -> AppConfig:
         try:
             sql = read_sql(platform_names(profile), app_name, queries_for(profile).dialect)
-            return merge_rows(base, query()(sql), set(profile.models))
+            return merge_rows(base, query(sql), set(profile.models))
         except Exception as exc:  # table missing, warehouse asleep: the defaults, as the app does
             logger.warning("app_config_unavailable", extra={"error_type": type(exc).__name__})
             return base
 
     def entries() -> dict:
-        registry = AgentRegistry(lambda sql: query()(sql), queries_for(profile), logger)
+        registry = AgentRegistry(query, queries_for(profile), logger)
         return {e.agent_id: e for e in registry.entries()[0]}
 
     read_entries = Cached(entries)

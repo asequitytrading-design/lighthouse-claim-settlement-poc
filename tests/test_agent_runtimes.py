@@ -199,3 +199,19 @@ def test_a_worker_service_builds_agents_with_the_settings_saved_in_the_app(monke
     assert store == "store"
     assert seen[0]["default_model"] == "medium" and seen[0]["cache"] is cache
     assert seen[0]["grounding"] is False and seen[0]["portfolio"] is False
+
+
+def test_a_worker_service_opens_one_database_engine_however_long_it_runs(monkeypatch):
+    import lighthouse_poc.platform.runtime as platform_runtime
+
+    opened: list[int] = []
+    monkeypatch.setattr(platform_runtime, "platform_sql", lambda p, log: opened.append(1) or (lambda sql: [], None))
+    _built_with(monkeypatch)
+    now = [0.0]
+    monkeypatch.setattr(runtimes.time, "monotonic", lambda: now[0])
+    profile = load_profile("local-postgres", env={"LIGHTHOUSE_PG_DSN": "postgresql://x@localhost/x"})
+    pool = runtimes.pool_from_platform(profile, LOG)
+    for minute in range(5):
+        now[0] = minute * 61.0
+        pool.get("claims_copilot")
+    assert len(opened) == 1
