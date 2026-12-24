@@ -1787,6 +1787,11 @@ So the model must be callable by its own assessment and by nothing else (`docs/s
   stops working. The API never holds a grant, so no other entry point can use it; the model is not offered anywhere (`offered`
   does not look at grants). The secret sits in the job's payload for the job's life (the payload is not shown by any route and
   the evaluation's result leaves it out); it is never logged.
+- **Decides nothing** looks at the determination field *and* at the sentences of the answer, with the same wording the
+  assistant's guardrail uses (`DECISIONS`), so a summary that says the benefit is payable does not pass beside a correct field.
+- **A golden set that gave no result** is never left out: with one of two missing, quality and the hard gates are *missing*
+  ("1 of 2 golden sets gave no result"). Golden sets are chosen through the same checks as Run evaluation (the person's
+  prompt, the organization's dataset, a version that is not retired).
 - **No answer text** is written to a table, a log or a job result: a result holds a number, a count of cases, an evaluation run
   ID, a reason in words and, for a fact, the value and source a person typed. Observations keep answers in memory only.
 - **Cancel** stops the screening between calls and cancels the evaluations the job started; nothing is written for a half
