@@ -16,7 +16,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { api, DashWindow, Filters, fmt } from "../api";
+import { api, ChartRow, DashboardCall, DashboardData, DashWindow, Filters, fmt } from "../api";
 import Page, { Card } from "./Page";
 import LakebaseTab from "./LakebaseTab";
 import TracesTab from "./TracesTab";
@@ -58,7 +58,7 @@ export default function Dashboard({
   const [window, setWindow] = useState<DashWindow>({ days: 7 });
   const [custom, setCustom] = useState(false);
   const [filters, setFilters] = useState<Filters>(EMPTY);
-  const [data, setData] = useState<any>(null);
+  const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
@@ -89,7 +89,7 @@ export default function Dashboard({
     }
   }, [page, data?.facets?.model_key?.length]);
 
-  const add = (dim: string, value: any) => {
+  const add = (dim: string, value: unknown) => {
     if (value == null || value === "") return;
     const v = String(value);
     setFilters((f) => ({
@@ -101,7 +101,7 @@ export default function Dashboard({
   // Overview and Model drill-down return different shapes: draw a tab only with data loaded for it,
   // never with the previous tab's data while the new request runs (that crashed the page).
   const shown = data?.page === page ? data : null;
-  const k = shown?.kpis ?? {};
+  const k = shown?.kpis ?? ({} as DashboardData["kpis"]);
 
   return (
     <Page
@@ -276,14 +276,14 @@ export function ChartTable({
   format,
 }: {
   title: string;
-  rows?: any[];
+  rows?: ChartRow[];
   x: string;
   series?: string[];
   measure?: string;
   format?: (v: number) => string;
 }) {
   const columns = series ?? (measure ? [measure] : []);
-  const show = (v: any) => (v == null ? "–" : format ? format(Number(v)) : typeof v === "number" ? fmt.int(v) : v);
+  const show = (v: unknown) => (v == null ? "–" : format ? format(Number(v)) : typeof v === "number" ? fmt.int(v) : (v as ReactNode));
   return (
     <details className="mt-2 text-xs">
       <summary className="cursor-pointer text-accent underline underline-offset-2 w-fit">Show as table</summary>
@@ -329,14 +329,14 @@ function Lines({
   format,
   width,
   height,
-}: Sized & { rows: any[]; x: string; series: string[]; onSeries: (s: string) => void; format?: (v: number) => string }) {
+}: Sized & { rows: ChartRow[]; x: string; series: string[]; onSeries: (s: string) => void; format?: (v: number) => string }) {
   return (
     <LineChart data={rows} width={width} height={height}>
       <CartesianGrid strokeDasharray="3 3" stroke="rgb(var(--line))" />
       <XAxis dataKey={x} {...axis} tickFormatter={(v) => String(v).slice(5, 16).replace("T", " ")} />
       <YAxis {...axis} tickFormatter={format} />
-      <Tooltip {...tooltip} formatter={(v: any) => (format ? format(Number(v)) : v)} />
-      <Legend wrapperStyle={{ fontSize: 12, cursor: "pointer" }} onClick={(e: any) => onSeries(e.dataKey)} />
+      <Tooltip {...tooltip} formatter={(v: unknown) => (format ? format(Number(v)) : (v as string))} />
+      <Legend wrapperStyle={{ fontSize: 12, cursor: "pointer" }} onClick={(e: { dataKey?: unknown }) => onSeries(e.dataKey as string)} />
       {series.map((s, i) => (
         <Line
           key={s}
@@ -367,7 +367,7 @@ export function Bars({
   height,
   sideways = false,
 }: Sized & {
-  rows: any[];
+  rows: ChartRow[];
   x: string;
   measure?: string;
   onX: (v: string) => void;
@@ -397,10 +397,17 @@ export function Bars({
           <YAxis {...axis} tickFormatter={format} />
         </>
       )}
-      <Tooltip {...tooltip} formatter={(v: any) => (format ? format(Number(v)) : v)} cursor={{ fill: "rgb(var(--sunken))" }} />
+      <Tooltip
+        {...tooltip}
+        formatter={(v: unknown) => (format ? format(Number(v)) : (v as string))}
+        cursor={{ fill: "rgb(var(--sunken))" }}
+      />
       {series ? (
         <>
-          <Legend wrapperStyle={{ fontSize: 12, cursor: "pointer" }} onClick={(e: any) => onSeries?.(e.dataKey)} />
+          <Legend
+            wrapperStyle={{ fontSize: 12, cursor: "pointer" }}
+            onClick={(e: { dataKey?: unknown }) => onSeries?.(e.dataKey as string)}
+          />
           {series.map((s, i) => (
             <Bar
               key={s}
@@ -409,7 +416,7 @@ export function Bars({
               fill={colors?.[s] ?? COLORS[i % COLORS.length]}
               isAnimationActive={false}
               cursor="pointer"
-              onClick={(d: any) => onX(d?.payload?.[x] ?? d?.[x])}
+              onClick={(d: { payload?: ChartRow; [key: string]: unknown }) => onX((d?.payload?.[x] ?? d?.[x]) as string)}
             />
           ))}
         </>
@@ -421,7 +428,7 @@ export function Bars({
           maxBarSize={sideways ? 28 : undefined}
           isAnimationActive={false}
           cursor="pointer"
-          onClick={(d: any) => onX(d?.payload?.[x] ?? d?.[x])}
+          onClick={(d: { payload?: ChartRow; [key: string]: unknown }) => onX((d?.payload?.[x] ?? d?.[x]) as string)}
         />
       )}
     </BarChart>
@@ -449,7 +456,7 @@ export function HighlightBars({
   format,
   label,
 }: {
-  rows: any[];
+  rows: ChartRow[];
   x: string;
   measure: string;
   highlight?: string;
@@ -465,12 +472,12 @@ export function HighlightBars({
           <YAxis type="category" dataKey={x} width={140} tick={<NameTick />} tickLine={false} axisLine={false} interval={0} />
           <Bar dataKey={measure} radius={[0, 5, 5, 0]} maxBarSize={26} isAnimationActive={false}>
             {sorted.map((r) => (
-              <Cell key={r[x]} fill={r[x] === highlight ? "rgb(var(--warn))" : "rgb(var(--chart-1))"} />
+              <Cell key={r[x] as string} fill={r[x] === highlight ? "rgb(var(--warn))" : "rgb(var(--chart-1))"} />
             ))}
             <LabelList
               dataKey={measure}
               position="right"
-              formatter={(v: any) => format(Number(v))}
+              formatter={(v: unknown) => format(Number(v))}
               style={{ fontSize: 12, fontWeight: 600, fill: "rgb(var(--ink))" }}
             />
           </Bar>
@@ -480,7 +487,7 @@ export function HighlightBars({
   );
 }
 
-function Overview({ data, add }: { data: any; add: (dim: string, v: any) => void }) {
+function Overview({ data, add }: { data: DashboardData; add: (dim: string, v: unknown) => void }) {
   const model = (v: string) => add("model_key", v);
   if (!data.rows_filtered)
     return (
@@ -530,7 +537,7 @@ function Overview({ data, add }: { data: any; add: (dim: string, v: any) => void
         <Table
           title="Latency percentiles (ms, filtered window)"
           rows={data.latency}
-          onRow={(r) => model(r.model_key)}
+          onRow={(r) => model(r.model_key as string)}
           paged
           cols={[
             ["model_key", "Model"],
@@ -568,8 +575,8 @@ function Drilldown({
   window,
   filters,
 }: {
-  data: any;
-  add: (dim: string, v: any) => void;
+  data: DashboardData;
+  add: (dim: string, v: unknown) => void;
   window: DashWindow;
   filters: Filters;
 }) {
@@ -641,7 +648,7 @@ function Drilldown({
             ["total_cost_usd", "Cost", fmt.usd],
             ["prompt_version", "Prompt v"],
             ["case_id", "Case"],
-            ["gateway_confirmed", "Gateway", (v: any) => (v ? "✓" : "–")],
+            ["gateway_confirmed", "Gateway", (v: unknown) => (v ? "✓" : "–")],
           ]}
         />
       </div>
@@ -649,12 +656,13 @@ function Drilldown({
   );
 }
 
-type Cols = [string, string, ((v: any) => any)?][];
+// Each column's formatter takes the type of its own field, so the cell's value is cast where it is passed.
+type Cols = [string, string, ((v: never) => ReactNode)?][];
 
 // The drill-down's individual calls, paged on the server (R14): filters apply before paging.
 function CallsTable({ window, filters, total, cols }: { window: DashWindow; filters: Filters; total: number; cols: Cols }) {
   const paging = usePageState([window, filters]);
-  const [page, setPage] = useState<{ calls: any[]; total: number } | null>(null);
+  const [page, setPage] = useState<{ calls: DashboardCall[]; total: number } | null>(null);
   useEffect(() => {
     let live = true;
     api
@@ -692,9 +700,9 @@ function Table({
   paged = false,
 }: {
   title: string;
-  rows: any[];
+  rows: ChartRow[];
   cols: Cols;
-  onRow?: (r: any) => void;
+  onRow?: (r: ChartRow) => void;
   small?: boolean;
   footer?: ReactNode;
   paged?: boolean;
@@ -720,7 +728,13 @@ function Table({
               <tr key={i} onClick={() => onRow?.(r)} className={`border-t border-line ${onRow ? "cursor-pointer hover:bg-sunken" : ""}`}>
                 {cols.map(([c, , f], j) => (
                   <td key={c} className={`px-3 py-1.5 whitespace-nowrap ${c === "status" ? (r[c] === "ok" ? "text-ok" : "text-bad") : ""}`}>
-                    {onRow && j === 0 ? <RowButton>{f ? f(r[c]) : (r[c] ?? "–")}</RowButton> : f ? f(r[c]) : (r[c] ?? "–")}
+                    {onRow && j === 0 ? (
+                      <RowButton>{f ? f(r[c] as never) : ((r[c] ?? "–") as ReactNode)}</RowButton>
+                    ) : f ? (
+                      f(r[c] as never)
+                    ) : (
+                      ((r[c] ?? "–") as ReactNode)
+                    )}
                   </td>
                 ))}
               </tr>

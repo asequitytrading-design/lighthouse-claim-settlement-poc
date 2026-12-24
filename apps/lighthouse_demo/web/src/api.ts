@@ -97,7 +97,7 @@ export type CaseScores = {
 
 /** One run in full (``/api/evals/runs/{id}``). */
 export type EvalRunDetail = {
-  run: EvalRun & { dataset_version_label?: string | null };
+  run: EvalRun & { dataset_version_label?: string | null; scorers?: string | null };
   cases: {
     case_id: string;
     criterion: string;
@@ -120,11 +120,11 @@ export type EvalRunDetail = {
     start_ms?: number;
     end_ms?: number | null;
   };
-  findings?: { level: string; text: string }[];
+  findings?: { level: "ok" | "warn" | "bad"; text: string }[];
 };
 
 /** A chart row: its axis value and one number per series. */
-export type ChartRow = Record<string, string | number | null>;
+export type ChartRow = Record<string, string | number | boolean | null>;
 
 export type DashboardKpis = {
   calls: number;
