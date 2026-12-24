@@ -216,11 +216,13 @@ class ModelRegister(Live):
         return sorted(found.values(), key=lambda e: (_norm(e.provider), _norm(e.model), e.rule.low, e.versions))
 
     def history(self, register_id: str) -> list[dict]:
-        """Every version of one entry, newest first. Read now, never from the cache: a failed read raises."""
+        """Every version of one entry that became current, newest first. Read now, never from the cache: a failed read
+        raises. A version that never became current (not current and never closed) is left out: on a warehouse, without
+        transactions, a file import that failed before its switch leaves such rows behind (X-134)."""
         q = self._dialect.literal
         rows = self._query(
             f"SELECT {SELECT}, valid_to FROM {self._table(TABLE)} WHERE register_id = {q(register_id)} "
-            "ORDER BY valid_from DESC"
+            "AND (is_current = TRUE OR valid_to IS NOT NULL) ORDER BY valid_from DESC"
         )
         return [
             {**entry_from_row(r).as_dict(), "valid_to": str(r["valid_to"]) if r.get("valid_to") else None} for r in rows

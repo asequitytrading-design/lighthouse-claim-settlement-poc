@@ -22,7 +22,8 @@ class LookupTimeout(Exception):
 
 def _within(timeout: float, fn, *args):
     """fn(*args) on a daemon thread; its result, its exception, or LookupTimeout after ``timeout`` seconds."""
-    if not _LOOKUP_SLOTS.acquire(blocking=False):
+    slots = _LOOKUP_SLOTS  # the thread gives back the slot it took, whatever the module holds by then
+    if not slots.acquire(blocking=False):
         raise LookupTimeout("busy")
     outcome: dict = {}
 
@@ -32,7 +33,7 @@ def _within(timeout: float, fn, *args):
         except BaseException as exc:  # handed to the request thread below
             outcome["error"] = exc
         finally:
-            _LOOKUP_SLOTS.release()
+            slots.release()
 
     worker = threading.Thread(target=run, name="prompt-lookup", daemon=True)
     worker.start()

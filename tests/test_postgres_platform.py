@@ -457,6 +457,25 @@ def _access(pg, clock=None):
     )
 
 
+def test_the_writers_of_the_app_and_the_cli_say_how_many_rows_they_changed(pg, monkeypatch):
+    """X-128: the access store tells "this update moved the person" from "someone else already had" by that number."""
+    from lighthouse_poc.api.warehouse import Warehouse
+    from lighthouse_poc.platform import runtime
+
+    engine, names, _ = pg
+    autocommit = engine.execution_options(isolation_level="AUTOCOMMIT")  # as the platform's own engines are
+    monkeypatch.setattr(runtime, "platform_names", lambda profile: names)
+    monkeypatch.setattr(runtime, "warehouse_engine", lambda *args, **kwargs: autocommit)
+    warehouse = Warehouse(None, LOG)
+    warehouse._engine = autocommit
+    for number, write in enumerate((warehouse.execute_access, runtime.platform_sql(None, LOG)[1])):
+        table = f"{names.catalog}.{names.marketplace}.x128_{number}"
+        write(f"CREATE TABLE {table} (org TEXT)")
+        write(f"INSERT INTO {table} VALUES ('a')")
+        assert write(f"UPDATE {table} SET org = 'b' WHERE org = 'a'") == 1
+        assert write(f"UPDATE {table} SET org = 'b' WHERE org = 'a'") == 0
+
+
 def test_access_revision_backfills_existing_rows_into_agenticplatform(pg):
     """Rows written before 0010 join Platform Team; their prompts and datasets become its resources."""
     engine, names, migrator = pg
@@ -2096,6 +2115,49 @@ def test_the_knowledge_index_says_which_embeddings_model_it_uses(pg):
     assert _rows(engine, queries.knowledge_index_uses("embed-default"))[0]["chunks"] == 2
     with engine.begin() as c:
         c.execute(text(f"DELETE FROM {kn}.document_chunk"))  # the next test starts empty
+
+
+def test_a_register_import_that_stopped_before_its_switch_leaves_history_and_savers_as_they_were(pg):
+    """X-134 on Postgres: a version written by a batch whose switch never ran (as on a warehouse after a failure) is
+    neither current nor closed; the entry's history and the savers since the last decision do not count it."""
+    from dataclasses import replace
+
+    from sqlalchemy import text
+
+    from lighthouse_poc.platform.dialect import PostgresDialect
+    from lighthouse_poc.platform.model_register import ModelRegister, RegisterEntry
+    from lighthouse_poc.platform.model_register.csv_import import savers_since_decision
+
+    engine, names, migrator = pg
+    migrator.upgrade("head")
+    table = lambda n: f"{names.catalog}.{names.marketplace}.{n}"  # noqa: E731
+
+    def execute(statements):
+        with engine.begin() as c:
+            for sql in statements:
+                c.execute(text(sql.replace(":", "\\:")))
+
+    live = ModelRegister(
+        lambda sql: _rows(engine, sql.replace(":", "\\:")), table, PostgresDialect(), logging.getLogger("t")
+    )
+    live.refresh()
+    atlas = RegisterEntry("rg-x134", "Example Labs", "Atlas", versions="4.6", platforms=("local",), uses=("app",))
+    execute(live.batch_statements([atlas], "ada@example.com"))
+    execute(live.batch_statements([replace(atlas, note="checked")], "grace@example.com"))
+    before = live.history("rg-x134")
+    assert [v["note"] for v in before] == ["checked", None]
+    assert savers_since_decision(before) == {"ada@example.com", "grace@example.com"}
+    write, _switch = live.batch_statements([replace(atlas, note="never switched on")], "mallory@example.com")
+    execute([write])  # the switch did not run
+    leftover = _rows(
+        engine,
+        f"SELECT is_current, valid_to FROM {table('model_register')} WHERE register_id = 'rg-x134' AND note = 'never switched on'",
+    )
+    assert [(r["is_current"], r["valid_to"]) for r in leftover] == [(False, None)]
+    after = live.history("rg-x134")
+    assert after == before and savers_since_decision(after) == savers_since_decision(before)
+    assert live.refresh()["rg-x134"].note == "checked"
+    execute([f"DELETE FROM {table('model_register')}"])  # the next test starts empty
 
 
 def test_model_register_keeps_history_decisions_and_catalog_columns_and_the_revision_round_trips(pg):
