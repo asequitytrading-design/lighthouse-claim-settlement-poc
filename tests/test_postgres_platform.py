@@ -1998,6 +1998,63 @@ def test_model_notices_keep_their_history_and_the_table_round_trips(pg):
     assert live.refresh() == {}
 
 
+def test_a_register_file_is_imported_with_its_approvals_and_the_export_comes_back_unchanged(pg):
+    """MM9 on Postgres: a council member's file writes entries and their decisions (source csv) in one transaction, an
+    administrator's approval waits as to_confirm, and the export of what was written imports again without a change."""
+    from sqlalchemy import text
+
+    from lighthouse_poc.platform.dialect import PostgresDialect
+    from lighthouse_poc.platform.model_register import ModelRegister
+    from lighthouse_poc.platform.model_register.csv_import import (
+        UNCHANGED,
+        RegisterImport,
+        export_csv,
+        read_register_file,
+    )
+
+    engine, names, migrator = pg
+    migrator.upgrade("head")
+    table = lambda n: f"{names.catalog}.{names.marketplace}.{n}"  # noqa: E731
+
+    def execute(statements):
+        with engine.begin() as c:
+            for sql in statements:
+                c.execute(text(sql.replace(":", "\\:")))
+
+    live = ModelRegister(
+        lambda sql: _rows(engine, sql.replace(":", "\\:")), table, PostgresDialect(), logging.getLogger("t")
+    )
+    live.refresh()
+    head = "provider,model,versions,platforms,type,released_on,retires_on,status,reference,review_on,uses,conditions,note\r\n"
+    council_file = (
+        head
+        + "Example Labs,Atlas,4.5-4.8,local;bedrock,chat,2026-01-05,Not announced,allowed,ARB-1,2027-03-31,app;judge,"
+        "No personal data,it's approved\r\n"
+        + "Sample AI,Vector Embed,,,embeddings,,Not listed,proposed,,,embedding,,\r\n"
+    ).encode()
+    plan = RegisterImport([], "o'neil@example.com", True)
+    results = plan.check(read_register_file(council_file))
+    execute(plan.statements(live, results))
+    admin = RegisterImport(live.refresh().values(), "ada@example.com", False)
+    waiting = admin.check(read_register_file((head + "Sample AI,Orion,6.x,,chat,,,allowed,ARB-2,,app,,\r\n").encode()))
+    execute(admin.statements(live, waiting))
+    found = {e.model: e for e in live.refresh().values()}
+    assert found["Atlas"].status == "allowed" and found["Atlas"].platforms == ("local", "bedrock")
+    assert found["Vector Embed"].status == "proposed" and found["Vector Embed"].retires_on is None
+    assert found["Orion"].status == "to_confirm"
+    decisions = live.decisions(found["Atlas"].register_id)
+    assert [(d["decision"], d["source"], d["reference"]) for d in decisions] == [("allowed", "csv", "ARB-1")]
+    assert decisions[0]["uses"] == ["app", "judge"] and decisions[0]["review_on"] == "2027-03-31"
+    assert live.decisions(found["Orion"].register_id) == []  # an administrator records no approval
+    again = RegisterImport(found.values(), "ada@example.com", False).check(
+        read_register_file(export_csv(found.values()).encode())
+    )
+    assert [r.outcome for r in again] == [UNCHANGED] * 3
+    execute(
+        [f"DELETE FROM {table('model_decision')}", f"DELETE FROM {table('model_register')}"]
+    )  # the next test starts empty
+
+
 def test_model_register_keeps_history_decisions_and_catalog_columns_and_the_revision_round_trips(pg):
     """0039 (MM8): an entry is saved, edited and read back through the dialect (arrays and dates included), every version
     stays, decisions are read from their own table, the catalog gains three columns, and the revision downgrades and

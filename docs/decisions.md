@@ -1730,8 +1730,15 @@ itself obeys, and that cannot be bypassed by an API, the CLI, a job or an agent 
 - **A register that cannot be read is a state, not an answer.** In `enforce` the first question waits for the catalog and the
   register (on a SQL warehouse they are read in the background); one that cannot be read gives the retryable notice
   `model_register_unreadable`, never "not allowed", so nobody is told to propose a model that is already allowed.
+- **An approval made before the model was added comes in by file and waits as `to_confirm`** (MM9, #268, MG-D7): a fifth
+  status, kept in the same text column (no revision). A row marked `allowed` needs the approval's reference; imported by a
+  council member (`model.register.decide`, checked in `audit` as in `enforce`) the entry is allowed at once and the approval
+  is written to `model_decision` with source `csv`; imported by anyone else, or on the council member's own proposal, it
+  waits as `to_confirm`, which counts as not allowed until the council confirms it (MM11). An edit of what an approval to
+  confirm covers proposes it again, like an allowed entry. A file never rejects, withdraws or deletes.
 
-**Consequences.** Until the council page exists (MM11) no entry becomes *allowed* in the app, so `enforce` is for later;
+**Consequences.** Until the council page exists (MM11) an entry becomes *allowed* in the app only through a council member's
+file (MM9), so `enforce` is for later;
 `warn` already shows what would be refused. A client that calls a provider directly, past Nebula and its gateway, is outside
 what the register can enforce. Rollback is the profile: `warn` or `off`; no data changes.
 
