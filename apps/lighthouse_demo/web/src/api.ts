@@ -822,6 +822,19 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     }),
+  /** MM9: check a register file (``check``: nothing is written) or import its rows without a fault in one step. */
+  importRegister: async (file: File, check: boolean): Promise<RegisterImportResult> => {
+    const body = new FormData();
+    body.append("file", file);
+    let response: Response;
+    try {
+      response = await sendChange(`/api/platform/model-register/import?check=${check ? 1 : 0}`, { method: "POST", body });
+    } catch (e) {
+      throw new ApiError(0, clientNotice(0), String((e as Partial<Error> | null)?.message ?? e));
+    }
+    if (!response.ok) throw await apiError(response);
+    return response.json();
+  },
   editRegisterEntry: (id: string, body: RegisterFields) =>
     json<RegisterSaved>(`/api/platform/model-register/${enc(id)}`, {
       method: "PUT",
@@ -1442,7 +1455,7 @@ export type RegisterEntry = {
   type: string;
   released_on: string | null;
   retires_on: string | null;
-  status: "proposed" | "allowed" | "rejected" | "withdrawn";
+  status: "proposed" | "to_confirm" | "allowed" | "rejected" | "withdrawn"; // to_confirm: an imported approval (MM9)
   uses: string[];
   conditions: string | null;
   review_on: string | null;
@@ -1457,11 +1470,38 @@ export type RegisterList = {
   total: number;
   limit: number;
   offset: number;
-  counts: { proposed: number; allowed: number; rejected: number; withdrawn: number; all: number; review_overdue: number };
+  counts: {
+    proposed: number;
+    to_confirm: number;
+    allowed: number;
+    rejected: number;
+    withdrawn: number;
+    all: number;
+    review_overdue: number;
+  };
   providers: string[];
   mode: "off" | "warn" | "enforce";
   can_edit: boolean;
   form: { types: string[]; uses: string[]; uses_of_type: Record<string, string[]>; statuses: string[]; modes: string[] };
+};
+/** MM9: what each row of a register file would do, or did. */
+export type RegisterImportRow = {
+  row: number;
+  provider: string;
+  model: string;
+  versions: string;
+  outcome: "add" | "update" | "unchanged" | "approval to confirm" | "fault";
+  status: string | null;
+  fault: string | null;
+  register_id: string | null;
+  applied: "added" | "updated" | "unchanged" | "waits for confirmation" | "not imported" | null;
+};
+export type RegisterImportResult = {
+  checked: boolean;
+  council: boolean;
+  summary: { rows: number; add: number; update: number; unchanged: number; to_confirm: number; faults: number };
+  rows: RegisterImportRow[];
+  csv: string;
 };
 export type RegisterDecision = {
   decision_id: string;

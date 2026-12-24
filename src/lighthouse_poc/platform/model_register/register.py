@@ -5,7 +5,9 @@ The register says what is *allowed* (a provider's model or family, its versions,
 through ``platform/live.py`` like the catalog, writes a new version of an entry (slowly changing: nothing is deleted),
 and holds the rules of the form.
 
-Status moves are the council's (MM11): a person here only proposes and edits. An edit of what the council agreed to sends
+Status moves are the council's (MM11): a person here only proposes and edits. ``to_confirm`` is an approval made before
+the model was added, imported from a file by someone who is not on the council (MM9, MG-D7): it waits for the council to
+confirm it and is not allowed until then. An edit of what the council agreed to sends
 an allowed entry back to *proposed*: what is enforced (provider, model, versions, platforms, type, uses) and also the
 conditions and the review date, so nobody widens an approval, drops its conditions or keeps postponing its review. The
 note, the approval reference and the release and retirement dates stay freely editable (decision of the Lead, #232).
@@ -28,7 +30,7 @@ from .versions import VersionRule, VersionRuleInvalid
 
 TABLE = "model_register"
 TYPES = ("chat", "embeddings", "speech", "other")
-STATUSES = ("proposed", "allowed", "rejected", "withdrawn")
+STATUSES = ("proposed", "to_confirm", "allowed", "rejected", "withdrawn")  # to_confirm: an imported approval (MM9)
 USES = ("app", "judge", "embedding")
 USES_OF_TYPE = {
     "chat": ("app", "judge"),
@@ -245,6 +247,82 @@ class ModelRegister(Live):
             for r in rows
         ]
 
+    def decisions_statement(
+        self,
+        entries: list[RegisterEntry],
+        decision: str,
+        rationale: str,
+        source: str,
+        actor: str,
+        at: datetime | None = None,
+    ) -> str:
+        """Decisions on entries, one row each, in one statement; written once and never changed (``model_decision``):
+        what was decided, on which uses, with its conditions, reference and review date, by whom and from where
+        (``app`` or ``csv``)."""
+        at, q = at or change_time(), self._dialect.literal
+        names = ("decision_id", "register_id", "decision", "uses", "conditions", "rationale", "reference", "review_on",
+                 "assessment_id", "source", "decided_by", "decided_at")  # fmt: skip
+        rows = [
+            (
+                "dc-" + uuid.uuid4().hex[:12],
+                e.register_id,
+                decision,
+                list(e.uses),
+                e.conditions,
+                rationale,
+                e.reference,
+                e.review_on,
+                None,
+                source,
+                actor[:200],
+                at,
+            )
+            for e in entries
+        ]
+        values = ",\n".join("(" + ", ".join(q(v) for v in row) + ")" for row in rows)
+        return f"INSERT INTO {self._table('model_decision')} ({', '.join(names)}) VALUES\n{values}"
+
+    def batch_statements(self, entries: list[RegisterEntry], actor: str, at: datetime | None = None) -> list[str]:
+        """The next version of many entries (or their first) in two statements, whatever their number: every new row,
+        written not yet current; then one switch that makes them current and closes the rows before them (MM9, review of
+        #268: one statement per row was slow on a warehouse and, without transactions there, not one step)."""
+        if not entries:
+            return []
+        at, q = at or change_time(), self._dialect.literal
+        table, stamp = self._table(TABLE), q(at)
+        rows = []
+        for e in entries:
+            cells = {
+                "register_id": e.register_id,
+                "provider": e.provider,
+                "model": e.model,
+                "versions": e.versions or None,
+                "platforms": list(e.platforms),
+                "type": e.type,
+                "released_on": e.released_on,
+                "retires_on": e.retires_on,
+                "status": e.status,
+                "uses": list(e.uses),
+                "conditions": e.conditions,
+                "review_on": e.review_on,
+                "reference": e.reference,
+                "note": e.note,
+                "proposed_by": actor[:200],
+                "valid_from": at,
+                "valid_to": None,
+                "is_current": False,
+            }
+            rows.append("(" + ", ".join(q(cells[c]) for c in COLUMNS) + ")")
+        ids = ", ".join(q(e.register_id) for e in entries)
+        write = f"INSERT INTO {table} ({', '.join(COLUMNS)}) VALUES\n" + ",\n".join(rows)
+        switch = (
+            f"UPDATE {table} t SET is_current = CASE WHEN t.valid_from = {stamp} THEN TRUE ELSE FALSE END, "
+            f"valid_to = CASE WHEN t.valid_from = {stamp} THEN NULL ELSE {stamp} END\n"
+            f"WHERE t.register_id IN ({ids}) AND (t.is_current = TRUE OR t.valid_from = {stamp}) "
+            f"AND EXISTS (SELECT 1 FROM {table} n WHERE n.register_id = t.register_id AND n.valid_from = {stamp})"
+        )
+        return [write, switch]
+
     def statements(self, entry: RegisterEntry, actor: str, at: datetime | None = None) -> list[str]:
         """The entry's next version (or its first). Re-runnable: without a current row the copy writes nothing."""
         at, q = at or change_time(), self._dialect.literal
@@ -338,8 +416,11 @@ def entry_from_form(
         name = " ".join(str(item).split())
         if not name:
             continue
-        if len(name) > LIMITS["platform"] or _control(name):
-            errors["platforms"] = f"each can have at most {LIMITS['platform']} characters, without control characters"
+        if len(name) > LIMITS["platform"] or _control(name) or ";" in name:
+            # ; separates the platforms of a row in the register's file (MM9)
+            errors["platforms"] = (
+                f"each can have at most {LIMITS['platform']} characters, without control characters or semicolons"
+            )
         elif _norm(name) not in {_norm(p) for p in cleaned}:
             cleaned.append(name)
     uses = raw.get("uses") or ()
@@ -405,6 +486,6 @@ def entry_from_form(
         for f in COUNCIL_FIELDS
     )
     status = current.status
-    if status in ("rejected", "withdrawn") or (status == "allowed" and changed_council):
+    if status in ("rejected", "withdrawn") or (status in ("allowed", "to_confirm") and changed_council):
         status = "proposed"
     return replace(entry, status=status)

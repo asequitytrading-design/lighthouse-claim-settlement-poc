@@ -70,7 +70,11 @@ class ErrorRule:
 
 
 # modules whose exceptions are answers to a request that cannot be done now, not faults of the system
-EXPECTED_REFUSALS = ("lighthouse_poc.access", "lighthouse_poc.platform.model_upgrades")
+EXPECTED_REFUSALS = (
+    "lighthouse_poc.access",
+    "lighthouse_poc.platform.model_upgrades",
+    "lighthouse_poc.platform.model_register",
+)
 
 ORG_ADMIN = "an administrator of your organization"
 
@@ -289,6 +293,15 @@ RULES: tuple[ErrorRule, ...] = (
         types=("PeopleFileInvalid",),
     ),
     ErrorRule(
+        "register_file_invalid",
+        400,
+        "This file cannot be used",
+        "The file does not follow the register's template (size, encoding, columns or a cell that starts with = + - @), "
+        "so nothing was imported.",
+        "Please download the template, correct the file and import it again.",
+        types=("RegisterFileInvalid",),
+    ),
+    ErrorRule(
         "import_rate_limited",
         429,
         "Too many files in the last hour",
@@ -332,7 +345,7 @@ RULES: tuple[ErrorRule, ...] = (
         "The register of allowed models is kept in the platform tables, which did not answer, so nothing was started or changed.",
         f"Please try again in a minute. If it keeps happening, please contact {ADMIN} and mention the reference below.",
         retryable=True,
-        patterns=(r"register could not be read",),
+        patterns=(r"register could not be (read|written)",),
         types=("ModelRegisterUnreadable",),
     ),
     ErrorRule(
