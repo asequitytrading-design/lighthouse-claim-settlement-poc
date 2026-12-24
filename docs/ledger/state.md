@@ -24,7 +24,8 @@ Current state only: short, overwritten when it changes (history goes to `log/`).
 - **Next (P0, Lead):** nobody waits: long actions as jobs on PgQueuer, a worker service and three modules
   (`docs/spec-async-jobs.md`, Q0-Q14; Q0 spike first).
 - **Next for the TL and SDE3 (P1):** model management, MM1-MM14:
-  `docs/spec-model-management.md`, order in `docs/plan-model-management.md`; MM1 and MM2 can start.
+  `docs/spec-model-management.md`, order in `docs/plan-model-management.md`. Part C (compare and recommend models, MM15 to MM24)
+  is planned; MM16 can start, MM15 after X-124.
 - **Planned (P1):** sign-in with a default System account, SSO and password, SI1-SI5: `docs/spec-sign-in.md`,
   order in `docs/plan-sign-in.md`. The Databricks profiles have access control off until SI5.
 - **Planned (P1), DevOps and DevOpsTL:** the AI gateway controlled from Nebula (AG8 to AG23): `docs/spec-ai-gateway.md`, order in
