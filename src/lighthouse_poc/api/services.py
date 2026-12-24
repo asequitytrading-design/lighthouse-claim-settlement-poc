@@ -659,6 +659,12 @@ class AppServices:
 
         return self.job_service.enqueue(requester, eval_jobs.EVAL_RUN, request)
 
+    def start_evaluations(self, requester, requests: list[dict]) -> list:
+        """One ``eval.run`` job per request, all queued or none (X-87)."""
+        from .. import eval_jobs
+
+        return self.job_service.enqueue_all(requester, eval_jobs.EVAL_RUN, requests)
+
     def evaluation_running(self, prompt: str, number: str | None = None) -> bool:
         """Is an evaluation of this prompt (or of this version) waiting or running, whoever started it."""
         from .. import eval_jobs

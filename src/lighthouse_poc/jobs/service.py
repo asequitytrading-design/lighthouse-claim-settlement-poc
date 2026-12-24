@@ -128,21 +128,48 @@ class JobService:
     def enqueue(
         self, requester: Requester, kind_name: str, payload: BaseModel | dict[str, Any], *, priority: int = 0
     ) -> Enqueued:
+        return self.enqueue_all(requester, kind_name, [payload], priority=priority)[0]
+
+    def enqueue_all(
+        self,
+        requester: Requester,
+        kind_name: str,
+        payloads: Sequence[BaseModel | dict[str, Any]],
+        *,
+        priority: int = 0,
+    ) -> list[Enqueued]:
+        """Queue every request or none (X-87): one transaction, so a waiting limit or a failing queue leaves nothing
+        behind. The same request twice (here or already waiting) gets the first job."""
         kind = self.kinds.get(kind_name)
         self.access.require(requester, kind.permission)
+        prepared = [self._prepared(requester, kind, payload) for payload in payloads]
+        try:
+            found = self._store_all(requester, kind, prepared, priority)
+        except DuplicateJob:  # one of them was queued at the same moment by another thread: now it is found
+            found = self._store_all(requester, kind, prepared, priority)
+        for enqueued in found:  # after the commit
+            self._announce(enqueued, kind)
+        return found
+
+    def _prepared(
+        self, requester: Requester, kind: JobKind, payload: BaseModel | dict[str, Any]
+    ) -> tuple[str | None, tuple[str | None, str | None], bytes]:
         request = kind.validate(payload)
         raw = kind.dedupe_key(request)
         owner = f"{requester.principal_id}:" if kind.dedupe_per_person else ""
         key = f"{requester.org_id or '-'}:{owner}{raw}" if raw else None
-        resource_type, resource_id = kind.resource(request)
         envelope = {"v": kind.payload_version, "payload": request.model_dump(mode="json")}
         if parent := telemetry.traceparent():  # the job's lines carry the trace of the request that started it
             envelope["traceparent"] = parent
-        body = json.dumps(envelope, sort_keys=True).encode()
-        try:
-            with self.store.transaction() as tx:
+        return key, kind.resource(request), json.dumps(envelope, sort_keys=True).encode()
+
+    def _store_all(self, requester: Requester, kind: JobKind, prepared: list, priority: int) -> list[Enqueued]:
+        found: list[Enqueued] = []
+        with self.store.transaction() as tx:
+            for key, (resource_type, resource_id), body in prepared:
                 if key and (first := tx.find_dedupe(kind.name, key)):
-                    return self._deduped(first)
+                    found.append(Enqueued(first, False))
+                    continue
                 self._check_waiting(tx, kind, requester)
                 job = tx.insert(
                     Job(
@@ -159,12 +186,14 @@ class JobService:
                 queue_id = self.queue.enqueue(tx, kind.name, body, job_id=job.job_id, priority=priority)
                 job = tx.update(job.job_id, queue_job_id=queue_id)
                 tx.add_event(job.job_id, "queued")
-        except DuplicateJob:  # the same request, at the same moment, from another thread
-            with self.store.transaction() as tx:
-                first = tx.find_dedupe(kind.name, key) if key else None
-            if first is None:
-                raise
-            return self._deduped(first)
+                found.append(Enqueued(job, True))
+        return found
+
+    def _announce(self, enqueued: Enqueued, kind: JobKind) -> None:
+        job = enqueued.job
+        if not enqueued.created:
+            self._deduped(job)
+            return
         self.logger.info(
             "job queued",
             extra={
@@ -172,7 +201,7 @@ class JobService:
                 "job_id": job.job_id,
                 "job_kind": kind.name,
                 "org_id": job.org_id,
-                "queue_job_id": queue_id,
+                "queue_job_id": job.queue_job_id,
             },
         )
         for listener in list(self._listeners):  # after the commit: the embedded worker wakes up (Q3)
@@ -181,7 +210,6 @@ class JobService:
             except Exception:  # noqa: BLE001 - a listener never fails the enqueue; the worker also polls
                 self.logger.exception("job listener failed", extra={"job_id": job.job_id, "job_kind": kind.name})
         self._changed(job)
-        return Enqueued(job, True)
 
     def on_enqueued(self, listener: Callable[[Job], None]) -> None:
         """Call ``listener`` with every new job once it is committed (the embedded worker's wake-up, Q3)."""
