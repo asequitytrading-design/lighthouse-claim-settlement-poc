@@ -14,6 +14,7 @@ import { GatewayAgentsCard } from "./GatewayAccess";
 import GatewayConnectionPage from "./GatewayConnection";
 import ModelForm from "./ModelForm";
 import ModelNoticeDialog, { day, NoticeBadge } from "./ModelNotice";
+import { ParametersTab } from "./ModelAssessment";
 import ModelRegisterTab from "./ModelRegister";
 import ModelUpgrade from "./ModelUpgrade";
 import type { View } from "./Sidebar";
@@ -230,13 +231,17 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 // ------------------------------------------------------------------------------------- Models
 export const STATUS_TONE: Record<string, string> = { approved: "ok", candidate: "accent", unavailable: "muted", retired: "muted" };
 
-type ModelsTab = "catalog" | "register" | "council" | "upgrade";
+type ModelsTab = "catalog" | "register" | "parameters" | "council" | "upgrade";
 
 export function ModelsPage({ route = [], onRoute, go }: { route?: string[]; onRoute?: (parts: string[]) => void; go?: Go }) {
   const { features } = useAccess();
   const governed = features?.model_governance !== false; // MM8: the Register and Council tabs (config/features.yaml)
   const tab: ModelsTab =
-    route[0] === "upgrade" ? "upgrade" : governed && (route[0] === "register" || route[0] === "council") ? route[0] : "catalog";
+    route[0] === "upgrade"
+      ? "upgrade"
+      : governed && (route[0] === "register" || route[0] === "parameters" || route[0] === "council")
+        ? route[0]
+        : "catalog";
   return (
     <Page
       title="Model Management"
@@ -256,6 +261,7 @@ export function ModelsPage({ route = [], onRoute, go }: { route?: string[]; onRo
           ...(governed
             ? [
                 { id: "register" as const, label: "Register" },
+                { id: "parameters" as const, label: "Parameters" },
                 {
                   id: "council" as const,
                   label: (
@@ -280,6 +286,8 @@ export function ModelsPage({ route = [], onRoute, go }: { route?: string[]; onRo
         <ModelCatalog route={route} onRoute={(p) => onRoute?.(p)} />
       ) : tab === "register" ? (
         <ModelRegisterTab route={route.slice(1)} onRoute={(p) => onRoute?.(p)} />
+      ) : tab === "parameters" ? (
+        <ParametersTab />
       ) : tab === "council" ? (
         <Card className="p-4 text-sm text-muted">
           The model council decides on proposed models here, with the assessment and its scorecard. It comes next.
