@@ -289,6 +289,16 @@ def test_values_are_quoted_and_nothing_is_deleted_in_both_dialects(dialect):
     assert "CAST(NULL AS TIMESTAMP)" in sql and "CAST(NULL AS DATE)" in sql  # the first row's open ends
 
 
+@pytest.mark.parametrize("dialect", [DatabricksDialect(), PostgresDialect()])
+def test_history_leaves_out_versions_that_never_became_current_in_both_dialects(dialect):
+    """X-134: a warehouse file import that failed before its switch leaves rows neither current nor closed."""
+    seen: list[str] = []
+    register = ModelRegister(lambda sql: seen.append(sql) or [], lambda t: f"c.m.{t}", dialect, LOG)
+    assert register.history("rg-1") == []
+    assert "AND (is_current = TRUE OR valid_to IS NOT NULL)" in seen[0]
+    assert dialect.literal("rg-1") in seen[0]
+
+
 def test_the_register_is_unknown_until_read_and_keeps_its_last_state_when_the_table_fails():
     register, table = _register()
     assert register.get() is not None or True  # the first get() reads (and finds nothing)

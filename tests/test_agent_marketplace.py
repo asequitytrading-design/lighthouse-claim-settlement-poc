@@ -2,7 +2,6 @@
 checks on that configuration, the sync SQL, the feature switch and the two API routes."""
 
 import logging
-import time
 from types import SimpleNamespace
 
 import pytest
@@ -383,11 +382,16 @@ def test_prompt_route_for_a_prompt_not_registered_here():
 
 
 def test_prompt_route_answers_within_its_time_limit_when_the_registry_hangs():
+    import threading
+
+    release = threading.Event()
     client, _ = _client([DEFAULT_AGENT], timeout=0.2)
-    client.services.registry_service.versions = lambda name: time.sleep(2) or []
-    started = time.monotonic()
-    body = client.get("/api/agents/marketplace/claims_copilot/prompt").json()
-    assert time.monotonic() - started < 1.5
+    client.services.registry_service.versions = lambda name: release.wait(30) and []
+    try:
+        body = client.get("/api/agents/marketplace/claims_copilot/prompt").json()
+        assert not release.is_set()  # answered while the registry was still hanging
+    finally:
+        release.set()
     assert body["error"]["code"] == "prompt_registry_slow" and "0.2 s" in body["error"]["detail"]
     assert body["prompt"]["alias"] == "champion"
 
@@ -522,3 +526,18 @@ def test_marketplace_routes_declare_agent_view():
 
     assert rule_for("GET", "/api/agents/marketplace").permission == "agent.view"
     assert rule_for("GET", "/api/agents/marketplace/{agent_id}/prompt").permission == "agent.view"
+
+
+def test_a_lookup_frees_the_slot_it_took_not_the_pool_in_place_when_it_ends(monkeypatch):
+    import threading
+
+    from lighthouse_poc.api import system_routes
+
+    first, later, release = threading.BoundedSemaphore(1), threading.BoundedSemaphore(1), threading.Event()
+    monkeypatch.setattr(system_routes, "_LOOKUP_SLOTS", first)
+    with pytest.raises(system_routes.LookupTimeout):
+        system_routes._within(0.05, release.wait, 30)
+    monkeypatch.setattr(system_routes, "_LOOKUP_SLOTS", later)  # as a test does while an earlier lookup still runs
+    release.set()
+    assert first.acquire(timeout=5)  # its own slot is free again
+    assert later.acquire(blocking=False) and not later.acquire(blocking=False)  # the other pool is untouched
