@@ -105,6 +105,7 @@ source_modules = [
     "lighthouse_poc.impact",
     "lighthouse_poc.jobs",
     "lighthouse_poc.lifecycle",
+    "lighthouse_poc.retirement",
     "lighthouse_poc.logging_config",
     "lighthouse_poc.model_names",
     "lighthouse_poc.notebook_support",
