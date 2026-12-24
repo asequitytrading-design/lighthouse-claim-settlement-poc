@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import dataclasses
 import threading
-from datetime import datetime, timezone
 
 import pytest
 from test_model_upgrades import CLAIMS, LOG, ORG, UNDERWRITING, WHO, World, MemoryJobs, MemoryStore, _pin

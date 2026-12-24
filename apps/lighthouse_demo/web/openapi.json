@@ -341,45 +341,6 @@
     "title": "DatasetRequest",
     "type": "object"
    },
-   "DecisionRequest": {
-    "properties": {
-     "decision": {
-      "default": "approved",
-      "title": "Decision",
-      "type": "string"
-     },
-     "publish": {
-      "default": true,
-      "title": "Publish",
-      "type": "boolean"
-     },
-     "rationale": {
-      "maxLength": 4000,
-      "minLength": 1,
-      "title": "Rationale",
-      "type": "string"
-     },
-     "reviewer": {
-      "maxLength": 200,
-      "minLength": 1,
-      "title": "Reviewer",
-      "type": "string"
-     },
-     "run_id": {
-      "maxLength": 64,
-      "minLength": 1,
-      "title": "Run Id",
-      "type": "string"
-     }
-    },
-    "required": [
-     "run_id",
-     "reviewer",
-     "rationale"
-    ],
-    "title": "DecisionRequest",
-    "type": "object"
-   },
    "DevLoginRequest": {
     "properties": {
      "persona": {
@@ -1507,6 +1468,67 @@
      "org_id"
     ],
     "title": "OrgRequest",
+    "type": "object"
+   },
+   "lighthouse_poc__api__model_upgrades__DecisionRequest": {
+    "additionalProperties": false,
+    "properties": {
+     "decision": {
+      "pattern": "^(approved|rejected)$",
+      "title": "Decision",
+      "type": "string"
+     },
+     "rationale": {
+      "maxLength": 1000,
+      "minLength": 1,
+      "title": "Rationale",
+      "type": "string"
+     }
+    },
+    "required": [
+     "decision",
+     "rationale"
+    ],
+    "title": "DecisionRequest",
+    "type": "object"
+   },
+   "lighthouse_poc__api__prompt_routes__DecisionRequest": {
+    "properties": {
+     "decision": {
+      "default": "approved",
+      "title": "Decision",
+      "type": "string"
+     },
+     "publish": {
+      "default": true,
+      "title": "Publish",
+      "type": "boolean"
+     },
+     "rationale": {
+      "maxLength": 4000,
+      "minLength": 1,
+      "title": "Rationale",
+      "type": "string"
+     },
+     "reviewer": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Reviewer",
+      "type": "string"
+     },
+     "run_id": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Run Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "run_id",
+     "reviewer",
+     "rationale"
+    ],
+    "title": "DecisionRequest",
     "type": "object"
    },
    "lighthouse_poc__api__scorers__SettingsRequest": {
@@ -6204,6 +6226,65 @@
     "summary": "Impact"
    }
   },
+  "/api/platform/model-upgrades/{upgrade_id}/items/{prompt}/decision": {
+   "post": {
+    "operationId": "decide_api_platform_model_upgrades__upgrade_id__items__prompt__decision_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "upgrade_id",
+      "required": true,
+      "schema": {
+       "maxLength": 40,
+       "pattern": "^[A-Za-z0-9_\\-]+$",
+       "title": "Upgrade Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "prompt",
+      "required": true,
+      "schema": {
+       "maxLength": 300,
+       "title": "Prompt",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/lighthouse_poc__api__model_upgrades__DecisionRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Decide"
+   }
+  },
   "/api/platform/model-upgrades/{upgrade_id}/items/{prompt}/evaluate": {
    "post": {
     "operationId": "evaluate_api_platform_model_upgrades__upgrade_id__items__prompt__evaluate_post",
@@ -6251,6 +6332,202 @@
      }
     },
     "summary": "Evaluate"
+   }
+  },
+  "/api/platform/model-upgrades/{upgrade_id}/items/{prompt}/rollback": {
+   "post": {
+    "operationId": "rollback_api_platform_model_upgrades__upgrade_id__items__prompt__rollback_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "upgrade_id",
+      "required": true,
+      "schema": {
+       "maxLength": 40,
+       "pattern": "^[A-Za-z0-9_\\-]+$",
+       "title": "Upgrade Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "prompt",
+      "required": true,
+      "schema": {
+       "maxLength": 300,
+       "title": "Prompt",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Rollback"
+   }
+  },
+  "/api/platform/model-upgrades/{upgrade_id}/items/{prompt}/rollback/impact": {
+   "get": {
+    "operationId": "rollback_impact_api_platform_model_upgrades__upgrade_id__items__prompt__rollback_impact_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "upgrade_id",
+      "required": true,
+      "schema": {
+       "maxLength": 40,
+       "pattern": "^[A-Za-z0-9_\\-]+$",
+       "title": "Upgrade Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "prompt",
+      "required": true,
+      "schema": {
+       "maxLength": 300,
+       "title": "Prompt",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Rollback Impact"
+   }
+  },
+  "/api/platform/model-upgrades/{upgrade_id}/items/{prompt}/switch": {
+   "post": {
+    "operationId": "switch_api_platform_model_upgrades__upgrade_id__items__prompt__switch_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "upgrade_id",
+      "required": true,
+      "schema": {
+       "maxLength": 40,
+       "pattern": "^[A-Za-z0-9_\\-]+$",
+       "title": "Upgrade Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "prompt",
+      "required": true,
+      "schema": {
+       "maxLength": 300,
+       "title": "Prompt",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Switch"
+   }
+  },
+  "/api/platform/model-upgrades/{upgrade_id}/items/{prompt}/switch/impact": {
+   "get": {
+    "operationId": "switch_impact_api_platform_model_upgrades__upgrade_id__items__prompt__switch_impact_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "upgrade_id",
+      "required": true,
+      "schema": {
+       "maxLength": 40,
+       "pattern": "^[A-Za-z0-9_\\-]+$",
+       "title": "Upgrade Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "prompt",
+      "required": true,
+      "schema": {
+       "maxLength": 300,
+       "title": "Prompt",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Switch Impact"
    }
   },
   "/api/platform/models": {
@@ -7485,7 +7762,7 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/DecisionRequest"
+        "$ref": "#/components/schemas/lighthouse_poc__api__prompt_routes__DecisionRequest"
        }
       }
      },

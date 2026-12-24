@@ -6,6 +6,12 @@
   POST /api/platform/model-upgrades/{id}/items/{prompt}/evaluate     both models again on the prompt as it is now; eval.run
   POST /api/platform/model-upgrades/{id}/cancel                      stop its open evaluations, keep the runs; eval.run
   GET  /api/platform/model-upgrades/{id}/impact                      what cancelling does; eval.run
+  POST /api/platform/model-upgrades/{id}/items/{prompt}/decision     approve or reject the replacement for a prompt (MM5);
+                                                                     prompt.version.approve / .reject, the starter counts as author
+  GET  /api/platform/model-upgrades/{id}/items/{prompt}/switch/impact   which agents a switch changes
+  POST /api/platform/model-upgrades/{id}/items/{prompt}/switch       the prompt's agents get the replacement; agent.edit on each
+  GET  /api/platform/model-upgrades/{id}/items/{prompt}/rollback/impact   which agents a rollback changes
+  POST /api/platform/model-upgrades/{id}/items/{prompt}/rollback     the agents go back to the previous model; agent.edit on each
 
 An upgrade belongs to the organization of the person asking: another organization's upgrade, prompt or run is a plain 404.
 The prompts go through the checks of Run evaluation (the person works on them, the golden set is the use case's and the
@@ -14,6 +20,7 @@ organization's); the rules are in :mod:`lighthouse_poc.platform.model_upgrades`.
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 import re
 import time
@@ -25,27 +32,33 @@ from typing import Annotated
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from ..access.errors import PromptNotShared
-from ..access.model import DEFAULT_ORG_ID
+from ..access.model import DEFAULT_ORG_ID, Resource
 from ..exceptions import LighthouseError
 from ..eval_config import records_digest
 from ..platform.model_admin import catalog_entries
 from ..platform.model_register.policy import ModelPolicy
 from ..platform.model_upgrades import (
+    AgentRef,
+    Allow,
     CatalogFacts,
     Context,
+    EvidenceRefused,
     ModelUpgrades,
     Now,
     Pin,
     UpgradeClosed,
     UpgradeConflict,
+    UpgradeDecisions,
     UpgradeInvalid,
     UpgradeNoRoom,
+    UpgradeNotReady,
     UpgradeStore,
 )
 from .auth import refusal_notice
 from .job_routes import requester_of
 from .org_scope import scope_of
-from .model_dependents import model_dependents
+from .model_dependents import model_dependents, platform_defaults
+from .model_upgrade_agents import AgentsAdapter, EvidenceAdapter
 
 PAGE_SIZES = (10, 25, 50, 100)
 CURRENT_TTL = 30.0  # seconds a prompt's published version and golden set are kept for the page that polls
@@ -64,6 +77,13 @@ def _missing(exc: BaseException) -> bool:
 MIN_ID = PathParam(max_length=40, pattern=r"^[A-Za-z0-9_\-]+$")
 
 
+class DecisionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    decision: str = Field(pattern="^(approved|rejected)$")
+    rationale: str = Field(min_length=1, max_length=1000)
+
+
 class UpgradeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -75,7 +95,7 @@ class UpgradeRequest(BaseModel):
 def install_refusal_handlers(app: FastAPI, log: logging.Logger) -> None:
     """An upgrade that cannot change now (409) answers with its catalogued notice and a warning. A handler of the
     exception's own type is needed: the catch-all handler re-raises, so the server would log an error with a traceback."""
-    for refused in (UpgradeConflict, UpgradeClosed, UpgradeNoRoom):
+    for refused in (UpgradeConflict, UpgradeClosed, UpgradeNoRoom, UpgradeNotReady, EvidenceRefused):
         app.add_exception_handler(refused, lambda request, exc: refusal_notice(exc, log))
 
 
@@ -188,6 +208,19 @@ def install_model_upgrades(app: FastAPI, services, log: logging.Logger) -> None:
         return ModelUpgrades(store(), JobsAdapter(), context, log)
 
     lock = _Lock()
+    changers: dict[str, UpgradeDecisions] = {}
+
+    def changer(org_id: str) -> UpgradeDecisions:
+        if org_id not in changers:
+            changers[org_id] = UpgradeDecisions(
+                upgrades(org_id),
+                store(),
+                AgentsAdapter(services, lambda: platform_defaults(services).chat),
+                EvidenceAdapter(services),
+                lambda key: (catalog().get(key) or (None, None, None))[1] == "retired",
+                log,
+            )
+        return changers[org_id]
 
     def upgrades(org_id: str) -> ModelUpgrades:
         return lock.get(org_id, build)
@@ -195,6 +228,26 @@ def install_model_upgrades(app: FastAPI, services, log: logging.Logger) -> None:
     def org_of(request: Request) -> str:
         who = requester_of(request)
         return who.org_id or DEFAULT_ORG_ID
+
+    def allow_of(request: Request, org_id: str) -> Allow:
+        """What the person's permissions allow beyond the state of an item (the routes enforce it again, per prompt version
+        and per agent): the buttons only show what a click can do."""
+        runtime, ctx = getattr(request.state, "access_runtime", None), getattr(request.state, "access", None)
+        if runtime is None or ctx is None:
+            return Allow()
+        me, can = ctx.principal, runtime.authorizer.allows
+        mine = Resource("agent", None, org_id=org_id, owner_id=me.principal_id)
+        edit = can(me, "agent.edit", mine)
+        return Allow(
+            evaluate=True,
+            decide=can(me, "prompt.version.approve", Resource("prompt_version", None, org_id=org_id))
+            or can(me, "prompt.version.reject", Resource("prompt_version", None, org_id=org_id)),
+            switch=edit,
+            rollback=edit,
+        )
+
+    def read_for(request: Request, org_id: str, upgrade_id: str) -> dict:
+        return upgrades(org_id).read(org_id, upgrade_id, allow_of(request, org_id))
 
     def not_found(what: str = "upgrade") -> HTTPException:
         return HTTPException(404, f"There is no {what} here.")
@@ -294,7 +347,7 @@ def install_model_upgrades(app: FastAPI, services, log: logging.Logger) -> None:
     def one(request: Request, upgrade_id: str = MIN_ID):
         org_id = org_of(request)
         try:
-            return _shown(upgrades(org_id).read(org_id, upgrade_id), request)
+            return _shown(read_for(request, org_id, upgrade_id), request)
         except Exception as exc:
             raise _http(exc) from None
 
@@ -313,7 +366,7 @@ def install_model_upgrades(app: FastAPI, services, log: logging.Logger) -> None:
         except Exception as exc:
             raise _http(exc) from None
         _audit(request, org_id, upgrade_id, f"evaluated again {_short(prompt)}")
-        return JSONResponse(_shown(upgrades(org_id).read(org_id, upgrade_id), request), status_code=202)
+        return JSONResponse(_shown(read_for(request, org_id, upgrade_id), request), status_code=202)
 
     @app.get("/api/platform/model-upgrades/{upgrade_id}/impact")
     def impact(request: Request, upgrade_id: str = MIN_ID):
@@ -332,6 +385,118 @@ def install_model_upgrades(app: FastAPI, services, log: logging.Logger) -> None:
             raise _http(exc) from None
         _audit(request, org_id, upgrade_id, "cancelled")
         return {"upgrade_id": done.upgrade_id, "status": done.status}
+
+    def in_upgrade(org_id: str, upgrade_id: str, prompt: str, request: Request) -> None:
+        """404 before anything else: another organization's upgrade, a prompt not in it, or one not shared with the person."""
+        try:
+            found = upgrades(org_id).read(org_id, upgrade_id)
+        except Exception as exc:
+            raise _http(exc) from None
+        scope = scope_of(request)
+        if not any(i["prompt_name"] == prompt for i in found["items"]) or (
+            scope is not None and not scope.sees_prompt(prompt)
+        ):
+            raise not_found("prompt in this upgrade")
+
+    def may_edit(request: Request):
+        """agent.edit on each agent itself, as the Agents page checks it (developers hold it for their own agents only)."""
+        runtime, ctx = getattr(request.state, "access_runtime", None), getattr(request.state, "access", None)
+
+        def check(agent: AgentRef) -> None:
+            if runtime is None or ctx is None:
+                return
+            runtime.authorizer.require(
+                ctx.principal,
+                "agent.edit",
+                Resource(
+                    "agent", agent.agent_id, org_id=agent.org_id or DEFAULT_ORG_ID, owner_id=agent.owner_principal_id
+                ),
+            )
+
+        return check
+
+    @app.post("/api/platform/model-upgrades/{upgrade_id}/items/{prompt}/decision")
+    def decide(
+        request: Request, body: DecisionRequest, upgrade_id: str = MIN_ID, prompt: str = PathParam(max_length=300)
+    ):
+        from ..access.sod import decision_principals, require_decision, store_version_resource
+
+        who, org_id = requester_of(request), org_of(request)
+        in_upgrade(org_id, upgrade_id, prompt, request)
+        runtime, ctx = getattr(request.state, "access_runtime", None), getattr(request.state, "access", None)
+        self_approved = False
+        try:
+            view = upgrades(org_id).item_view(org_id, upgrade_id, prompt)
+            if runtime is not None and ctx is not None and runtime.store is not None:
+                tags = services.registry_service.version_tags(prompt, view.item.prompt_version) or {}
+                resource = store_version_resource(
+                    runtime.store, prompt, view.item.prompt_version, tags, org_id, None, None
+                )
+                # whoever started the upgrade chose the replacement: they count as its author (MM-D4)
+                resource = dataclasses.replace(
+                    resource, author_ids=resource.author_ids | frozenset({view.upgrade.started_by})
+                )
+                require_decision(runtime.authorizer, ctx.principal, body.decision, resource)
+                self_approved = decision_principals(resource, ctx.principal.principal_id, body.decision)[
+                    "self_approved"
+                ]
+            changer(org_id).decide(
+                org_id, upgrade_id, prompt, body.decision, body.rationale, who.principal_id or "", self_approved
+            )
+        except Exception as exc:
+            raise _http(exc) from None
+        _audit(
+            request,
+            org_id,
+            upgrade_id,
+            f"{body.decision} {_short(prompt)}" + (" (self-approved)" if self_approved else ""),
+            "prompt.version.approve" if body.decision == "approved" else "prompt.version.reject",
+        )
+        return _shown(read_for(request, org_id, upgrade_id), request)
+
+    @app.get("/api/platform/model-upgrades/{upgrade_id}/items/{prompt}/switch/impact")
+    def switch_impact(request: Request, upgrade_id: str = MIN_ID, prompt: str = PathParam(max_length=300)):
+        org_id = org_of(request)
+        in_upgrade(org_id, upgrade_id, prompt, request)
+        try:
+            return changer(org_id).switch_impact(org_id, upgrade_id, prompt).as_dict()
+        except Exception as exc:
+            raise _http(exc) from None
+
+    @app.post("/api/platform/model-upgrades/{upgrade_id}/items/{prompt}/switch")
+    def switch(request: Request, upgrade_id: str = MIN_ID, prompt: str = PathParam(max_length=300)):
+        who, org_id = requester_of(request), org_of(request)
+        in_upgrade(org_id, upgrade_id, prompt, request)
+        try:
+            check = may_edit(request)
+            check(AgentRef("", "", None, 0, org_id=org_id, owner_principal_id=who.principal_id))  # also for no agent
+            agents = changer(org_id).switch(org_id, upgrade_id, prompt, who.principal_id or "", check)
+        except Exception as exc:
+            raise _http(exc) from None
+        _audit(request, org_id, upgrade_id, f"switched {_short(prompt)}: {len(agents)} agents", "agent.edit")
+        return _shown(read_for(request, org_id, upgrade_id), request)
+
+    @app.get("/api/platform/model-upgrades/{upgrade_id}/items/{prompt}/rollback/impact")
+    def rollback_impact(request: Request, upgrade_id: str = MIN_ID, prompt: str = PathParam(max_length=300)):
+        org_id = org_of(request)
+        in_upgrade(org_id, upgrade_id, prompt, request)
+        try:
+            return changer(org_id).rollback_impact(org_id, upgrade_id, prompt).as_dict()
+        except Exception as exc:
+            raise _http(exc) from None
+
+    @app.post("/api/platform/model-upgrades/{upgrade_id}/items/{prompt}/rollback")
+    def rollback(request: Request, upgrade_id: str = MIN_ID, prompt: str = PathParam(max_length=300)):
+        who, org_id = requester_of(request), org_of(request)
+        in_upgrade(org_id, upgrade_id, prompt, request)
+        try:
+            check = may_edit(request)
+            check(AgentRef("", "", None, 0, org_id=org_id, owner_principal_id=who.principal_id))  # also for no agent
+            agents = changer(org_id).rollback(org_id, upgrade_id, prompt, who.principal_id or "", check)
+        except Exception as exc:
+            raise _http(exc) from None
+        _audit(request, org_id, upgrade_id, f"rolled back {_short(prompt)}: {len(agents)} agents", "agent.edit")
+        return _shown(read_for(request, org_id, upgrade_id), request)
 
     def _http(exc: Exception) -> Exception:
         from ..platform.model_upgrades import UpgradeNotFound
@@ -365,6 +530,7 @@ def install_model_upgrades(app: FastAPI, services, log: logging.Logger) -> None:
                         "candidate": None,
                         "cases": None,
                         "decision": None,
+                        "decided": None,
                         "agents": [],
                         "unread": False,
                         "can": {"evaluate": False, "decide": False, "switch": False, "rollback": False},
@@ -388,18 +554,20 @@ def install_model_upgrades(app: FastAPI, services, log: logging.Logger) -> None:
         try:
             found = store_.get_principal(shown["started_by"]) if store_ is not None else None
             if found is not None and found.display_name:
-                return {**shown, "started_by": found.display_name}
+                shown = {**shown, "started_by": found.display_name}
+            shown = {**shown, "items": [_decider_named(i, store_) for i in shown["items"]]}
+            return shown
         except Exception:  # a name is a nicety
             pass
         return shown
 
-    def _audit(request: Request, org_id: str, upgrade_id: str, change: str) -> None:
+    def _audit(request: Request, org_id: str, upgrade_id: str, change: str, permission: str = "eval.run") -> None:
         """The organization's audit: who started, evaluated again or cancelled which upgrade."""
         runtime = getattr(request.state, "access_runtime", None)
         ctx = getattr(request.state, "access", None)
         if runtime is not None and runtime.store is not None:
             runtime.store.record_event(
-                "eval.run",
+                permission,
                 ctx.principal.principal_id if ctx else None,
                 org_id,
                 "model_upgrade",
@@ -423,6 +591,20 @@ class _Lock:
             if org_id not in self._made:
                 self._made[org_id] = build(org_id)
             return self._made[org_id]
+
+
+def _decider_named(item: dict, store_) -> dict:
+    """Who decided, by display name (never an e-mail); the ID when the name cannot be found."""
+    decided = item.get("decided")
+    if not decided or not decided.get("by") or store_ is None:
+        return item
+    try:
+        found = store_.get_principal(decided["by"])
+    except Exception:  # a name is a nicety
+        return item
+    if found is not None and found.display_name:
+        return {**item, "decided": {**decided, "by": found.display_name}}
+    return item
 
 
 def _short(prompt_name: str) -> str:

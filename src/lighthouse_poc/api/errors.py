@@ -800,6 +800,22 @@ RULES: tuple[ErrorRule, ...] = (
         types=("UpgradeClosed",),
     ),
     ErrorRule(
+        "model_upgrade_not_ready",
+        409,
+        "This cannot be done now",
+        "The prompt is not in the state this step needs, so nothing was changed.",
+        "Please read the reason shown, fix it (for example evaluate again) and try again.",
+        types=("UpgradeNotReady",),
+    ),
+    ErrorRule(
+        "model_upgrade_evidence_refused",
+        422,
+        "The evidence does not support this decision",
+        "The evaluation of the replacement does not pass the checks of a release decision, so nothing was decided.",
+        "Please evaluate again or ask a reviewer to look at the evaluation run.",
+        types=("EvidenceRefused",),
+    ),
+    ErrorRule(
         "model_assessment_failed",
         500,
         "The model assessment stopped",

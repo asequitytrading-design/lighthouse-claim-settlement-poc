@@ -361,6 +361,14 @@ class ModelUpgrades:
                     "candidate": _side(candidate, item.candidate_job_id, item.candidate_run_id),
                     "cases": None,  # better, same and worse per case: MM4 (evidence view) fills this in
                     "decision": item.decision,
+                    "decided": {
+                        "by": item.decided_by,
+                        "at": item.decided_at.isoformat() if item.decided_at else None,
+                        "rationale": item.rationale,
+                        "self_approved": bool(item.self_approved),
+                    }
+                    if item.decision
+                    else None,
                     "agents": list(item.agents) or ctx.agents(upgrade.model_key, item.use_case_id),
                     "can": {
                         "evaluate": allow.evaluate

@@ -1,0 +1,144 @@
+"""The routes of MM5: decide a prompt's replacement model, switch its agents, roll back. Over the real routes with an
+in-memory store, agents and evidence: who may do which step (reviewers decide, only people who may edit the agents switch),
+what a refusal looks like, and that nothing changes for a refused request."""
+
+from __future__ import annotations
+
+import pytest
+from test_model_upgrade_decisions import DecisionStore, FakeAgents, FakeEvidence
+from test_model_upgrades import CLAIMS, PATH, UNDERWRITING, _live_routes, _start_over_http
+
+
+AP = "agenticplatform"  # the organization of the Platform Team personas
+
+
+def _world(monkeypatch, **kw):
+    from lighthouse_poc.api import model_upgrades
+
+    fixture, store, jobs = _live_routes(monkeypatch, **kw)
+    decisions = DecisionStore()
+    decisions.upgrades, decisions.items = store.upgrades, store.items  # one world for reads and for decisions
+    agents, evidence = FakeAgents(decisions), FakeEvidence()
+    agents.add("a1", UNDERWRITING, "medium", org=AP)
+    agents.add("a2", UNDERWRITING, "other", org=AP)
+    monkeypatch.setattr(model_upgrades, "UpgradeStore", lambda *a, **k: decisions)
+    monkeypatch.setattr(model_upgrades, "AgentsAdapter", lambda services, default: agents)
+    monkeypatch.setattr(model_upgrades, "EvidenceAdapter", lambda services: evidence)
+    kind = type(fixture.services)
+    registry = type(
+        "R",
+        (),
+        {
+            "published_template": lambda self, n: (fixture.published[n], None),
+            "version_tags": lambda self, n, v: {},
+        },
+    )()
+    monkeypatch.setattr(kind, "registry_service", property(lambda self: registry))
+    upgrade_id = _start_over_http(fixture).json()["upgrade_id"]
+    for job in jobs.jobs:
+        jobs.finish(job, run=f"run-{job}")
+    return fixture, agents, evidence, upgrade_id
+
+
+ITEM = f"{PATH}/{{}}/items/{UNDERWRITING}"
+GOOD = {"decision": "approved", "rationale": "Better on the golden set and the same on the gates."}
+
+
+def _item(page, prompt=UNDERWRITING):
+    return next(i for i in page["items"] if i["prompt_name"] == prompt)
+
+
+def test_approve_switch_and_roll_back_through_the_routes(monkeypatch):
+    fixture, agents, evidence, uid = _world(monkeypatch)
+    admin, base = fixture.person("ap-admin"), ITEM.format("x")
+    base = ITEM.format(uid)
+    decided = admin.post(f"{base}/decision", GOOD)
+    assert decided.status_code == 200
+    item = _item(decided.json())
+    assert item["state"] == "approved" and item["decision"] == "approved" and item["can"]["switch"]
+    assert evidence.calls[-1][3] == "approve"
+    assert agents.agents["a1"]["model"] == "medium"  # nothing changed by deciding
+    impact = admin.get(f"{base}/switch/impact").json()
+    assert impact["blockers"] == [] and "A1" in str(impact["effects"])
+    switched = admin.post(f"{base}/switch", {})
+    assert switched.status_code == 200 and _item(switched.json())["state"] == "switched"
+    assert agents.agents["a1"]["model"] == "alt-next" and agents.agents["a2"]["model"] == "other"
+    assert admin.post(f"{base}/switch", {}).status_code == 409  # again: not ready
+    assert admin.get(f"{base}/rollback/impact").json()["blockers"] == []
+    back = admin.post(f"{base}/rollback", {})
+    assert back.status_code == 200 and _item(back.json())["state"] == "rolled_back"
+    assert agents.agents["a1"]["model"] == "medium"
+
+
+def test_a_refusal_of_the_evidence_is_a_notice_and_decides_nothing(monkeypatch):
+    fixture, agents, evidence, uid = _world(monkeypatch)
+    evidence.failing = ["hard_gates_all_pass"]
+    answer = fixture.person("ap-admin").post(f"{ITEM.format(uid)}/decision", GOOD)
+    assert answer.status_code == 422 and answer.json()["detail"]["code"] == "model_upgrade_evidence_refused"
+    assert "hard_gates_all_pass" in answer.json()["detail"]["message"]
+    page = fixture.person("ap-admin").get(f"{PATH}/{uid}").json()
+    assert _item(page)["state"] == "to_review" and _item(page)["decision"] is None
+
+
+def test_a_switch_before_approval_says_why_and_changes_no_agent(monkeypatch):
+    fixture, agents, evidence, uid = _world(monkeypatch)
+    answer = fixture.person("ap-admin").post(f"{ITEM.format(uid)}/switch", {})
+    assert answer.status_code == 409 and answer.json()["detail"]["code"] == "model_upgrade_not_ready"
+    assert agents.agents["a1"]["model"] == "medium" and agents.runs == 0
+
+
+def test_people_who_may_not_decide_are_refused_and_nothing_is_written(monkeypatch):
+    fixture, agents, evidence, uid = _world(monkeypatch)
+    base = ITEM.format(uid)
+    for who in ("ap-viewer", "auditor"):
+        assert fixture.person(who).post(f"{base}/decision", GOOD).status_code == 403, who
+    assert evidence.calls == []
+    page = fixture.person("ap-admin").get(f"{PATH}/{uid}").json()
+    assert _item(page)["decision"] is None
+
+
+def test_a_reviewer_decides_but_cannot_switch_agents(monkeypatch):
+    fixture, agents, evidence, uid = _world(monkeypatch)
+    base = ITEM.format(uid)
+    reviewer = fixture.person("ap-reviewer")
+    seen = _item(reviewer.get(f"{PATH}/{uid}").json())["can"]
+    assert seen["decide"] is True and seen["switch"] is False and seen["rollback"] is False
+    assert reviewer.post(f"{base}/decision", GOOD).status_code == 200
+    refused = reviewer.post(f"{base}/switch", {})
+    assert refused.status_code == 403
+    assert agents.agents["a1"]["model"] == "medium" and agents.runs == 0  # not even the agents the person may touch
+
+
+def test_unknown_fields_a_short_reason_and_a_wrong_decision_are_refused_before_anything_is_read(monkeypatch):
+    fixture, agents, evidence, uid = _world(monkeypatch)
+    admin, base = fixture.person("ap-admin"), ITEM.format(uid)
+    assert admin.post(f"{base}/decision", {**GOOD, "org_id": "x"}).status_code == 422
+    assert admin.post(f"{base}/decision", {**GOOD, "decision": "maybe"}).status_code == 422
+    assert admin.post(f"{base}/decision", {**GOOD, "rationale": ""}).status_code == 422
+    short = admin.post(f"{base}/decision", {**GOOD, "rationale": "ok"})
+    assert short.status_code == 422 and "rationale" in str(short.json())
+    assert evidence.calls == []
+
+
+def test_a_prompt_that_is_not_in_the_upgrade_or_not_shared_is_a_plain_404(monkeypatch):
+    fixture, agents, evidence, uid = _world(monkeypatch, sees=(CLAIMS,))
+    admin = fixture.person("ap-admin")
+    for suffix, call in (("decision", lambda u: admin.post(u, GOOD)), ("switch", lambda u: admin.post(u, {}))):
+        assert call(f"{PATH}/{uid}/items/{UNDERWRITING}/{suffix}").status_code == 404  # not shared with the person
+        assert call(f"{PATH}/{uid}/items/nope/{suffix}").status_code == 404
+        assert call(f"{PATH}/nope/items/{UNDERWRITING}/{suffix}").status_code == 404
+    assert admin.get(f"{PATH}/{uid}/items/{UNDERWRITING}/switch/impact").status_code == 404
+    assert evidence.calls == [] and agents.runs == 0
+
+
+def test_the_decision_of_the_person_who_started_the_upgrade_is_recorded_as_self_approved(monkeypatch):
+    fixture, agents, evidence, uid = _world(monkeypatch)
+    answer = fixture.person("ap-admin").post(f"{ITEM.format(uid)}/decision", GOOD)  # the same person started it
+    assert _item(answer.json())["decided"]["self_approved"] is True
+
+
+@pytest.mark.parametrize("step", ["decision", "switch", "rollback"])
+def test_the_new_routes_are_declared(step):
+    from lighthouse_poc.api.permissions import ROUTES
+
+    assert ("POST", f"/api/platform/model-upgrades/{{upgrade_id}}/items/{{prompt}}/{step}") in ROUTES
