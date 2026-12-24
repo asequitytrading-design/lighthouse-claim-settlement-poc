@@ -1730,8 +1730,18 @@ itself obeys, and that cannot be bypassed by an API, the CLI, a job or an agent 
 - **A register that cannot be read is a state, not an answer.** In `enforce` the first question waits for the catalog and the
   register (on a SQL warehouse they are read in the background); one that cannot be read gives the retryable notice
   `model_register_unreadable`, never "not allowed", so nobody is told to propose a model that is already allowed.
+- **An approval made before the model was added comes in by file and waits as `to_confirm`** (MM9, MG-D7; decided by the
+  Lead on #268): a fifth status, kept in the same text column (no revision). A row marked `allowed` needs the approval's
+  reference and counts as an earlier approval only for an entry the council has not decided on (new, proposed, to
+  confirm). Imported by a council member (`model.register.decide`, checked in `audit` as in `enforce`) the entry is
+  allowed at once and the approval is written to `model_decision` with source `csv`; imported by anyone else, or on an
+  entry the council member saved since the last decision (their own proposal, MG-D6; decided by the Lead on #268), it
+  waits as `to_confirm`, which counts as not allowed until the council confirms it (MM11). For an allowed entry a file
+  follows MG-D14 like the form; a row for a rejected or withdrawn entry is refused in words. An edit of what an approval
+  to confirm covers proposes it again, like an allowed entry. A file never rejects, withdraws or deletes.
 
-**Consequences.** Until the council page exists (MM11) no entry becomes *allowed* in the app, so `enforce` is for later;
+**Consequences.** Until the council page exists (MM11) an entry becomes *allowed* in the app only through a council member's
+file (MM9), so `enforce` is for later;
 `warn` already shows what would be refused. A client that calls a provider directly, past Nebula and its gateway, is outside
 what the register can enforce. Rollback is the profile: `warn` or `off`; no data changes.
 
@@ -1800,3 +1810,46 @@ So the model must be callable by its own assessment and by nothing else (`docs/s
 **Consequences.** A model can be assessed before it is allowed, in `enforce` too, without a switch in the register. The
 screening and the golden sets cost model calls: the dialog says how many and the estimated cost before it starts. Embeddings
 models are screened with a retrieval check; speech and other types have facts only.
+
+## ADR-055: Replacing a model: an upgrade per organization, evaluated on both models with the same pin (2026-12-24)
+
+**Context.** A provider ends a model; each organization has to see how its own prompts behave on the replacement before an
+agent is switched (`docs/spec-model-management.md`, Part B, MM-D3 to MM-D10). The evidence must come from evaluations that
+differ in the model and in nothing else.
+
+**Decision.**
+- **An upgrade belongs to one organization** (`model_upgrade`, `model_upgrade_item`, revision 0041): one model, one
+  replacement, the organization's own prompts; at most one open upgrade per organization and model, kept by one statement
+  (`INSERT ... WHERE NOT EXISTS`) behind a lock, so two starts at once make one upgrade. Another organization's upgrade is a
+  plain 404, the same answer as for one that does not exist.
+- **One open upgrade per organization and model is kept by the database where it can:** on Postgres a partial unique index
+  (`model_upgrade_one_open`), on Delta by the insert and by Delta's refusal of a write that races another
+  (`DELTA_CONCURRENT_APPEND`, seen on a real workspace). A start that loses either way answers as one that saw the open
+  upgrade. The lock in the service covers one process only.
+- **Each item is pinned when it starts** (MM-D6): the published version of the prompt, the golden set as a digest of its
+  records, the scorer version of its evaluation spec and the judge. Both evaluations are the same request except `model`, so a
+  difference cannot come from anything else. Evaluating an item again pins it anew (the published version and golden set as they
+  are now) and replaces both runs; a decision a later item adds (MM5) is cleared with them, because the evidence it rested on is gone.
+- **All or none.** The two jobs of every prompt are queued in one transaction (`enqueue_all`, X-87), after a check of how many
+  fit (each prompt takes two): with too little room nothing is queued and the answer says how many prompts fit now.
+- **State is derived, never stored**: `evaluating`, `failed`, `outdated`, `to_review` from the jobs, the runs and what is current
+  now; the decision, switch and rollback columns exist for MM5. Run IDs are written to the item when a finished job is read, so
+  they outlive the job's own result.
+- **The replacement** is a chat model of the catalog, approved or candidate, with no notice of its own, offered by the register
+  by the mode it is in, and of another family than the judge that scores the evaluations (MM-D9). Only app chat models are
+  replaced (MM-D7).
+- **Cancelling** stops the open jobs (also those of a colleague, which the job service reads and stops without a viewer check
+  because the upgrade's organization was checked first) and keeps the finished runs.
+- **What the person may see:** a prompt that is not shared with them (ADR-043) stays in the count of the upgrade, with its
+  state and nothing that names it (`prompt_hidden`). What cannot be read (registry, golden set, notices) is never taken for a
+  fact: a start stops when notices cannot be read; an item is not *outdated* because a read failed (`unread`). Runs are written
+  to an item only where it still has the job they came from. The list counts prompts by state without *outdated*.
+- **A replacement has no notice at all** (the Lead's decision on MM-D9): neither retiring nor deprecated, in an upgrade and
+  in the Catalog's notice dialog alike.
+- **No prompt or answer text** is stored: IDs, versions, digests and numbers only.
+
+**Consequences.** MM3 has no page: the evidence view (MM4) builds on the answer of `GET /api/platform/model-upgrades/{id}`;
+`cases` (better, same, worse per case) is `null` until MM4 fills it in, and `can.decide`, `can.switch` and `can.rollback` are
+false until MM5. An upgrade is read as the person who asks, so a colleague sees the runs but opens the evaluation jobs only as
+far as the job list allows.
+

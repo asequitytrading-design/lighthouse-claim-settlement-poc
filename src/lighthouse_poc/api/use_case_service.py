@@ -339,6 +339,14 @@ class UseCaseService(Part):
             return {}
         return {r["prompt_name"]: r for r in rows}
 
+    def eval_records(self, prompt_name: str, dataset: str | None) -> tuple[str | None, list[dict]]:
+        """The dataset a run of this prompt uses (the chosen one, else the owned golden set, else the seed file) and its
+        records: what an evaluation reads, so a version of it can be compared (MM3)."""
+        use_case = self._use_case(prompt_name.rsplit(".", 1)[-1])
+        dataset = dataset or self.default_dataset(use_case["name"])
+        records = self.dataset(use_case["name"])["records"] if not dataset else self.datasets_service.records(dataset)
+        return dataset, records
+
     def eval_check(self, prompt_name: str, version: str | None, dataset: str | None) -> dict:
         """Before a run: does the dataset (golden set or UC dataset) fit this prompt version?"""
         from ..prompts import PromptResolver
@@ -351,8 +359,7 @@ class UseCaseService(Part):
         variables = sorted(prompt.variables) if prompt is not None else use_case["dataset"]["input_variables"]
         if use_case["adapter"] == "claim_settlement":  # the assistant builds its own user message
             variables = use_case["dataset"]["input_variables"]
-        dataset = dataset or self.default_dataset(use_case["name"])
-        records = self.dataset(use_case["name"])["records"] if not dataset else self.datasets_service.records(dataset)
+        dataset, records = self.eval_records(prompt_name, dataset)
         result = compatibility(variables, records, use_case["output_fields"])
         if prompt is not None and use_case["adapter"] == "chat_prompt" and not prompt.variables:
             result["warnings"].append(

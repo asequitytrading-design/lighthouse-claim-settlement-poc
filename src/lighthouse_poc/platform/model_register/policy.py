@@ -107,8 +107,11 @@ class ModelPolicy:
         if approved is None:
             return _no(f"its register entry ({entry.register_id}) no longer exists")
         if approved.status != "allowed":
-            waiting = " and waits for the council" if approved.status == "proposed" else ""
-            return _no(f"its register entry ({approved.label()}) is {approved.status}{waiting}", approved)
+            state = (
+                "an approval the council has not confirmed yet" if approved.status == "to_confirm" else approved.status
+            )
+            waiting = " and waits for the council" if approved.status in ("proposed", "to_confirm") else ""
+            return _no(f"its register entry ({approved.label()}) is {state}{waiting}", approved)
         wanted = TASK_TYPE.get(entry.task)
         if wanted != approved.type:
             return _no(f"its register entry is a {approved.type} model, {key} is a {entry.task} model", approved)

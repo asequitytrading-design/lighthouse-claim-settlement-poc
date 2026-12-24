@@ -1,6 +1,6 @@
 # Spec: Model management: approve, use and replace models (MM)
 
-**Status:** planned 2026-12-23 (product owner: the Lead); **MM1 built (#223)**; **MM8 built locally 2026-12-23 (#232)**; **MM2 built (#225)**; **MM13 built locally 2026-12-24 (#257)**; **MM10 built locally 2026-12-24 (#251)**. **Part A** adds what comes before a model is used: a register of
+**Status:** planned 2026-12-23 (product owner: the Lead); **MM1 built (#223)**; **MM8 built locally 2026-12-23 (#232)**; **MM2 built (#225)**; **MM13 built (#257)**; **MM10 built (#251)**; **MM9 built locally 2026-12-24 (#268)**; **MM3 built 2026-12-24 (#262)**. **Part A** adds what comes before a model is used: a register of
 allowed models, CSV import, an assessment and the decision of a model council. **Part B** makes the preview *Model
 Management → Upgrade readiness* (X-4, sample data) real. Builds on ADR-041 (models edited in the Catalog), ADR-009
 (evidence-bound approval), ADR-037 (retire, `/impact`) and the background jobs (`docs/spec-async-jobs.md`). Order, waves and
@@ -57,7 +57,8 @@ Two things are kept apart: the **register** says what is allowed (a provider's m
 
 **`model_register`** (`{mkt}`, revision 0039), SCD2: `register_id`, `provider`, `model` (name or family), `versions` (empty:
 no version; exact `4.6`; range `4.5-4.8`; major `6.x`), `platforms` (list), `type` (`chat`, `embeddings`, `speech`,
-`other`), `released_on`, `retires_on` (empty: not announced), `status` (`proposed`, `allowed`, `rejected`, `withdrawn`),
+`other`), `released_on`, `retires_on` (empty: not announced), `status` (`proposed`, `to_confirm` (MM9: an approval imported
+from a file, waiting for the council), `allowed`, `rejected`, `withdrawn`),
 `uses` (allowed roles: app, judge, embedding; enforced), `conditions` (text, shown, not enforced), `review_on`,
 `reference`, `note`, `proposed_by`, SCD2 columns. Provider, model and versions are unique, compared without case and extra
 spaces; entries of one model may not overlap in versions.
@@ -135,7 +136,7 @@ check who still uses a model (`why_not_retire`, `EvalConfigs.using_model`), `eva
 | MM-D6 | **Only the model changes.** Both models are evaluated anew on the same published prompt version, golden set version, evaluation spec, scorers and judge. Older runs are never used as the baseline. | Otherwise a difference could come from the dataset or the scorers. |
 | MM-D7 | **App chat models only.** Replacing a judge or an embeddings model is out of scope; the impact list still shows where they are used, with that note. | Another judge changes every score, so before and after cannot be compared; another embeddings model needs a new index. |
 | MM-D8 | **Switching gives an agent a new version with the replacement as its model.** An agent without a model of its own follows the app's default; switching gives it one. Rollback is again a new version with the previous value. The app's default model is changed by a platform administrator, last. | Agent versions are the history; nothing is edited in place. |
-| MM-D9 | **The replacement** is a chat model of the catalog, `approved` or `candidate`, not retired, without a retirement notice of its own, allowed by the register (MG-D3), and of another family than the judge. | ADR-003 (judge of another family); no upgrade to a model that ends too. |
+| MM-D9 | **The replacement** is a chat model of the catalog, `approved` or `candidate`, not retired, without a notice of its own (deprecated or retiring), allowed by the register (MG-D3), and of another family than the judge. | ADR-003 (judge of another family); no upgrade to a model that ends too. |
 | MM-D10 | **The verdict is evidence, never an approval**, and no single score hides a case that got worse. | ADR-008, ADR-009. |
 
 ## Data
@@ -188,8 +189,8 @@ Bodies refuse unknown fields; lists page on the server (`limit`, `offset`, `tota
   "upgrade_id": "…", "model_key": "medium", "replacement_key": "alt-qwen-next", "status": "open",
   "started_by": "display name", "started_at": "…", "cutoff_on": "2027-03-31",
   "items": [{
-    "prompt_name": "…", "prompt_version": "4", "use_case_id": "…", "state": "to_review",
-    "dataset": {"name": "…", "version": "v3", "cases": 14}, "judge_model_key": "judge",
+    "prompt_name": "…", "prompt_version": "4", "use_case_id": "…", "state": "to_review", "prompt_hidden": false,
+    "unread": false, "dataset": {"name": "…", "version": "v3", "cases": 14}, "judge_model_key": "judge",
     "baseline": {"job_id": "…", "run_id": "…", "verdict": "READY", "combined_score": 0.84},
     "candidate": {"job_id": "…", "run_id": "…", "verdict": "NEEDS REVIEW", "combined_score": 0.81},
     "cases": {"better": 2, "same": 11, "worse": 1},
@@ -198,6 +199,12 @@ Bodies refuse unknown fields; lists page on the server (`limit`, `offset`, `tota
   }]
 }
 ```
+
+`prompt_hidden` is true for a prompt that is not shared with the person (ADR-043): the item stays, so the count is honest, with
+its `state`, and nothing that names the prompt or leads to it (name and version empty, no dataset, runs or agents, nothing to
+do). `unread` is true when the registry or the golden set could not be read: the state is then not *outdated*, because a
+change is not known. The list of upgrades counts the prompts by state without *outdated* (that needs the registry and the
+golden set of every prompt); the page of one upgrade has it.
 
 # Building it
 
@@ -354,6 +361,29 @@ again without a change; keyboard and screen reader.
 **Done when:** a list of 20 models with ranges and unknown dates is imported in one go, faulty rows are explained, and the
 export gives the same list back.
 
+*As built (MM9, #268):* `platform/model_register/csv_import.py` (`RegisterImport`, `read_register_file`, template, export,
+result) and three routes in `api/model_register.py`.
+
+- **Decided by the Lead on #268:** the waiting approval is the fifth status **`to_confirm`** (ADR-054): not allowed until
+  the council confirms it (MM11), filtered with the others the council looks at (`?status=waiting`). A council member's
+  file does not approve **their own proposal** (MG-D6): it waits like anyone else's. Their own means that they saved the
+  entry at any time since the council last decided on it, not only last (`savers_since_decision` over its history); MM11's
+  decision dialog uses the same rule.
+- **`allowed` in a file counts as an earlier approval only for an entry the council has not decided on** (new, proposed,
+  approval to confirm). For an allowed entry the form's rule applies (MG-D14): changing what the council agreed to sends it
+  back to *proposed*, with no new decision; a new note keeps it allowed. A row for a **rejected or withdrawn** entry is a
+  fault in words ("the model council withdrew this model: … edit it in the app to propose it again"), so an older or edited
+  export never brings it back; the current export of it reads back *unchanged*.
+- A row is matched by provider, model and versions; a row that changes nothing is *unchanged*. A cell the export wrote with
+  a `'` before a formula start reads back without it; a platform name may not contain `;`, which separates platforms in
+  the file.
+- **Writing:** at most three statements, whatever the number of rows: the decisions of recorded approvals first, then
+  every new version written not yet current, then one switch that makes them all current. On Postgres one transaction; on
+  a warehouse, without transactions, a failure before the switch leaves the register as it was (versions nobody reads, at
+  most decisions of approvals not yet written) and the notice says nothing was imported; importing the file again writes
+  it. A 500-row file stays in the request (no job): three statements and a check in memory.
+- No rate limit per hour as in the people import: only Platform Team administrators and the council import.
+
 ### MM10: assessment
 
 **Builds:** revision **0040**; the parameters with the starter set above; a screening suite in `config/assessment/` (about 40
@@ -423,6 +453,19 @@ both models carry the same dataset, scorer and judge versions; worker restart in
 
 **Done when:** a developer starts an upgrade for two prompts of different use cases, four evaluations run in the
 background, and `GET …/{id}` answers the shape above with real runs.
+
+**As built (MM3, #262):**
+- `platform/model_upgrades/` (records, store, rules, `ModelUpgrades`) and `api/model_upgrades.py`; the six routes of the table
+  above are there (`eval.run` to start, repeat, cancel and ask `/impact`; `eval.view` to read). Prompts go through the same
+  checks as Run evaluation (`checked_golden_set` and `own_prompt`, shared with MM10); another organization's prompt, upgrade or
+  item is a plain 404. `JobService` gained `room`, `states` and `stop_started_for` (an upgrade's jobs are read and stopped
+  after its organization was checked; a colleague's jobs are not visible to the job list).
+- The dataset is pinned as `digest:<8>` of its records (`eval_config.records_digest`), the scorers as the spec's
+  `scorer_version`, the judge as the app's default judge; both evaluations are the same request apart from `model`.
+- **Not in the answer yet:** `cases` (better, same, worse per case) is `null`, for MM4; `can.decide`, `can.switch` and
+  `can.rollback` are false, for MM5. The agents listed per item are the organization's agents that use the model in the item's
+  use case (`ModelDependents`), not yet matched to the prompt.
+- A cancelled upgrade shows an item whose jobs were stopped as `failed` (no run): its state is read from jobs and runs only.
 
 ### MM4: evidence view
 

@@ -266,9 +266,10 @@ Follow `docs/deployment-runbook.md` (route B: workspace UI and notebooks only).
 
 **Before you upgrade from the previous release (v10)**
 
-- Two new platform revisions, 0039 and 0040: the tables of the model register (empty until filled, and not read while the
-  profile's `model_register.mode` is `off`, the default) and the tables for assessing a model (the starter parameters are
-  inserted; nothing else until someone starts an assessment). Apply them (runbook *Upgrade*) with or before this code. From a
+- Three new platform revisions, 0039 to 0041: the tables of the model register (empty until filled, and not read while the
+  profile's `model_register.mode` is `off`, the default), the tables for assessing a model (the starter parameters are
+  inserted; nothing else until someone starts an assessment) and the tables for replacing a model (empty until a developer
+  starts an upgrade). Apply them (runbook *Upgrade*) with or before this code. From a
   release before v10, apply 0038 first.
 - The app needs `databricks-sdk` 0.95 or later, `opentelemetry-api` and `opentelemetry-sdk` 1.30 or later and
   `pgqueuer` (all in `requirements.txt`).

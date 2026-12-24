@@ -57,7 +57,7 @@ def test_migrations_round_trip_and_match_the_databricks_objects(pg):
     migrator.downgrade("base")
     assert migrator.current() == []
     migrator.upgrade("head")
-    assert migrator.current() == ["0040_model_assessment"]
+    assert migrator.current() == ["0041_model_upgrade"]
     schemas = ", ".join(f"'{s}'" for s in names.schemas)
     present = {
         r["table_name"]
@@ -1998,6 +1998,77 @@ def test_model_notices_keep_their_history_and_the_table_round_trips(pg):
     assert live.refresh() == {}
 
 
+def test_a_register_file_is_imported_with_its_approvals_and_the_export_comes_back_unchanged(pg):
+    """MM9 on Postgres: a council member's file writes entries and their decisions (source csv) in one transaction, an
+    administrator's approval waits as to_confirm, and the export of what was written imports again without a change."""
+    from sqlalchemy import text
+
+    from lighthouse_poc.platform.dialect import PostgresDialect
+    from lighthouse_poc.platform.model_register import ModelRegister
+    from lighthouse_poc.platform.model_register.csv_import import (
+        UNCHANGED,
+        RegisterImport,
+        export_csv,
+        read_register_file,
+    )
+
+    engine, names, migrator = pg
+    migrator.upgrade("head")
+    table = lambda n: f"{names.catalog}.{names.marketplace}.{n}"  # noqa: E731
+
+    def execute(statements):
+        with engine.begin() as c:
+            for sql in statements:
+                c.execute(text(sql.replace(":", "\\:")))
+
+    live = ModelRegister(
+        lambda sql: _rows(engine, sql.replace(":", "\\:")), table, PostgresDialect(), logging.getLogger("t")
+    )
+    live.refresh()
+    head = "provider,model,versions,platforms,type,released_on,retires_on,status,reference,review_on,uses,conditions,note\r\n"
+    council_file = (
+        head
+        + "Example Labs,Atlas,4.5-4.8,local;bedrock,chat,2026-01-05,Not announced,allowed,ARB-1,2027-03-31,app;judge,"
+        "No personal data,it's approved\r\n"
+        + "Sample AI,Vector Embed,,,embeddings,,Not listed,proposed,,,embedding,,\r\n"
+    ).encode()
+    plan = RegisterImport([], "o'neil@example.com", True)
+    results = plan.check(read_register_file(council_file))
+    execute(plan.statements(live, results))
+    admin = RegisterImport(live.refresh().values(), "ada@example.com", False)
+    waiting = admin.check(read_register_file((head + "Sample AI,Orion,6.x,,chat,,,allowed,ARB-2,,app,,\r\n").encode()))
+    execute(admin.statements(live, waiting))
+    found = {e.model: e for e in live.refresh().values()}
+    assert found["Atlas"].status == "allowed" and found["Atlas"].platforms == ("local", "bedrock")
+    assert found["Vector Embed"].status == "proposed" and found["Vector Embed"].retires_on is None
+    assert found["Orion"].status == "to_confirm"
+    decisions = live.decisions(found["Atlas"].register_id)
+    assert [(d["decision"], d["source"], d["reference"]) for d in decisions] == [("allowed", "csv", "ARB-1")]
+    assert decisions[0]["uses"] == ["app", "judge"] and decisions[0]["review_on"] == "2027-03-31"
+    assert live.decisions(found["Orion"].register_id) == []  # an administrator records no approval
+    again = RegisterImport(found.values(), "ada@example.com", False).check(
+        read_register_file(export_csv(found.values()).encode())
+    )
+    assert [r.outcome for r in again] == [UNCHANGED] * 3
+    # a second file updates an entry in the same batch as a new one: the switch closes the old version, one current row
+    edited = export_csv(found.values()).replace("it's approved", "checked again").encode()
+    second = RegisterImport(found.values(), "ada@example.com", False)
+    rows = second.check(read_register_file(edited))
+    execute(second.statements(live, rows))
+    atlas = live.refresh()[found["Atlas"].register_id]
+    assert atlas.status == "allowed" and atlas.note == "checked again"
+    versions = _rows(
+        engine,
+        f"SELECT is_current, valid_to FROM {table('model_register')} WHERE register_id = '{atlas.register_id}' "
+        "ORDER BY valid_from",
+    )
+    assert [v["is_current"] for v in versions] == [False, True] and versions[0]["valid_to"] is not None
+    assert len(live.decisions(atlas.register_id)) == 1  # a new note records no new approval
+    execute(
+        [f"DELETE FROM {table('model_decision')}", f"DELETE FROM {table('model_register')}"]
+    )  # the next test starts empty
+
+
 def test_model_register_keeps_history_decisions_and_catalog_columns_and_the_revision_round_trips(pg):
     """0039 (MM8): an entry is saved, edited and read back through the dialect (arrays and dates included), every version
     stays, decisions are read from their own table, the catalog gains three columns, and the revision downgrades and
@@ -2245,3 +2316,171 @@ def test_model_assessment_tables_start_with_the_parameters_keep_versions_and_the
     assert not _rows(engine, gone)
     migrator.upgrade("head")
     assert len(live.refresh()) == 19
+
+
+def test_model_upgrades_are_one_open_per_organization_and_model_and_the_revision_round_trips(pg):
+    """0041 (MM3): an upgrade and its prompts are written and read back, the one-open-upgrade rule holds in one statement,
+    another organization reads nothing of it, an item is pinned again, runs are kept once, and the revision downgrades and
+    upgrades again."""
+    from datetime import datetime, timezone
+
+    from sqlalchemy import text
+
+    from lighthouse_poc.platform.dialect import PostgresDialect
+    from lighthouse_poc.platform.model_upgrades import Item, Pin, Upgrade, UpgradeStore
+
+    engine, names, migrator = pg
+    migrator.upgrade("head")
+    table = lambda n: f"{names.catalog}.{names.marketplace}.{n}"  # noqa: E731
+
+    def execute(sql):
+        with engine.begin() as c:
+            c.execute(text(sql.replace(":", "\\:")))
+
+    store = UpgradeStore(lambda sql: _rows(engine, sql.replace(":", "\\:")), execute, table, PostgresDialect())
+    at = datetime(2026, 12, 24, 9, 0, tzinfo=timezone.utc)
+    first = Upgrade("u1", "org-a", "medium", "alt-next", "open", "person-1", at)
+    items = [
+        Item(
+            "u1",
+            "ws.s.underwriting_triage",
+            "3",
+            "underwriting_triage",
+            None,
+            "digest:aaaa1111",
+            "spec:uw:1",
+            "judge",
+            "j1",
+            None,
+            "j2",
+        ),
+        Item(
+            "u1",
+            "ws.s.claim_review",
+            "5",
+            "claim_review",
+            "mlflow:golden",
+            "digest:bbbb2222",
+            "spec:cr:1",
+            "judge",
+            "j3",
+            None,
+            "j4",
+        ),
+    ]
+    assert store.create(first, items)
+    assert not store.create(
+        Upgrade("u2", "org-a", "medium", "alt-llama", "open", "person-2", at), []
+    )  # same org and model
+    assert store.create(
+        Upgrade("u3", "org-b", "medium", "alt-next", "open", "person-3", at), []
+    )  # another organization
+    assert store.create(Upgrade("u4", "org-a", "small", "alt-next", "open", "person-1", at), [])  # another model
+
+    found = store.get("org-a", "u1")
+    assert (
+        found is not None
+        and found[0].replacement_key == "alt-next"
+        and [i.prompt_name for i in found[1]]
+        == [
+            "ws.s.claim_review",
+            "ws.s.underwriting_triage",
+        ]
+    )
+    assert (
+        found[1][1].dataset_name is None
+        and found[1][0].dataset_name == "mlflow:golden"
+        and found[1][1].judge_model_key == "judge"
+    )
+    assert store.get("org-b", "u1") is None and store.get("org-a", "u3") is None  # another organization's: nothing
+    assert store.open_of_model("org-a", "medium").upgrade_id == "u1"
+    assert set(store.open_prompts("org-a")) == {"ws.s.underwriting_triage", "ws.s.claim_review"}
+    rows, total = store.listed("org-a", "open", 10, 0)
+    assert total == 2 and {u.upgrade_id for u in rows} == {"u1", "u4"}
+
+    store.set_runs("u1", "ws.s.underwriting_triage", baseline=("j1", "run-1"), candidate=None)
+    store.set_runs("u1", "ws.s.underwriting_triage", baseline=None, candidate=("j2", "run-2"))
+    store.set_runs(
+        "u1", "ws.s.underwriting_triage", baseline=("j1", "run-other"), candidate=("j-old", "run-x")
+    )  # kept / not its job
+    kept = store.get("org-a", "u1")[1][1]
+    assert (kept.baseline_run_id, kept.candidate_run_id) == (
+        "run-1",
+        "run-2",
+    )  # written once, only for the job it came from
+    store.repin(
+        "u1",
+        "ws.s.underwriting_triage",
+        Pin("4", "underwriting_triage", None, "digest:cccc3333", "spec:uw:2", "judge"),
+        "j5",
+        "j6",
+    )
+    again = store.get("org-a", "u1")[1][1]
+    assert (again.prompt_version, again.dataset_version, again.baseline_job_id, again.baseline_run_id) == (
+        "4",
+        "digest:cccc3333",
+        "j5",
+        None,
+    )
+
+    store.close("u1", "cancelled", "person-9", at)
+    store.close("u1", "done", "person-8", at)  # an upgrade that ended does not end again
+    ended = store.get("org-a", "u1")[0]
+    assert (ended.status, ended.closed_by) == ("cancelled", "person-9")
+    assert store.open_of_model("org-a", "medium") is None
+    assert store.create(
+        Upgrade("u5", "org-a", "medium", "alt-next", "open", "person-1", at), []
+    )  # the model is free again
+
+    migrator.downgrade("0040_model_assessment")
+    gone = f"SELECT table_name FROM information_schema.tables WHERE table_schema = '{names.marketplace}' AND table_name IN ('model_upgrade', 'model_upgrade_item')"
+    assert not _rows(engine, gone)
+    migrator.upgrade("head")
+    assert store.listed("org-a")[1] == 0
+
+
+def test_two_overlapping_starts_of_one_model_cannot_both_stay_open_on_postgres(pg):
+    """The insert's NOT EXISTS does not see another open transaction (review of #262); the partial unique index does, and the
+    start that loses answers as one that saw the open upgrade."""
+    import threading
+    import time
+    from datetime import datetime, timezone
+
+    from sqlalchemy import text
+
+    from lighthouse_poc.platform.dialect import PostgresDialect
+    from lighthouse_poc.platform.model_upgrades import Upgrade, UpgradeStore
+
+    engine, names, migrator = pg
+    migrator.upgrade("head")
+    table = lambda n: f"{names.catalog}.{names.marketplace}.{n}"  # noqa: E731
+
+    def execute(sql):
+        with engine.begin() as c:
+            c.execute(text(sql.replace(":", "\\:")))
+
+    store = UpgradeStore(lambda sql: _rows(engine, sql.replace(":", "\\:")), execute, table, PostgresDialect())
+    at = datetime(2026, 12, 24, tzinfo=timezone.utc)
+    first = Upgrade("race-a", "org-race", "medium", "alt-next", "open", "p1", at)
+    second = Upgrade("race-b", "org-race", "medium", "alt-llama", "open", "p2", at)
+    outcome: list = []
+    # a connection of its own at READ COMMITTED (the fixture's engine commits each statement at once, which would let the
+    # second start simply see the first and pass without the index)
+    with engine.execution_options(isolation_level="READ COMMITTED").connect() as holder:  # inserted, not committed yet
+        holder.execute(
+            text(
+                f"INSERT INTO {table('model_upgrade')} (upgrade_id, org_id, model_key, replacement_key, status, started_by, started_at) "
+                "VALUES ('race-a', 'org-race', 'medium', 'alt-next', 'open', 'p1', now())"
+            )
+        )
+        racer = threading.Thread(target=lambda: outcome.append(store.create(second, [])))
+        racer.start()
+        time.sleep(1.0)  # it waits on the index of the row nobody can see yet
+        holder.commit()
+        racer.join(15)
+    assert outcome == [False]
+    rows = _rows(
+        engine, f"SELECT upgrade_id FROM {table('model_upgrade')} WHERE org_id = 'org-race' AND status = 'open'"
+    )
+    assert [r["upgrade_id"] for r in rows] == ["race-a"]
+    assert store.open_of_model("org-race", "medium").upgrade_id == first.upgrade_id

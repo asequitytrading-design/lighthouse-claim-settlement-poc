@@ -42,11 +42,11 @@ FIELDS = frozenset(
     mlflow_calls mlflow_ms mode model model_alias model_key model_service models new_version org_count org_id
     org_ids owned passed path permission previous previous_version principal_id principal_ids prompt_name
     prompt_tokens prompt_version provider published purpose queries queue_job_id rates reason reasons recording
-    records records_added records_at_risk records_removed records_updated reference register_id removed replaced requested
+    records records_added records_at_risk records_removed records_updated reference register_id removed replaced replacement_key requested
     requested_by retry_s returned reused roles route rows rows_changed rows_inserted run_id scenario schedule
     schema scorer served_model shares space_id sql_ms sql_statements statements status step steps store strategies
     table target timeout_s title to_org_id to_revision tool tool_calls tool_statuses tools top_k total_ms trace_id
-    traces ttfb_ms undo_failures unreadable use_case use_case_id vector_queries verdict version versions
+    traces ttfb_ms undo_failures unreadable upgrade_id use_case use_case_id vector_queries verdict version versions
     warehouse_id web_dist what
     """.split()
 )

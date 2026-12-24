@@ -230,6 +230,7 @@ Note the Genie space ID printed by `genie ensure`.
 `0035_people`, a new column that makes e-mail addresses unique across the platform, statuses `invited` and `suspended` (`disabled` becomes `suspended`) and a home organization for every person (Platform Team when they have a role there, otherwise the organization of their oldest role). Addresses shared by several people are reported in the log by principal ID and are not merged; people who hold roles in two organizations keep them. Then run `lighthouse access bootstrap` (notebook 00 step 1 does it) to install the default superadmin;
 `0037_job_limit`, a new empty table for background-job limits set by superadmins on the *Job limits* page (empty: the deployment's `jobs` and `worker.max_concurrent` count; ADR-051). A saved `max_concurrent` applies when a worker next starts.
 `0038_model_notice`, a new empty table for lifecycle notices of models (a provider's announcement that a model is deprecated or ends), recorded by platform administrators on the Catalog tab; nothing is retired by a notice (MM1);
+`0041_model_upgrade`, two new empty tables for replacing a model (an organization's upgrade and its prompts with the two evaluation runs); nothing reads them until a developer starts an upgrade (MM3, ADR-055);
 `0040_model_assessment`, three new tables for assessing a model (the parameters it is measured against, with the starter set inserted; the assessments; their results); nothing reads them until a person starts an assessment (MM10, ADR-061);
 `0039_model_register`, two new empty tables for the model register (which models may be used: entries with history, and the council's decisions) and three columns on `model_catalog` (register entry, version, platform); nothing reads them while the profile's `model_register.mode` is `off`, the default (MM8, ADR-054);
 `0022_gateway_agent`, a new table for agents in the AI gateway (empty where the gateway is managed elsewhere);
@@ -264,6 +265,14 @@ model its register entry, version and platform in the Catalog form, and choose t
 default) and embeddings model from the allowed ones; (4) set `model_register.mode` to `warn` in the profile, look at the *Not allowed here* badges and the `model_call_not_allowed` log lines, and
 correct them; the Doctor must show no missing default model; (5) switch to `enforce`. Way back: set `warn` or `off`; no data
 changes. The environment's real list of allowed models is entered in the app and never goes into the repository.
+
+**Replacing a model (MM3, ADR-055).** Needs revision 0041 and a running worker. A developer starts an upgrade with
+`POST /api/platform/model-upgrades {model_key, replacement_key, prompts}` (the page comes with MM4): the replacement is a chat
+model that is approved or a candidate, has no notice of its own, is offered by the register's mode and is of another family
+than the judge; every prompt is one the person works on, published, with a golden set. Two evaluations per prompt are queued
+(all or none), so the person's evaluations waiting must leave room for two for each prompt. Evaluating a prompt again after a
+failure, a new published version or a changed golden set replaces both runs. Cancelling stops what is still running and keeps
+the runs. An upgrade costs model calls for both models on every golden set; on a workspace, start one only with the Lead's OK.
 
 **Assessing a model (MM10, ADR-061).** Needs revision 0040 and a running worker (or the embedded one). In *Register* choose
 *Assess* on an entry, pick the model, an allowed model to compare with, a judge of another family and the golden sets, read the

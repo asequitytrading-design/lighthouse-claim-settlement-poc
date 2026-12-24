@@ -54,6 +54,19 @@
     "title": "AssignRequest",
     "type": "object"
    },
+   "Body_import_file_api_platform_model_register_import_post": {
+    "properties": {
+     "file": {
+      "title": "File",
+      "type": "string"
+     }
+    },
+    "required": [
+     "file"
+    ],
+    "title": "Body_import_file_api_platform_model_register_import_post",
+    "type": "object"
+   },
    "Body_import_people_api_access_orgs__org_id__people_import_post": {
     "properties": {
      "file": {
@@ -1324,6 +1337,41 @@
      }
     },
     "title": "Stop",
+    "type": "object"
+   },
+   "UpgradeRequest": {
+    "additionalProperties": false,
+    "properties": {
+     "model_key": {
+      "maxLength": 100,
+      "minLength": 1,
+      "title": "Model Key",
+      "type": "string"
+     },
+     "prompts": {
+      "items": {
+       "maxLength": 300,
+       "minLength": 1,
+       "type": "string"
+      },
+      "maxItems": 20,
+      "minItems": 1,
+      "title": "Prompts",
+      "type": "array"
+     },
+     "replacement_key": {
+      "maxLength": 100,
+      "minLength": 1,
+      "title": "Replacement Key",
+      "type": "string"
+     }
+    },
+    "required": [
+     "model_key",
+     "replacement_key",
+     "prompts"
+    ],
+    "title": "UpgradeRequest",
     "type": "object"
    },
    "UseCaseRequest": {
@@ -5864,6 +5912,89 @@
     "summary": "Propose"
    }
   },
+  "/api/platform/model-register/export": {
+   "get": {
+    "operationId": "export_api_platform_model_register_export_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Export"
+   }
+  },
+  "/api/platform/model-register/import": {
+   "post": {
+    "description": "Check a file (``check=1``: nothing is written) or import it: every row without a fault in one step. A plain\nfunction, so it runs in a worker thread and a large file holds nobody else up (X-86).",
+    "operationId": "import_file_api_platform_model_register_import_post",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "check",
+      "required": false,
+      "schema": {
+       "default": 0,
+       "maximum": 1,
+       "minimum": 0,
+       "title": "Check",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "$ref": "#/components/schemas/Body_import_file_api_platform_model_register_import_post"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Import File"
+   }
+  },
+  "/api/platform/model-register/template": {
+   "get": {
+    "operationId": "template_api_platform_model_register_template_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Template"
+   }
+  },
   "/api/platform/model-register/{register_id}": {
    "get": {
     "operationId": "one_api_platform_model_register__register_id__get",
@@ -5950,6 +6081,272 @@
      }
     },
     "summary": "Edit"
+   }
+  },
+  "/api/platform/model-upgrades": {
+   "get": {
+    "operationId": "listed_api_platform_model_upgrades_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "status",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "pattern": "^(open|done|cancelled)$",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Status"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 10,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "offset",
+      "required": false,
+      "schema": {
+       "default": 0,
+       "minimum": 0,
+       "title": "Offset",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Listed"
+   },
+   "post": {
+    "operationId": "start_api_platform_model_upgrades_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/UpgradeRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "202": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Start"
+   }
+  },
+  "/api/platform/model-upgrades/{upgrade_id}": {
+   "get": {
+    "operationId": "one_api_platform_model_upgrades__upgrade_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "upgrade_id",
+      "required": true,
+      "schema": {
+       "maxLength": 40,
+       "pattern": "^[A-Za-z0-9_\\-]+$",
+       "title": "Upgrade Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "One"
+   }
+  },
+  "/api/platform/model-upgrades/{upgrade_id}/cancel": {
+   "post": {
+    "operationId": "cancel_api_platform_model_upgrades__upgrade_id__cancel_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "upgrade_id",
+      "required": true,
+      "schema": {
+       "maxLength": 40,
+       "pattern": "^[A-Za-z0-9_\\-]+$",
+       "title": "Upgrade Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Cancel"
+   }
+  },
+  "/api/platform/model-upgrades/{upgrade_id}/impact": {
+   "get": {
+    "operationId": "impact_api_platform_model_upgrades__upgrade_id__impact_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "upgrade_id",
+      "required": true,
+      "schema": {
+       "maxLength": 40,
+       "pattern": "^[A-Za-z0-9_\\-]+$",
+       "title": "Upgrade Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Impact"
+   }
+  },
+  "/api/platform/model-upgrades/{upgrade_id}/items/{prompt}/evaluate": {
+   "post": {
+    "operationId": "evaluate_api_platform_model_upgrades__upgrade_id__items__prompt__evaluate_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "upgrade_id",
+      "required": true,
+      "schema": {
+       "maxLength": 40,
+       "pattern": "^[A-Za-z0-9_\\-]+$",
+       "title": "Upgrade Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "prompt",
+      "required": true,
+      "schema": {
+       "maxLength": 300,
+       "title": "Prompt",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Evaluate"
    }
   },
   "/api/platform/models": {
