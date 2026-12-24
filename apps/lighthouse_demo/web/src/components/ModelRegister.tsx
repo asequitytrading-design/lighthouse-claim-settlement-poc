@@ -2,19 +2,38 @@
 // entries; the model council decides (MM11). What is enforced is checked where a model is offered and called, in the
 // mode the deployment chose (off, warn, enforce). The server checks every field again and says what is wrong per field.
 import { ReactNode, useEffect, useState } from "react";
-import { ArrowLeft, CheckCircle2, ClipboardCheck, History, Loader2, Pencil, Plus, Search, Timer, ListChecks, Library } from "lucide-react";
+import {
+  ArrowLeft,
+  CheckCircle2,
+  ClipboardCheck,
+  Download,
+  FileUp,
+  History,
+  Loader2,
+  Pencil,
+  Plus,
+  Search,
+  Timer,
+  ListChecks,
+  Library,
+} from "lucide-react";
 import { api, ApiError, fmt, RegisterDetail, RegisterEntry, RegisterFields, RegisterList } from "../api";
 import { announce } from "./a11y";
 import { day } from "./ModelNotice";
 import { Card } from "./Page";
 import { AssessEntry, Scorecard } from "./ModelAssessment";
+import { RegisterImport } from "./RegisterImport";
 import { Badge, btn, Empty, ErrorNotice, IconButton, Pagination, Stat, usePageState } from "./ui";
 
 const input = "mt-1 w-full rounded-lg border border-line bg-bg px-3 py-1.5 text-sm";
-const TONE: Record<string, string> = { allowed: "ok", proposed: "accent", rejected: "bad", withdrawn: "muted" };
+const TONE: Record<string, string> = { allowed: "ok", proposed: "accent", to_confirm: "warn", rejected: "bad", withdrawn: "muted" };
+// to_confirm: an approval made before the model was added, imported from a file; the council confirms it (MM9, MG-D7)
+const STATUS_LABEL: Record<string, string> = { to_confirm: "approval to confirm" };
+export const statusLabel = (s: string) => STATUS_LABEL[s] ?? s;
 const STATUS_HELP: Record<string, string> = {
   allowed: "may be used for the uses shown",
   proposed: "waits for the model council",
+  to_confirm: "approved before, imported from a file; waits for the model council to confirm it",
   rejected: "the council said no",
   withdrawn: "no longer allowed",
 };
@@ -70,6 +89,7 @@ export default function ModelRegisterTab({ route, onRoute }: { route: string[]; 
   const [status, setStatus] = useState("");
   const [provider, setProvider] = useState("");
   const [saved, setSaved] = useState(0); // counts saves, so the list is read again after one
+  const [importing, setImporting] = useState(false);
   const { page, size, setPage, setSize, offset } = usePageState([q, status, provider]);
   useEffect(() => {
     if (route[0]) return; // a form or a history is open: the list is read when it closes
@@ -127,10 +147,10 @@ export default function ModelRegisterTab({ route, onRoute }: { route: string[]; 
             <Stat
               icon={ListChecks}
               label="Waiting for the council"
-              value={counts?.proposed ?? 0}
-              tone={counts?.proposed ? "accent" : undefined}
-              note="Proposed"
-              onClick={() => setStatus(status === "proposed" ? "" : "proposed")}
+              value={(counts?.proposed ?? 0) + (counts?.to_confirm ?? 0)}
+              tone={counts?.proposed || counts?.to_confirm ? "accent" : undefined}
+              note={counts?.to_confirm ? `${counts.to_confirm} approvals to confirm` : "Proposed"}
+              onClick={() => setStatus(status === "waiting" ? "" : "waiting")}
             />
             <Stat
               icon={Timer}
@@ -173,9 +193,10 @@ export default function ModelRegisterTab({ route, onRoute }: { route: string[]; 
                 className="rounded-lg border border-line bg-bg px-2 py-1.5 text-sm"
               >
                 <option value="">Every status</option>
+                <option value="waiting">waiting for the council</option>
                 {list.form.statuses.map((s) => (
                   <option key={s} value={s}>
-                    {s}
+                    {statusLabel(s)}
                   </option>
                 ))}
               </select>
@@ -195,11 +216,21 @@ export default function ModelRegisterTab({ route, onRoute }: { route: string[]; 
                 ))}
               </select>
             </label>
-            {list.can_edit && (
-              <button onClick={() => onRoute(["register", "new"])} className={`${btn.primary} ml-auto`}>
-                <Plus size={14} /> Propose model
-              </button>
-            )}
+            <span className="ml-auto flex flex-wrap gap-2">
+              <a href="/api/platform/model-register/export" download="model-register.csv" className={`${btn.secondary} !inline-flex`}>
+                <Download size={14} /> Export
+              </a>
+              {list.can_edit && (
+                <>
+                  <button onClick={() => setImporting(true)} className={btn.secondary}>
+                    <FileUp size={14} /> Import
+                  </button>
+                  <button onClick={() => onRoute(["register", "new"])} className={btn.primary}>
+                    <Plus size={14} /> Propose model
+                  </button>
+                </>
+              )}
+            </span>
           </div>
           {list.entries.length === 0 ? (
             <Empty>{list.total === 0 && !q && !status && !provider ? "The register has no entries yet." : "No entry matches."}</Empty>
@@ -232,7 +263,7 @@ export default function ModelRegisterTab({ route, onRoute }: { route: string[]; 
                       </td>
                       <td className="px-3 py-2 whitespace-nowrap">
                         <Badge tone={TONE[e.status]} title={STATUS_HELP[e.status]}>
-                          {e.status}
+                          {statusLabel(e.status)}
                         </Badge>
                       </td>
                       <td className="px-3 py-2 whitespace-nowrap">
@@ -278,6 +309,16 @@ export default function ModelRegisterTab({ route, onRoute }: { route: string[]; 
           )}
           <Pagination total={list.total} page={page} size={size} onPage={setPage} onSize={setSize} />
         </Card>
+      )}
+      {importing && (
+        <RegisterImport
+          onClose={() => setImporting(false)}
+          onDone={(text) => {
+            setImporting(false);
+            setSaved((n) => n + 1);
+            announce(text);
+          }}
+        />
       )}
     </>
   );
@@ -452,7 +493,7 @@ function RegisterForm({
         <h2 className="font-medium">{id ? `Edit ${form.provider} ${form.model}` : "Propose a model"}</h2>
         <p className="text-xs text-muted mt-0.5">
           {id
-            ? `Status: ${status}, ${STATUS_HELP[status]}. Changing the provider, model, versions, platforms, type, uses, conditions or review date of an allowed entry sends it back to the council.`
+            ? `Status: ${statusLabel(status)}, ${STATUS_HELP[status]}. Changing the provider, model, versions, platforms, type, uses, conditions or review date of an allowed entry sends it back to the council.`
             : "A proposal waits for the model council. Nobody decides on their own proposal."}
         </p>
         <div className="grid md:grid-cols-2 gap-x-6 gap-y-4 mt-4">
@@ -563,7 +604,7 @@ function RegisterHistory({ id, onBack, onEdit }: { id: string; onBack: () => voi
               <h2 className="font-medium">
                 {e.provider} {e.model} {e.versions}
               </h2>
-              <Badge tone={TONE[e.status]}>{e.status}</Badge>
+              <Badge tone={TONE[e.status]}>{statusLabel(e.status)}</Badge>
               {detail.can_edit && (
                 <span className="ml-auto">
                   <IconButton
@@ -643,7 +684,7 @@ function RegisterHistory({ id, onBack, onEdit }: { id: string; onBack: () => voi
                     <td className="px-3 py-2 whitespace-nowrap">{fmt.when(h.valid_from)}</td>
                     <td className="px-3 py-2">{h.proposed_by ?? "–"}</td>
                     <td className="px-3 py-2">
-                      <Badge tone={TONE[h.status]}>{h.status}</Badge>
+                      <Badge tone={TONE[h.status]}>{statusLabel(h.status)}</Badge>
                     </td>
                     <td className="px-3 py-2">{h.versions || "no version"}</td>
                     <td className="px-3 py-2">{h.platforms.join(", ") || "any"}</td>
