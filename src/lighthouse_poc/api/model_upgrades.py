@@ -20,7 +20,9 @@ import time
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi import Path as PathParam
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
+from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from ..access.errors import PromptNotShared
 from ..access.model import DEFAULT_ORG_ID
@@ -37,6 +39,7 @@ from ..platform.model_upgrades import (
     UpgradeClosed,
     UpgradeConflict,
     UpgradeInvalid,
+    UpgradeNoRoom,
     UpgradeStore,
 )
 from .auth import refusal_notice
@@ -66,13 +69,13 @@ class UpgradeRequest(BaseModel):
 
     model_key: str = Field(min_length=1, max_length=100)
     replacement_key: str = Field(min_length=1, max_length=100)
-    prompts: list[str] = Field(min_length=1, max_length=20)
+    prompts: list[Annotated[str, StringConstraints(min_length=1, max_length=300)]] = Field(min_length=1, max_length=20)
 
 
 def install_refusal_handlers(app: FastAPI, log: logging.Logger) -> None:
     """An upgrade that cannot change now (409) answers with its catalogued notice and a warning. A handler of the
     exception's own type is needed: the catch-all handler re-raises, so the server would log an error with a traceback."""
-    for refused in (UpgradeConflict, UpgradeClosed):
+    for refused in (UpgradeConflict, UpgradeClosed, UpgradeNoRoom):
         app.add_exception_handler(refused, lambda request, exc: refusal_notice(exc, log))
 
 
@@ -129,6 +132,11 @@ def install_model_upgrades(app: FastAPI, services, log: logging.Logger) -> None:
     seen: dict[
         tuple[str, str | None], tuple[float, Now]
     ] = {}  # a page that is polled does not read the registry each time
+
+    def forget(prompt_name: str) -> None:
+        """Drop what is kept of a prompt (all its golden sets): it was just read afresh for a new pin."""
+        for key in [k for k in seen if k[0] == prompt_name]:
+            seen.pop(key, None)
 
     def current(prompt_name: str, dataset: str | None) -> Now:
         """The published version, the golden set's digest and its cases as they are now. What cannot be read is said so
@@ -301,6 +309,7 @@ def install_model_upgrades(app: FastAPI, services, log: logging.Logger) -> None:
                 raise not_found("prompt in this upgrade")
             pin = pin_for(request, prompt)
             upgrades(org_id).evaluate_again(who, org_id, upgrade_id, prompt, pin)
+            forget(prompt)  # the page must not compare the new pin with a published version read before it
         except Exception as exc:
             raise _http(exc) from None
         _audit(request, org_id, upgrade_id, f"evaluated again {_short(prompt)}")
@@ -364,6 +373,12 @@ def install_model_upgrades(app: FastAPI, services, log: logging.Logger) -> None:
                 ],
             }
         answer["items"] = [{"prompt_hidden": False, **i} if "prompt_hidden" not in i else i for i in answer["items"]]
+        if (
+            scope is not None
+        ):  # a person who may only read a prompt is not offered its evaluation (the route would refuse)
+            for item in answer["items"]:
+                if not item["prompt_hidden"] and not scope.works_on_prompt(item["prompt_name"]):
+                    item["can"] = {**item["can"], "evaluate": False}
         return _named(answer, request)
 
     def _named(shown: dict, request: Request) -> dict:

@@ -563,9 +563,9 @@ def test_a_start_that_cannot_fit_says_how_many_prompts_do(monkeypatch):
         raise UpgradeNoRoom(2, 3)
 
     monkeypatch.setattr(model_upgrades.ModelUpgrades, "start", no_room)
-    with pytest.raises(UpgradeNoRoom) as caught:  # the app's handler turns it into the notice (next test)
-        fixture.person("ap-admin").post(PATH, {**START, "prompts": ["a", "b", "c", "a"]})
-    assert (caught.value.fits, caught.value.wanted) == (2, 3)
+    answer = fixture.person("ap-admin").post(PATH, {**START, "prompts": ["a", "b", "c", "a"]})
+    assert answer.status_code == 409 and answer.json()["detail"]["code"] == "model_upgrade_no_room"
+    assert "Only 2 of 3 prompts fit now" in answer.json()["detail"]["message"]
     assert list(pins) == ["a", "b", "c"]  # a prompt named twice is one
     assert pins["a"].dataset_version.startswith("digest:") and pins["a"].prompt_version == "3"
 
@@ -755,14 +755,17 @@ def test_the_list_reads_the_items_of_a_page_once_and_their_jobs_once(world):
 class FakeScope:
     """What ``scope_of`` gives a person: the prompts shared with them (ADR-043)."""
 
-    def __init__(self, sees):
-        self._sees = set(sees)
+    def __init__(self, sees, works=None):
+        self._sees, self._works = set(sees), set(sees if works is None else works)
 
     def sees_prompt(self, name):
         return name in self._sees
 
+    def works_on_prompt(self, name):
+        return name in self._works
 
-def _live_routes(monkeypatch, sees=(UNDERWRITING, CLAIMS)):
+
+def _live_routes(monkeypatch, sees=(UNDERWRITING, CLAIMS), works=None):
     """The real routes over in-memory store and jobs: a person who sees the prompts in ``sees``."""
     from lighthouse_poc.api import model_upgrades
     from lighthouse_poc.jobs.model import Enqueued
@@ -790,7 +793,7 @@ def _live_routes(monkeypatch, sees=(UNDERWRITING, CLAIMS)):
         },
     )()
     monkeypatch.setattr(kind, "job_service", property(lambda self: fake_jobs))
-    monkeypatch.setattr(model_upgrades, "scope_of", lambda request: FakeScope(sees))
+    monkeypatch.setattr(model_upgrades, "scope_of", lambda request: FakeScope(sees, works))
     monkeypatch.setattr(
         model_upgrades,
         "model_dependents",
@@ -807,7 +810,8 @@ def _live_routes(monkeypatch, sees=(UNDERWRITING, CLAIMS)):
     fixture.application.state.own_prompt = lambda *a, **k: None
     fixture.application.state.checked_golden_set = lambda *a, **k: (None, 12)
     pins = {UNDERWRITING: _pin(), CLAIMS: _pin("5", "claim_settlement_review")}
-    registry = type("R", (), {"published_template": lambda self, n: (pins[n].prompt_version, None)})()
+    fixture.published = {n: p.prompt_version for n, p in pins.items()}  # what the registry says now; a test changes it
+    registry = type("R", (), {"published_template": lambda self, n: (fixture.published[n], None)})()
     catalog = type(
         "C",
         (),
@@ -899,3 +903,75 @@ def test_notices_that_cannot_be_read_stop_a_start_and_queue_nothing(monkeypatch)
     with pytest.raises(Exception, match="notices could not be read"):
         _start_over_http(fixture)
     assert jobs.jobs == {} and store.upgrades == {}
+
+
+def test_a_person_who_may_only_read_a_prompt_is_not_offered_its_evaluation(monkeypatch):
+    fixture, store, jobs = _live_routes(monkeypatch, sees=(UNDERWRITING, CLAIMS), works=(CLAIMS,))
+    upgrade_id = _start_over_http(fixture).json()["upgrade_id"]
+    for job in jobs.jobs:
+        jobs.finish(job, run=f"run-{job}")
+    page = fixture.person("ap-viewer").get(f"{PATH}/{upgrade_id}").json()
+    can = {i["prompt_name"]: i["can"]["evaluate"] for i in page["items"]}
+    assert can == {UNDERWRITING: False, CLAIMS: True}  # the route would refuse the first: the page does not offer it
+
+
+def test_a_prompt_name_of_any_length_is_not_taken(monkeypatch):
+    fixture, store, jobs = _live_routes(monkeypatch)
+    body = {"model_key": "medium", "replacement_key": "alt-next", "prompts": ["x" * 301]}
+    assert fixture.person("ap-admin").post(PATH, body).status_code == 422
+    assert fixture.person("ap-admin").post(PATH, {**body, "prompts": [""]}).status_code == 422
+    assert jobs.jobs == {} and store.upgrades == {}
+
+
+def test_every_refusal_of_an_upgrade_is_answered_by_a_handler_and_none_escapes_to_the_server_log(caplog):
+    """Found in review: UpgradeNoRoom was missing from the handlers, so the server logged an error with a traceback."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from lighthouse_poc.api.errors import install_error_handlers
+    from lighthouse_poc.api.model_upgrades import install_refusal_handlers
+
+    app = FastAPI()
+    install_error_handlers(app, logging.getLogger("t.api"))
+    install_refusal_handlers(app, logging.getLogger("t.api"))
+
+    def raiser(exc):
+        def route():
+            raise exc
+
+        return route
+
+    for name, exc in (
+        ("conflict", UpgradeConflict("x")),
+        ("closed", UpgradeClosed("x")),
+        ("noroom", UpgradeNoRoom(2, 3)),
+    ):
+        app.get(f"/{name}")(raiser(exc))
+    client = TestClient(app)  # an exception that escapes the handlers reaches the test
+    with caplog.at_level(logging.INFO):
+        codes = {n: client.get(f"/{n}").json()["detail"]["code"] for n in ("conflict", "closed", "noroom")}
+    assert codes == {
+        "conflict": "model_upgrade_conflict",
+        "closed": "model_upgrade_closed",
+        "noroom": "model_upgrade_no_room",
+    }
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+
+def test_an_item_evaluated_again_on_a_version_published_a_moment_ago_is_not_outdated(monkeypatch):
+    """Found in review: the page kept the published version for 30 s, so a fresh evaluation could show as outdated."""
+    fixture, store, jobs = _live_routes(monkeypatch)
+    person = fixture.person("ap-admin")
+    upgrade_id = _start_over_http(fixture, (UNDERWRITING,)).json()["upgrade_id"]
+    for job in list(jobs.jobs):
+        jobs.finish(job, run=f"run-{job}")
+    assert person.get(f"{PATH}/{upgrade_id}").json()["items"][0]["state"] == "to_review"  # reads, and keeps, version 3
+    fixture.published[UNDERWRITING] = "9"  # a new version is published just after
+    again = person.post(f"{PATH}/{upgrade_id}/items/{UNDERWRITING}/evaluate", {})
+    assert again.status_code == 202
+    for job in list(jobs.jobs)[-2:]:
+        jobs.finish(job, run=f"run-{job}")
+    item = person.get(f"{PATH}/{upgrade_id}").json()["items"][0]
+    assert (
+        item["prompt_version"] == "9" and item["state"] == "to_review"
+    )  # not "outdated" on the version it was just run on

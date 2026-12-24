@@ -2393,7 +2393,9 @@ def test_two_overlapping_starts_of_one_model_cannot_both_stay_open_on_postgres(p
     first = Upgrade("race-a", "org-race", "medium", "alt-next", "open", "p1", at)
     second = Upgrade("race-b", "org-race", "medium", "alt-llama", "open", "p2", at)
     outcome: list = []
-    with engine.connect() as holder:  # the first start has inserted and not committed yet
+    # a connection of its own at READ COMMITTED (the fixture's engine commits each statement at once, which would let the
+    # second start simply see the first and pass without the index)
+    with engine.execution_options(isolation_level="READ COMMITTED").connect() as holder:  # inserted, not committed yet
         holder.execute(
             text(
                 f"INSERT INTO {table('model_upgrade')} (upgrade_id, org_id, model_key, replacement_key, status, started_by, started_at) "
