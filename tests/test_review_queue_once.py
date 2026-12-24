@@ -43,7 +43,7 @@ def test_the_queue_is_shared_per_page_and_organization():
 
 
 def test_a_decision_publish_or_refresh_makes_everybody_ask_again():
-    registry = (SRC / "components" / "PromptRegistry.tsx").read_text(encoding="utf-8")
+    registry = (SRC / "components" / "registry" / "Review.tsx").read_text(encoding="utf-8")
     decide = registry[registry.index("await api.decide(") : registry.index("async function doPublish")]
     publish = registry[registry.index("await api.publish(") :][:400]
     assert "reviewQueueChanged()" in decide

@@ -30,7 +30,7 @@ from .. import dataset_jobs
 from ..platform.saved_datasets import DatasetChanged
 from .auth import _notice
 from .job_routes import job_started, requester_of
-from .org_scope import claim, scope_of
+from .org_scope import claim, dataset_owner, scope_of
 
 MAX_TEXT = 2_000_000
 VERSION = r"^(v\d+|unversioned)$"
@@ -168,7 +168,9 @@ def install_datasets(app: FastAPI, services, call: Callable[[Callable[[], Any]],
             shape = use_case(name, request)
             return {
                 "filename": f"{name}_template.{kind}",
-                "content": template_file(shape, kind, services.studio.example_records(name)),
+                "content": template_file(
+                    shape, kind, services.studio.example_records(name, owns=dataset_owner(request))
+                ),
             }
 
         made = call(build)

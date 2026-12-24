@@ -617,6 +617,30 @@ client's workspace is measured with PF9 (same script, profile with the Lakebase 
 | Dialect name checks | Comparisons with a dialect's name outside `platform/dialect.py` and the engine factory | count | `tests/test_dialect_only.py` | baseline 16, target 0 | Lead |
 | Known differences between the access stores | Contract cases one store fails | count | `tests/test_access_store_contract.py` (strict xfail) | 1 (a move someone else already made), target 0 | Lead |
 
+## Web component split (X-100)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Size of the prompt registry component | Lines in the largest file of the prompt registry page | lines | `wc -l apps/lighthouse_demo/web/src/components/{PromptRegistry.tsx,registry/*}` | baseline 2,072; target under 500, actual 473 | Lead |
+
+## Web component split (X-129)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Size of the use case component | Lines in the largest file of the use case and dataset pages | lines | `wc -l apps/lighthouse_demo/web/src/components/{UseCases.tsx,usecases/*}` | baseline 1,823; target under 500, actual 449 | Lead |
+
+## Web component split (X-130)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Size of the access pages component | Lines in the largest file of the access and organization pages | lines | `wc -l apps/lighthouse_demo/web/src/components/{AccessPages.tsx,accessPages/*}` | baseline 1,537; target under 500, actual 335 or less | Lead |
+
+## Saved cases follow the organization (X-126)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Saved records of another organization's dataset shown or used | Playground cases, Playground runs, scorer trials and drafts, dataset templates and prompt clones that read a dataset recorded for another organization, with access enforced | count | `tests/test_saved_cases_scope.py` | baseline: the golden set was read by all of them; target 0 | Lead |
+
 ## Typed API answers (X-132)
 
 | KPI | Definition | Unit | Collection point | Baseline / target | Owner |
