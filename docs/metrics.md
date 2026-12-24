@@ -593,3 +593,4 @@ client's workspace is measured with PF9 (same script, profile with the Lakebase 
 | Settings a worker service ignores | Saved app settings (default model, grounding, cache, Genie) not applied to agents built by a worker service | count | `tests/test_agent_runtimes.py` | baseline 4; target 0 | Lead |
 | Claims wording in shared agent tools | Lines of the shared Databricks and MCP tool modules that name a line of business | count | `tests/test_copilot_behaviour.py` | target 0 | Lead |
 | Size of the API's service class | Lines in `api/services.py` | lines | `wc -l src/lighthouse_poc/api/services.py` | baseline 2,277; target under 500 after X-119 | Lead |
+| Size of the API's app factory | Lines in `api/app.py` | lines | `wc -l src/lighthouse_poc/api/app.py` | baseline 1,683; target under 400 after X-123 | Lead |
