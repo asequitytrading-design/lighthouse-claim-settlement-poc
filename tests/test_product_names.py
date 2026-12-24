@@ -26,7 +26,7 @@ def old_names(text: str) -> list[str]:
     ]
 
 
-@pytest.mark.parametrize("path", sorted(COMPONENTS.glob("*.tsx")), ids=lambda p: p.name)
+@pytest.mark.parametrize("path", sorted(COMPONENTS.rglob("*.tsx")), ids=lambda p: p.name)
 def test_pages_use_the_current_names(path):
     assert old_names(path.read_text(encoding="utf-8")) == []
 
