@@ -86,6 +86,10 @@ class ModelPolicy:
         route = self._profile.models.get(key)
         if route is not None and route.kind == "mock":
             return _yes()
+        if role in ("app", "embedding") and self._assessed(
+            key
+        ):  # MM10, MG-D8: a model under assessment, called by its own assessment
+            return _yes()
         register = getattr(self._profile, "register", None)
         if self.mode == ENFORCE and not self._settle(register):
             return Verdict(CANNOT_TELL, "the register or the catalog could not be read", retry=True)
@@ -179,6 +183,12 @@ class ModelPolicy:
             raise ModelNotAllowed(key, role, found.reason)
 
     # ---------------------------------------------------------------- internals
+    @staticmethod
+    def _assessed(key: str) -> bool:
+        from ..model_assessment.grant import allows
+
+        return allows(key)
+
     def _settle(self, register) -> bool:
         """In ``enforce`` the first answer waits for both tables: on a SQL warehouse they are read in the background, and
         answering from the files' catalog before it has been read would call an allowed model "not in the register"."""
