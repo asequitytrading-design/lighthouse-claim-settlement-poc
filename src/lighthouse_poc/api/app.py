@@ -59,7 +59,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi import Path as PathParam
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
-from starlette.concurrency import iterate_in_threadpool
+from starlette.concurrency import iterate_in_threadpool, run_in_threadpool
 
 from ..access.model import DEFAULT_ORG_ID, EDIT, FULL, OUTSIDE
 from ..exceptions import (
@@ -277,6 +277,33 @@ def _warn_if_schema_behind(profile, log) -> None:
         )
 
 
+def _use_case_retired(services, name: str) -> bool:
+    """Is the use case retired (ADR-037)? Unknown (no tables, an index without states) counts as not retired."""
+    try:
+        return bool(services.experiments is not None and services.experiments.is_retired(name))
+    except Exception:
+        return False
+
+
+def _install_retired_read_only(app: FastAPI, services, life) -> None:
+    @app.middleware("http")
+    async def retired_use_cases_are_read_only(request: Request, call_next):
+        """Nothing under a retired use case changes any more (ADR-037): its scorers, datasets, settings,
+        configurations and studio. Reading stays possible."""
+        match = re.match(r"^/api/usecases/([^/]+)/(?!retire$)", request.url.path)
+        if request.method != "GET" and match and life.freeze_retired_use_cases:
+            name = match.group(1)
+            if await run_in_threadpool(_use_case_retired, services, name):  # reads tables: never on the event loop
+                return JSONResponse(
+                    {
+                        "detail": f"The use case {name} is retired. Retired use cases stay as history and "
+                        "cannot change; create a new use case instead."
+                    },
+                    status_code=409,
+                )
+        return await call_next(request)
+
+
 def create_app(services: AppServices | None = None, settings: AppSettings | None = None) -> FastAPI:
     settings = settings or (services.settings if services else AppSettings.from_env())
     started_for_real = services is None  # tests inject their services: no database check
@@ -302,6 +329,8 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         # background jobs and the schedules that were threads here (gateway check, ADR-039; Kong usage, B3) run in
         # the worker: embedded in this process, or a worker service (Q10)
         services.start_worker()
+    # registered before access, so it runs after it: only someone who may change a use case hears it is retired (X-85)
+    _install_retired_read_only(app, services, life)
     install_access(app, access, log, shell=services.shell)  # sessions, CSRF, /auth, /api/me, /api/bootstrap (ADR-028)
     from .experiments import experiments_of_use_cases, install_experiments
 
@@ -1445,13 +1474,6 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
             }
         return out
 
-    def _use_case_retired(name: str) -> bool:
-        """Is the use case retired (ADR-037)? Unknown (no tables, an index without states) counts as not retired."""
-        try:
-            return bool(services.experiments is not None and services.experiments.is_retired(name))
-        except Exception:
-            return False
-
     def _use_case_blockers(name: str) -> Impact:
         """Why a use case cannot be retired yet: the app needs it, an agent that is not retired serves it, one of its
         prompts is not retired, or an evaluation of them runs."""
@@ -1546,27 +1568,6 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
                 )
         return {"name": name, "retired": True}
 
-    @app.middleware("http")
-    async def retired_use_cases_are_read_only(request: Request, call_next):
-        """Nothing under a retired use case changes any more (ADR-037): its scorers, datasets, settings,
-        configurations and studio. Reading stays possible."""
-        import re as _re
-
-        match = _re.match(r"^/api/usecases/([^/]+)/(?!retire$)", request.url.path)
-        if request.method != "GET" and match and life.freeze_retired_use_cases:
-            name = match.group(1)
-            if _use_case_retired(name):
-                from fastapi.responses import JSONResponse
-
-                return JSONResponse(
-                    {
-                        "detail": f"The use case {name} is retired. Retired use cases stay as history and "
-                        "cannot change; create a new use case instead."
-                    },
-                    status_code=409,
-                )
-        return await call_next(request)
-
     @app.get("/api/usecases/{name}/dataset")
     def use_case_dataset(name: str):
         return _registry_call(lambda: services.dataset(name))
@@ -1586,7 +1587,7 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     @app.post("/api/prompts")
     def prompt_create(body: NewPromptRequest, request: Request):
         scope = scope_of(request)
-        if _use_case_retired(body.use_case):
+        if _use_case_retired(services, body.use_case):
             raise HTTPException(
                 409, f"The use case {body.use_case} is retired; create the prompt for another use case."
             )

@@ -586,3 +586,4 @@ client's workspace is measured with PF9 (same script, profile with the Lakebase 
 | Request threads held by open chat replies | API threads taken by replies that are waiting for the worker | count | `tests/test_chat_jobs.py` | baseline: one per open reply (40 is the whole default pool); target 0 while waiting | Lead |
 | Store reads for a quiet reply | Conversation-store reads per second for one reply with nothing new | 1/s | `tests/test_chat_jobs.py` | baseline 6.7; target at most 1.4 | Lead |
 | Cancels lost after a database error | Cancel requests a running job no longer saw because one read failed | count | `tests/test_worker.py`; log `job_cancel_check_failed` | baseline: every cancel after the first failed read; target 0 | Lead |
+| Retired state told without access | Requests refused as "retired" to someone who may not change the use case | count | `tests/test_scorer_review.py` | baseline: any caller, signed in or not; target 0 | Lead |
