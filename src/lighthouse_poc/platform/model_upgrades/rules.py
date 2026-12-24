@@ -38,6 +38,11 @@ class UpgradeNoRoom(LighthouseError):
     def __init__(self, fits: int, wanted: int):
         super().__init__(f"only {fits} of {wanted} prompts fit now")
         self.fits, self.wanted = fits, wanted
+        # the notice says the number (api/errors.py reads this for the expected refusals of this package)
+        self.notice_message = (
+            f"Only {fits} of {wanted} prompts fit now: each takes two evaluations, and evaluations of yours are still "
+            "waiting. Nothing was started."
+        )
 
 
 class UpgradeNotFound(LighthouseError):

@@ -46,8 +46,9 @@ class UpgradeStore:
                 f"AND model_key = {q(upgrade.model_key)} AND status = {q(OPEN)})"
             )
         except Exception:
-            # Delta refuses a write that races another on the same rows (DELTA_CONCURRENT_APPEND, seen on a real
-            # workspace): the other start won, and this one is the same answer as when it saw the open upgrade
+            # a write that races another is refused by the database (Delta: DELTA_CONCURRENT_APPEND, seen on a real
+            # workspace; Postgres: the unique index of open upgrades): the other start won, and this one is the same
+            # answer as when it saw the open upgrade
             other = self.open_of_model(upgrade.org_id, upgrade.model_key)
             if other is not None and other.upgrade_id != upgrade.upgrade_id:
                 return False
@@ -55,11 +56,15 @@ class UpgradeStore:
         rows = self._query(f"SELECT upgrade_id FROM {table} WHERE upgrade_id = {q(upgrade.upgrade_id)}")
         if not rows:
             return False
-        for item in items:
-            row = {**item.__dict__, "agents": None}
-            self._execute(
-                f"INSERT INTO {self._table(ITEM)} ({', '.join(ITEM_COLUMNS)}) VALUES ({self._cells(ITEM_COLUMNS, row)})"
-            )
+        if items:  # one statement, so an upgrade has all its prompts or none
+            lines = ", ".join(f"({self._cells(ITEM_COLUMNS, {**item.__dict__, 'agents': None})})" for item in items)
+            try:
+                self._execute(f"INSERT INTO {self._table(ITEM)} ({', '.join(ITEM_COLUMNS)}) VALUES {lines}")
+            except Exception:
+                self.close(
+                    upgrade.upgrade_id, CANCELLED, upgrade.started_by
+                )  # no upgrade without its prompts is left open
+                raise
         return True
 
     def repin(
@@ -97,15 +102,25 @@ class UpgradeStore:
             f"WHERE upgrade_id = {q(upgrade_id)} AND prompt_name = {q(prompt_name)}"
         )
 
-    def set_runs(self, upgrade_id: str, prompt_name: str, *, baseline: str | None, candidate: str | None) -> None:
-        """Run IDs taken from finished jobs; written once, never over a run already kept."""
+    def set_runs(
+        self,
+        upgrade_id: str,
+        prompt_name: str,
+        *,
+        baseline: tuple[str, str] | None = None,
+        candidate: tuple[str, str] | None = None,
+    ) -> None:
+        """Run IDs of finished jobs, each given as (job ID, run ID). A run is written only where the item still has that
+        job and no run yet, so a read that began before *evaluate again* cannot put an earlier run on the new pin."""
         q = self._q
-        sets = [f"{c} = {q(v)}" for c, v in (("baseline_run_id", baseline), ("candidate_run_id", candidate)) if v]
-        if sets:
-            self._execute(
-                f"UPDATE {self._table(ITEM)} SET {', '.join(sets)} "
-                f"WHERE upgrade_id = {q(upgrade_id)} AND prompt_name = {q(prompt_name)}"
-            )
+        for side, given in (("baseline", baseline), ("candidate", candidate)):
+            if given:
+                job_id, run_id = given
+                self._execute(
+                    f"UPDATE {self._table(ITEM)} SET {side}_run_id = {q(run_id)} "
+                    f"WHERE upgrade_id = {q(upgrade_id)} AND prompt_name = {q(prompt_name)} "
+                    f"AND {side}_job_id = {q(job_id)} AND {side}_run_id IS NULL"
+                )
 
     def close(self, upgrade_id: str, status: str, by: str, at: datetime | None = None) -> None:
         q = self._q
@@ -130,6 +145,19 @@ class UpgradeStore:
             "ORDER BY prompt_name"
         )
         return upgrade_from_row(rows[0]), [item_from_row(r) for r in items]
+
+    def items_of(self, upgrade_ids: list[str]) -> dict[str, list[Item]]:
+        """The items of several upgrades in one statement (the list asks for a page at once)."""
+        if not upgrade_ids:
+            return {}
+        ids = ", ".join(self._q(i) for i in upgrade_ids)
+        rows = self._query(
+            f"SELECT {', '.join(ITEM_COLUMNS)} FROM {self._table(ITEM)} WHERE upgrade_id IN ({ids}) ORDER BY prompt_name"
+        )
+        found: dict[str, list[Item]] = {i: [] for i in upgrade_ids}
+        for row in rows:
+            found[row["upgrade_id"]].append(item_from_row(row))
+        return found
 
     def listed(
         self, org_id: str, status: str | None = None, limit: int = 10, offset: int = 0

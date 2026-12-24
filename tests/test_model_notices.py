@@ -120,9 +120,12 @@ def test_a_retired_model_and_a_model_that_ends_too_cannot_take_its_place():
     retired = [replace(e, status="retired") if e.key == "alt-qwen-next" else e for e in _entries()]
     assert "retired" in _errors(FORM, entries=retired)["replacement_key"]
     ending = {"alt-qwen-next": Notice("alt-qwen-next", RETIRING, date(2027, 6, 30))}
-    assert "ends too" in _errors(FORM, notices=ending)["replacement_key"]
-    deprecated = {"alt-qwen-next": Notice("alt-qwen-next", DEPRECATED)}
-    assert notice_from_form(FORM, "medium", _entries(), deprecated).replacement_key == "alt-qwen-next"
+    assert "notice of its own" in _errors(FORM, notices=ending)["replacement_key"]
+    deprecated = {
+        "alt-qwen-next": Notice("alt-qwen-next", DEPRECATED)
+    }  # the Lead's decision (MM-D9): any notice, not only an ending one
+    assert "notice of its own" in _errors(FORM, notices=deprecated)["replacement_key"]
+    assert notice_from_form(FORM, "medium", _entries(), {}).replacement_key == "alt-qwen-next"  # no notice: accepted
 
 
 @pytest.mark.parametrize(

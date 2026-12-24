@@ -12,7 +12,7 @@ matters is in the evaluation runs themselves. People are principal IDs. No promp
 
 Both tables start empty and nothing reads them until a developer starts an upgrade. Re-runnable: ``IF NOT EXISTS``.
 """
-from lighthouse_poc.platform.migrations import run_sql
+from lighthouse_poc.platform.migrations import per_dialect, run_sql
 
 revision = "0041_model_upgrade"
 down_revision = "0040_model_assessment"
@@ -62,6 +62,15 @@ def upgrade() -> None:
         CONSTRAINT model_upgrade_item_pk PRIMARY KEY (upgrade_id, prompt_name)
     ) COMMENT 'One prompt of an upgrade: what was evaluated, the two jobs and runs (MM3)'
     TBLPROPERTIES ('delta.columnMapping.mode' = 'name')""")
+    run_sql(
+        per_dialect(
+            "Delta has no unique index: there one open upgrade per organization and model is kept by the insert itself and "
+            "by Delta's refusal of a write that races another (DELTA_CONCURRENT_APPEND)",
+            postgres="CREATE UNIQUE INDEX IF NOT EXISTS model_upgrade_one_open ON {mkt}.model_upgrade (org_id, model_key) "
+            "WHERE status = 'open'",
+            databricks=None,
+        )
+    )
 
 
 def downgrade() -> None:

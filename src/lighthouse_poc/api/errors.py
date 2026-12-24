@@ -783,6 +783,15 @@ RULES: tuple[ErrorRule, ...] = (
         types=("UpgradeConflict",),
     ),
     ErrorRule(
+        "model_upgrade_no_room",
+        409,
+        "Not all of these prompts fit now",
+        "Too many of your evaluations are waiting to queue two more for every prompt, so nothing was started.",
+        "Please start fewer prompts, or wait for your evaluations to run, and try again.",
+        retryable=True,
+        types=("UpgradeNoRoom",),
+    ),
+    ErrorRule(
         "model_upgrade_closed",
         409,
         "This upgrade has ended",
@@ -981,9 +990,7 @@ class ErrorCatalog:
     ) -> UserFacingError:
         rule = self.rule_for(exc, text=text, category=category, type_names=type_names)
         # an access refusal may say more to whoever may know it (PersonInOtherOrg names the org to superadmins)
-        message = (
-            getattr(exc, "notice_message", None) if type(exc).__module__.startswith("lighthouse_poc.access") else None
-        )
+        message = getattr(exc, "notice_message", None) if type(exc).__module__.startswith(EXPECTED_REFUSALS) else None
         return UserFacingError(
             rule.code,
             rule.status,

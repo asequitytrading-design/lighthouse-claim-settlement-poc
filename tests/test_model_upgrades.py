@@ -17,6 +17,7 @@ from lighthouse_poc.platform.model_upgrades import (
     Context,
     Item,
     ModelUpgrades,
+    Now,
     Pin,
     Upgrade,
     UpgradeClosed,
@@ -94,11 +95,19 @@ class MemoryStore:
             decision=None,
         )
 
-    def set_runs(self, upgrade_id, prompt, *, baseline, candidate):
+    def set_runs(self, upgrade_id, prompt, *, baseline=None, candidate=None):
+        """As the SQL does: a run goes only where the item still has that job and no run yet."""
         old = self.items[(upgrade_id, prompt)]
-        self.items[(upgrade_id, prompt)] = dataclasses.replace(
-            old, baseline_run_id=baseline or old.baseline_run_id, candidate_run_id=candidate or old.candidate_run_id
-        )
+        changes = {}
+        if baseline and old.baseline_job_id == baseline[0] and old.baseline_run_id is None:
+            changes["baseline_run_id"] = baseline[1]
+        if candidate and old.candidate_job_id == candidate[0] and old.candidate_run_id is None:
+            changes["candidate_run_id"] = candidate[1]
+        self.items[(upgrade_id, prompt)] = dataclasses.replace(old, **changes)
+
+    def items_of(self, upgrade_ids):
+        self.item_reads = getattr(self, "item_reads", 0) + 1
+        return {u: [i for (uid, _), i in sorted(self.items.items()) if uid == u] for u in upgrade_ids}
 
     def close(self, upgrade_id, status, by, at=None):
         u = self.upgrades[upgrade_id]
@@ -113,6 +122,10 @@ class MemoryJobs:
         self.jobs: dict[str, Job] = {}
         self.payloads: list[dict] = []
         self.limit, self.stopped, self.fail_next = limit, [], False
+        self.open_same: dict[
+            str, str
+        ] = {}  # model -> an identical evaluation that is already open (shared, not created)
+        self.state_reads, self.after_states = 0, None
 
     def room(self, requester, kind):
         waiting = sum(j.status is JobStatus.QUEUED for j in self.jobs.values())
@@ -126,14 +139,22 @@ class MemoryJobs:
             raise RuntimeError("waiting limit")
         ids = []
         for payload in payloads:
+            if payload["model"] in self.open_same:  # the person's own identical evaluation is shared
+                ids.append((self.open_same[payload["model"]], False))
+                continue
             job_id = f"job-{len(self.jobs) + 1}"
             self.jobs[job_id] = Job(job_id=job_id, kind="eval.run", status=JobStatus.QUEUED)
             self.payloads.append(payload)
-            ids.append(job_id)
+            ids.append((job_id, True))
         return ids
 
     def states(self, ids):
-        return {i: self.jobs[i] for i in ids if i in self.jobs}
+        self.state_reads += 1
+        found = {i: self.jobs[i] for i in ids if i in self.jobs}
+        if self.after_states is not None:  # something else happens between this read and what follows it
+            hook, self.after_states = self.after_states, None
+            hook()
+        return found
 
     def stop(self, job_id):
         self.stopped.append(job_id)
@@ -168,8 +189,12 @@ class World:
         }
         self.notices: set[str] = set()
         self.not_offered: set[str] = set()
+        self.unread: dict[str, Now] = {}
         self.published = {UNDERWRITING: "3", CLAIMS: "5"}
         self.digest = {UNDERWRITING: "digest:aaaa1111", CLAIMS: "digest:aaaa1111"}
+
+    def now(self, prompt):
+        return self.unread.get(prompt) or Now(self.published.get(prompt), self.digest.get(prompt), 14)
 
     def context(self):
         return Context(
@@ -179,7 +204,7 @@ class World:
             offered=lambda k: k not in self.not_offered,
             judge_key=lambda: "judge",
             judge_family=lambda: "gemma",
-            current=lambda prompt, dataset: (self.published.get(prompt), self.digest.get(prompt), 14),
+            current=lambda prompt, dataset: self.now(prompt),
             agents=lambda key, use_case: [{"agent_id": "a1", "name": "Agent", "model_key": key}],
         )
 
@@ -538,8 +563,9 @@ def test_a_start_that_cannot_fit_says_how_many_prompts_do(monkeypatch):
         raise UpgradeNoRoom(2, 3)
 
     monkeypatch.setattr(model_upgrades.ModelUpgrades, "start", no_room)
-    answer = fixture.person("ap-admin").post(PATH, {**START, "prompts": ["a", "b", "c", "a"]})
-    assert answer.status_code == 409 and '"fits": 2' in answer.json()["detail"]
+    with pytest.raises(UpgradeNoRoom) as caught:  # the app's handler turns it into the notice (next test)
+        fixture.person("ap-admin").post(PATH, {**START, "prompts": ["a", "b", "c", "a"]})
+    assert (caught.value.fits, caught.value.wanted) == (2, 3)
     assert list(pins) == ["a", "b", "c"]  # a prompt named twice is one
     assert pins["a"].dataset_version.startswith("digest:") and pins["a"].prompt_version == "3"
 
@@ -617,3 +643,11 @@ def test_a_start_that_loses_a_write_race_is_the_same_conflict_and_a_real_failure
     nobody = UpgradeStore(lambda sql: [], conflict, lambda t: f"c.m.{t}", DatabricksDialect())
     with pytest.raises(RuntimeError):  # no open upgrade of anybody's: it is a real failure and is shown as one
         nobody.create(mine, [])
+
+
+def test_the_no_room_notice_says_the_number_in_words_and_is_a_409_to_try_again():
+    from lighthouse_poc.api.errors import CATALOG
+
+    notice = CATALOG.classify(UpgradeNoRoom(2, 3))
+    assert (notice.code, notice.status, notice.retryable) == ("model_upgrade_no_room", 409, True)
+    assert "Only 2 of 3 prompts fit now" in notice.message and notice.action.startswith("Please")

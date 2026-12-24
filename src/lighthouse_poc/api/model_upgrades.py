@@ -14,8 +14,9 @@ organization's); the rules are in :mod:`lighthouse_poc.platform.model_upgrades`.
 
 from __future__ import annotations
 
-import json
 import logging
+import re
+import time
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi import Path as PathParam
 from fastapi.responses import JSONResponse
@@ -23,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ..access.errors import PromptNotShared
 from ..access.model import DEFAULT_ORG_ID
+from ..exceptions import LighthouseError
 from ..eval_config import records_digest
 from ..platform.model_admin import catalog_entries
 from ..platform.model_register.policy import ModelPolicy
@@ -30,18 +32,32 @@ from ..platform.model_upgrades import (
     CatalogFacts,
     Context,
     ModelUpgrades,
+    Now,
     Pin,
     UpgradeClosed,
     UpgradeConflict,
     UpgradeInvalid,
-    UpgradeNoRoom,
     UpgradeStore,
 )
 from .auth import refusal_notice
 from .job_routes import requester_of
+from .org_scope import scope_of
 from .model_dependents import model_dependents
 
 PAGE_SIZES = (10, 25, 50, 100)
+CURRENT_TTL = 30.0  # seconds a prompt's published version and golden set are kept for the page that polls
+_MISSING = re.compile(r"not[ _]found|does not exist|RESOURCE_DOES_NOT_EXIST|alias .*not (found|set)", re.I)
+
+
+def _missing(exc: BaseException) -> bool:
+    """Whether a registry failure says the version or alias is not there (an answer), as opposed to not answering."""
+    seen_, text = exc, []
+    while seen_ is not None and len(text) < 6:
+        text.append(str(seen_))
+        seen_ = seen_.__cause__ or seen_.__context__
+    return bool(_MISSING.search(" | ".join(text)))
+
+
 MIN_ID = PathParam(max_length=40, pattern=r"^[A-Za-z0-9_\-]+$")
 
 
@@ -68,7 +84,7 @@ def install_model_upgrades(app: FastAPI, services, log: logging.Logger) -> None:
             return services.job_service.room(requester, kind)
 
         def start(self, requester, payloads):
-            return [e.job.job_id for e in services.start_evaluations(requester, payloads)]
+            return [(e.job.job_id, e.created) for e in services.start_evaluations(requester, payloads)]
 
         def states(self, ids):
             return services.job_service.states(ids)
@@ -91,6 +107,18 @@ def install_model_upgrades(app: FastAPI, services, log: logging.Logger) -> None:
         except Exception:  # unreadable notices do not stop a read; a start asks again below
             return {}
 
+    def notices_now() -> dict:
+        """The notices read now, for a start: a read that fails stops it, so a model that ends is never chosen because its
+        notice could not be read (as MM1 does)."""
+        live = getattr(services.profile, "notices", None)
+        if live is None:
+            return {}
+        try:
+            return live.refresh(strict=True) or {}
+        except Exception as exc:
+            log.warning("model_notices_not_read", extra={"error_type": type(exc).__name__})
+            raise LighthouseError("The model notices could not be read, so nothing was started.") from exc
+
     def catalog() -> CatalogFacts:
         return CatalogFacts({e.key: (e.task, e.status, e.family) for e in catalog_entries(services.profile)})
 
@@ -98,18 +126,30 @@ def install_model_upgrades(app: FastAPI, services, log: logging.Logger) -> None:
         found = catalog().get(services.profile.default_judge_model or "")
         return found[2] if found else None
 
-    def current(prompt_name: str, dataset: str | None) -> tuple[str | None, str | None, int | None]:
-        """The published version, the golden set's digest and its number of cases as they are now (None where unread)."""
+    seen: dict[
+        tuple[str, str | None], tuple[float, Now]
+    ] = {}  # a page that is polled does not read the registry each time
+
+    def current(prompt_name: str, dataset: str | None) -> Now:
+        """The published version, the golden set's digest and its cases as they are now. What cannot be read is said so
+        (``readable`` False): it is not "unpublished" and not "the golden set changed"."""
+        key = (prompt_name, dataset)
+        found = seen.get(key)
+        if found is not None and time.monotonic() - found[0] < CURRENT_TTL:
+            return found[1]
         try:
-            version = services.registry_service.published_template(prompt_name)[0]
-        except Exception:
+            version: str | None = services.registry_service.published_template(prompt_name)[0]
+        except Exception as exc:
+            if not _missing(exc):
+                return Now(readable=False)
             version = None
         try:
             _, records = services.catalog.eval_records(prompt_name, dataset)
-            digest, cases = "digest:" + records_digest(records)[:8], len(records)
+            now = Now(version, "digest:" + records_digest(records)[:8], len(records))
         except Exception:
-            digest, cases = None, None
-        return version, digest, cases
+            now = Now(version, readable=False)
+        seen[key] = (time.monotonic(), now)
+        return now
 
     def agents_of(org_id: str):
         def read(model_key: str, use_case: str | None) -> list[dict]:
@@ -162,7 +202,9 @@ def install_model_upgrades(app: FastAPI, services, log: logging.Logger) -> None:
             raise not_found("prompt") from None  # another organization's prompt: no hint that it exists
         try:
             version = services.registry_service.published_template(prompt_name)[0]
-        except Exception:
+        except Exception as exc:
+            if not _missing(exc):
+                raise  # the registry did not answer: that is its own notice, not "nothing is published"
             raise UpgradeInvalid({"prompts": f"{_short(prompt_name)} has no published version to evaluate."}) from None
         dataset, cases = check(prompt_name, version, None, request)
         if not cases:
@@ -187,22 +229,12 @@ def install_model_upgrades(app: FastAPI, services, log: logging.Logger) -> None:
     def start(request: Request, body: UpgradeRequest):
         who, org_id = requester_of(request), org_of(request)
         names = list(dict.fromkeys(body.prompts))  # a prompt named twice is one
+        notices_now()  # strict read first: the rules below then ask the answer it just got
         try:
             pins = {name: pin_for(request, name) for name in names}
             upgrade, items = upgrades(org_id).start(who, org_id, body.model_key, body.replacement_key, pins)
         except UpgradeInvalid as exc:
             raise refused(exc) from None
-        except UpgradeNoRoom as exc:
-            raise HTTPException(
-                409,
-                json.dumps(
-                    {
-                        "message": f"Only {exc.fits} of {exc.wanted} prompts fit now: each takes two evaluations and "
-                        "evaluations of yours are still waiting. Start fewer prompts, or wait for them to run.",
-                        "fits": exc.fits,
-                    }
-                ),
-            ) from None
         _audit(request, org_id, upgrade.upgrade_id, f"started {body.model_key} -> {body.replacement_key}")
         return JSONResponse(
             {
@@ -232,6 +264,7 @@ def install_model_upgrades(app: FastAPI, services, log: logging.Logger) -> None:
         org_id = org_of(request)
         service_ = upgrades(org_id)
         rows, total = service_.listed(org_id, status, limit, offset)
+        counts = service_.counts(org_id, rows)  # the list does not know "outdated": the page of an upgrade does
         return {
             "upgrades": [
                 {
@@ -240,7 +273,7 @@ def install_model_upgrades(app: FastAPI, services, log: logging.Logger) -> None:
                     "replacement_key": u.replacement_key,
                     "status": u.status,
                     "started_at": u.started_at.isoformat() if u.started_at else None,
-                    "prompts": service_.counts(org_id, u),
+                    "prompts": counts[u.upgrade_id],
                 }
                 for u in rows
             ],
@@ -253,7 +286,7 @@ def install_model_upgrades(app: FastAPI, services, log: logging.Logger) -> None:
     def one(request: Request, upgrade_id: str = MIN_ID):
         org_id = org_of(request)
         try:
-            return _named(upgrades(org_id).read(org_id, upgrade_id), request)
+            return _shown(upgrades(org_id).read(org_id, upgrade_id), request)
         except Exception as exc:
             raise _http(exc) from None
 
@@ -271,7 +304,7 @@ def install_model_upgrades(app: FastAPI, services, log: logging.Logger) -> None:
         except Exception as exc:
             raise _http(exc) from None
         _audit(request, org_id, upgrade_id, f"evaluated again {_short(prompt)}")
-        return JSONResponse(_named(upgrades(org_id).read(org_id, upgrade_id), request), status_code=202)
+        return JSONResponse(_shown(upgrades(org_id).read(org_id, upgrade_id), request), status_code=202)
 
     @app.get("/api/platform/model-upgrades/{upgrade_id}/impact")
     def impact(request: Request, upgrade_id: str = MIN_ID):
@@ -299,6 +332,39 @@ def install_model_upgrades(app: FastAPI, services, log: logging.Logger) -> None:
         if isinstance(exc, UpgradeInvalid):
             return refused(exc)
         return exc
+
+    def _shown(answer: dict, request: Request) -> dict:
+        """What the person may see of the answer: the person who started it by name, and no prompt that is not shared with
+        them (ADR-043): the item stays, so the count is honest, but nothing names the prompt or leads to it."""
+        scope = scope_of(request)
+        if scope is not None:
+            answer = {
+                **answer,
+                "items": [
+                    item
+                    if scope.sees_prompt(item["prompt_name"])
+                    else {
+                        "prompt_hidden": True,
+                        "prompt_name": "",
+                        "prompt_version": None,
+                        "use_case_id": None,
+                        "state": item["state"],
+                        "dataset": None,
+                        "scorer_version": None,
+                        "judge_model_key": None,
+                        "baseline": None,
+                        "candidate": None,
+                        "cases": None,
+                        "decision": None,
+                        "agents": [],
+                        "unread": False,
+                        "can": {"evaluate": False, "decide": False, "switch": False, "rollback": False},
+                    }
+                    for item in answer["items"]
+                ],
+            }
+        answer["items"] = [{"prompt_hidden": False, **i} if "prompt_hidden" not in i else i for i in answer["items"]]
+        return _named(answer, request)
 
     def _named(shown: dict, request: Request) -> dict:
         """The person who started it, by display name (never an e-mail); the ID when the name cannot be found."""

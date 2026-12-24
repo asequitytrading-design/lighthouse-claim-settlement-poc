@@ -38,12 +38,24 @@ class Jobs(Protocol):
 
     def room(self, requester: Any, kind_name: str) -> tuple[int, int]: ...
 
-    def start(self, requester: Any, payloads: list[dict]) -> list[str]:
-        """One ``eval.run`` job per payload, all queued or none; their IDs in order."""
+    def start(self, requester: Any, payloads: list[dict]) -> list[tuple[str, bool]]:
+        """One ``eval.run`` job per payload, all queued or none: (job ID, whether this call created it) in order. An identical
+        evaluation that is already open is shared, not created again."""
 
     def states(self, job_ids: Sequence[str]) -> dict[str, Any]: ...
 
     def stop(self, job_id: str) -> None: ...
+
+
+@dataclass(frozen=True)
+class Now:
+    """What is current for a prompt and its golden set. ``readable`` is False when the registry or the dataset could not be
+    read: that is "cannot tell", never "no published version" or "the golden set changed"."""
+
+    published: str | None = None
+    digest: str | None = None
+    cases: int | None = None
+    readable: bool = True
 
 
 @dataclass(frozen=True)
@@ -56,8 +68,7 @@ class Context:
     offered: Callable[[str], bool]  # the register's rule (MG-D3), by mode
     judge_key: Callable[[], str | None]
     judge_family: Callable[[], str | None]
-    # prompt, dataset -> (published version, digest of the golden set, its number of cases) as they are now
-    current: Callable[[str, str | None], tuple[str | None, str | None, int | None]]
+    current: Callable[[str, str | None], Now]
     agents: Callable[[str, str | None], list[dict]]  # model key, use case -> agents that use it
 
 
@@ -102,7 +113,9 @@ class ModelUpgrades:
                 )
             self._room(requester, len(wanted))
             payloads = [p for name in wanted for p in self._payloads(name, pins[name], model_key, replacement_key)]
-            job_ids = self._jobs.start(requester, payloads)  # all or none
+            started = self._jobs.start(requester, payloads)  # all or none
+            job_ids = [job_id for job_id, _ in started]
+            created = [job_id for job_id, made in started if made]
             upgrade = Upgrade(
                 new_id(),
                 org_id,
@@ -130,10 +143,12 @@ class ModelUpgrades:
             try:
                 written = self._store.create(upgrade, items)
             except Exception:
-                self._stop_all(job_ids)
+                self._stop_all(
+                    created
+                )  # only what this start made: an evaluation of the person's own is not ours to stop
                 raise
             if not written:  # another start got there first: nothing of ours may keep running
-                self._stop_all(job_ids)
+                self._stop_all(created)
                 raise UpgradeConflict(
                     f"This organization already has an open upgrade of {model_key}. Finish or cancel it first."
                 )
@@ -188,8 +203,15 @@ class ModelUpgrades:
             raise UpgradeConflict("An evaluation of this prompt is still running.")
         with self._starting:
             self._room(requester, 1)
-            ids = self._jobs.start(requester, self._payloads(prompt, pin, upgrade.model_key, upgrade.replacement_key))
-            self._store.repin(upgrade_id, prompt, pin, ids[0], ids[1])
+            started = self._jobs.start(
+                requester, self._payloads(prompt, pin, upgrade.model_key, upgrade.replacement_key)
+            )
+            ids = [job_id for job_id, _ in started]
+            try:
+                self._store.repin(upgrade_id, prompt, pin, ids[0], ids[1])
+            except Exception:
+                self._stop_all([job_id for job_id, made in started if made])
+                raise
         self.logger.info(
             "model_upgrade_item_evaluated",
             extra={"upgrade_id": upgrade_id, "model_key": upgrade.model_key, "count": 1},
@@ -214,6 +236,10 @@ class ModelUpgrades:
             else "No evaluation is running."
         )
         impact.effects.append(f"{count(runs, 'finished run')} stay in Evaluations; nothing is deleted.")
+        if open_jobs:
+            impact.effects.append(
+                "An evaluation you started yourself with the very same request is shared with this upgrade and stops too."
+            )
         impact.effects.append(
             f"{upgrade.model_key} can be replaced again afterwards: a new upgrade of it may be started."
         )
@@ -241,12 +267,19 @@ class ModelUpgrades:
         return found
 
     def _sync(self, items: list[Item], jobs: Mapping[str, Any]) -> None:
-        """Run IDs of finished jobs are written to the items (the job's result is cleaned up after a while; the run stays)."""
+        """Run IDs of finished jobs are written to the items (the job's result is cleaned up after a while; the run stays).
+        Each is written only where the item still has that job and no run, so a read that began before *evaluate again*
+        cannot put an earlier run on the new pin."""
         for item in items:
             base = _run_of(jobs.get(item.baseline_job_id), None) if not item.baseline_run_id else None
             cand = _run_of(jobs.get(item.candidate_job_id), None) if not item.candidate_run_id else None
             if base or cand:
-                self._store.set_runs(item.upgrade_id, item.prompt_name, baseline=base, candidate=cand)
+                self._store.set_runs(
+                    item.upgrade_id,
+                    item.prompt_name,
+                    baseline=(item.baseline_job_id, base) if base and item.baseline_job_id else None,
+                    candidate=(item.candidate_job_id, cand) if cand and item.candidate_job_id else None,
+                )
 
     def read(self, org_id: str, upgrade_id: str, can_evaluate: bool = True) -> dict[str, Any]:
         """The answer of ``GET …/{id}`` (the shape the spec fixes)."""
@@ -261,10 +294,14 @@ class ModelUpgrades:
         shown = []
         for item in items:
             baseline, candidate = jobs.get(item.baseline_job_id), jobs.get(item.candidate_job_id)
-            published, digest, cases = ctx.current(item.prompt_name, item.dataset_name)
-            outdated = upgrade.status == OPEN and (
-                published != item.prompt_version
-                or (item.dataset_version is not None and digest != item.dataset_version)
+            now = ctx.current(item.prompt_name, item.dataset_name)
+            outdated = (
+                upgrade.status == OPEN
+                and now.readable  # what cannot be read is not a change
+                and (
+                    now.published != item.prompt_version
+                    or (item.dataset_version is not None and now.digest != item.dataset_version)
+                )
             )
             state = item_state(item, baseline, candidate, outdated)
             shown.append(
@@ -273,7 +310,8 @@ class ModelUpgrades:
                     "prompt_version": item.prompt_version,
                     "use_case_id": item.use_case_id,
                     "state": state,
-                    "dataset": {"name": item.dataset_name, "version": item.dataset_version, "cases": cases},
+                    "dataset": {"name": item.dataset_name, "version": item.dataset_version, "cases": now.cases},
+                    "unread": not now.readable,  # the registry or the golden set could not be read: outdated is not known
                     "scorer_version": item.scorer_version,
                     "judge_model_key": item.judge_model_key,
                     "baseline": _side(baseline, item.baseline_job_id, item.baseline_run_id),
@@ -306,15 +344,22 @@ class ModelUpgrades:
     def listed(self, org_id: str, status: str | None, limit: int, offset: int) -> tuple[list[Upgrade], int]:
         return self._store.listed(org_id, status, limit, offset)
 
-    def counts(self, org_id: str, upgrade: Upgrade) -> dict[str, int]:
-        """Prompts of an upgrade by state, for the list."""
-        _, items = self._found(org_id, upgrade.upgrade_id)
-        jobs = self._jobs.states([j for i in items for j in (i.baseline_job_id, i.candidate_job_id)])
-        out: dict[str, int] = {}
-        for item in items:
-            state = item_state(item, jobs.get(item.baseline_job_id), jobs.get(item.candidate_job_id), False)
-            out[state] = out.get(state, 0) + 1
-        return out
+    def counts(self, org_id: str, upgrades: list[Upgrade]) -> dict[str, dict[str, int]]:
+        """Prompts of each upgrade by state, for the list: the items of the whole page in one read and their jobs in
+        another. The list does not know *outdated* (that needs the registry and the golden set of every prompt); the page
+        of one upgrade does."""
+        items = self._store.items_of([u.upgrade_id for u in upgrades])
+        jobs = self._jobs.states(
+            [j for rows in items.values() for i in rows for j in (i.baseline_job_id, i.candidate_job_id)]
+        )
+        counts: dict[str, dict[str, int]] = {}
+        for upgrade in upgrades:
+            out: dict[str, int] = {}
+            for item in items.get(upgrade.upgrade_id, []):
+                state = item_state(item, jobs.get(item.baseline_job_id), jobs.get(item.candidate_job_id), False)
+                out[state] = out.get(state, 0) + 1
+            counts[upgrade.upgrade_id] = out
+        return counts
 
 
 def _pinned(pin: Pin) -> dict[str, Any]:

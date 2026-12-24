@@ -11,7 +11,7 @@ from .rules import (
     item_state,
     replacement_problems,
 )
-from .service import Context, ModelUpgrades
+from .service import Context, ModelUpgrades, Now
 from .store import UpgradeStore
 
 __all__ = [
@@ -19,6 +19,8 @@ __all__ = [
     "Context",
     "Item",
     "ModelUpgrades",
+    "Now",
+    "Now",
     "Pin",
     "Upgrade",
     "UpgradeClosed",
