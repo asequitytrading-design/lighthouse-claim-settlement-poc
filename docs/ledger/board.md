@@ -8,7 +8,7 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 (`python3 scripts/ledger.py archive`, `python3 scripts/ledger.py find <item>`). Phase 2-3 items of
 `docs/spec-workspace-v2.md` (B4-B9, B7a, D1, E1) were dropped with S1, S2, B1, B2, B10 on 2026-12-20 (X-60).
 
-**Next free:** ADR-061, revision 0049, ops revision ops_0004, coupling map 1.43.0 (claim them in the item's *Notes*).
+**Next free:** ADR-061, revision 0050, ops revision ops_0004, coupling map 1.44.0 (claim them in the item's *Notes*).
 
 | Item | What | Owner | Status | Branch | Updated | Notes | Priority | Area |
 |---|---|---|---|---|---|---|---|---|
@@ -51,7 +51,7 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 | X-98 | Library code no longer imports the CLI: `qualify_prompt_name` moves to `prompts.py`; an import contract keeps it so | Lead | done #253 | `refactor/x-98-design-cleanups` | 2026-12-24 | Design review 2026-12-23. `prompt_service.py`, `experiment_view.py`, `api/` | P2 | core, api |
 | X-99 | No reaching into private members across classes: public methods for `PersonMover`, a model's answer limit and the once-per-profile builder | Lead | done #253 | `refactor/x-98-design-cleanups` | 2026-12-24 | Design review 2026-12-23. `access/moves.py`, `gateway.capped`, `studio_jobs.Stoppable`, `ops_jobs._once` | P2 | core |
 | X-100 | Large web components split by view, data loading in hooks, fewer `any` types | Lead | open | – | 2026-12-24 | Design review 2026-12-23. `PromptRegistry.tsx`, `UseCases.tsx`, `AccessPages.tsx`; types in `api.ts`, `Evals.tsx`, `Dashboard.tsx` | P2 | web |
-| PF8 | Access store on Lakebase (sessions, principals, bindings, audit) | TL | open | – | 2026-12-23 | ADR-047; gate of PD-5 met on 2026-12-23 (numbers in the log entry of X-113): can start; claim the next free revision and coupling-map version when started (0036 and 1.24.0 are passed) | P0 | core |
+| PF8 | Access store on Lakebase (sessions, principals, bindings, audit) | TL | in review #PR | `feat/pf8-access-store-lakebase` | 2026-12-24 | ADR-047; gate of PD-5 met on 2026-12-23 (numbers in the log entry of X-113); claimed: revision 0049, coupling map 1.43.0 (0036 and 1.24.0 are passed) | P0 | core |
 | PF9 | Before/after benchmark on the client's workspace (probe, app service principal's query history) | Lead | open | – | 2026-12-20 | After PF0 in a hand-over zip; again after PF1-PF6; decides PF8 | P0 | docs |
 | Q3b | Worker on Databricks (follow-up of Q3, review of #177): bundle deployment of the worker, the hosting test on the enterprise workspace (ADR-048's open row), Databricks profiles switched to `ops_store.kind: lakebase`, and whether Lakebase's pooler passes NOTIFY (Q4) | Lead | done #183 | `feat/q3b-worker-databricks` | 2026-12-23 | After Q3 (#177); Databricks only with the Lead's OK; coupling map 1.37.0; hosting test passed on a Free Edition workspace (2026-12-23) | P1 | worker |
 | Q9 | Datasets and imports on the queue (upload, preview, golden adopt, people file, seed import) | Lead | done #199 | `feat/q9-datasets-queue` | 2026-12-22 | After Q3, Q5; ADR-052, coupling map 1.32.0 | P0 | api, worker |
