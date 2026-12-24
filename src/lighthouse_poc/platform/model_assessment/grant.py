@@ -10,8 +10,9 @@ by the job that runs it (and handed to the evaluations it starts through the env
 - the model is one of the two the assessment is about, and
 - the person calling is the one who started the assessment.
 
-Nothing else sets the variable: the API never does, so the model stays closed to every other entry point. The grant is never
-logged and never stored in plain text.
+Nothing else sets the variable: the API never does, so the model stays closed to every other entry point.
+Only its hash is kept on the assessment row; the secret itself travels in the payloads of the assessment's job and of the evaluations it starts, for the life of the job (no route shows a
+payload, and an evaluation's result leaves it out), and is never logged.
 """
 
 from __future__ import annotations

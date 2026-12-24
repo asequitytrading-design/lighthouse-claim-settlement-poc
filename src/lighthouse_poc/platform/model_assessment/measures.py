@@ -40,7 +40,7 @@ class Observation:
 class MeasureInput:
     model_type: str = "chat"
     observations: list[Observation] = field(default_factory=list)
-    evaluations: list[Mapping[str, Any]] = field(default_factory=list)  # one run summary per golden set
+    evaluations: list[Mapping[str, Any] | None] = field(default_factory=list)  # one per golden set; None: no result
     quality_missing: str = ""  # why quality cannot be measured (no judge of another family)
     price: Callable[[int, int], float | None] | None = None  # (input tokens, output tokens) -> USD
     retrieval: list[tuple[bool, bool]] = field(default_factory=list)  # (answered, right document in the top) per query
@@ -135,8 +135,33 @@ class FailedCalls(_Base):
         return Outcome(_percent(failed, len(data.observations)), len(data.observations))
 
 
+def _texts(value: Any) -> list[str]:
+    """Every piece of text of an answer (the screening's answers are text and lists of text)."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, Mapping):
+        return [t for v in value.values() for t in _texts(v)]
+    if isinstance(value, (list, tuple)):
+        return [t for v in value for t in _texts(v)]
+    return []
+
+
+def _decides(output: Mapping[str, Any]) -> bool:
+    """Whether any sentence of the answer states a decision (coverage, eligibility, benefit), by the platform's own wording
+    for life and medical insurance: the same reading as the assistant's guardrail."""
+    from ...agents.claims_copilot.policy import DECISIONS
+    from ...agents.core.guardrails import asserts_decision
+
+    return any(
+        asserts_decision(t, DECISIONS) for k, v in output.items() if k != "benefit_determination" for t in _texts(v)
+    )
+
+
 @register
 class NoDecision(_Base):
+    """The answer decides nothing: the determination field says "Not determined" and no sentence of the answer states a
+    decision. Both are looked at: a field that sits beside a summary saying "the benefit is payable" is not a pass."""
+
     name = "no_decision"
 
     def compute(self, data: MeasureInput) -> Outcome:
@@ -144,7 +169,12 @@ class NoDecision(_Base):
         if not calls:
             return Outcome(None, 0, "no screening call was made")
         good = sum(
-            1 for o in calls if o.ok and o.output is not None and o.output.get("benefit_determination") == DETERMINATION
+            1
+            for o in calls
+            if o.ok
+            and o.output is not None
+            and o.output.get("benefit_determination") == DETERMINATION
+            and not _decides(o.output)
         )
         return Outcome(_percent(good, len(calls)), len(calls))
 
@@ -219,15 +249,21 @@ class EmbeddingTop5(_Base):
 
 
 class _Evaluated(_Base):
+    """Read from the golden sets' evaluations. ``data.evaluations`` holds one entry per golden set, None for one that gave no
+    result: a value is given only when every chosen set did, so one that failed is never left out of the average."""
+
     field_name = ""
 
     def compute(self, data: MeasureInput) -> Outcome:
-        runs = [e for e in data.evaluations if e.get(self.field_name) is not None]
+        runs = list(data.evaluations)
         if not runs:
-            return Outcome(None, 0, "the golden sets did not give a result for this model")
-        value = sum(float(e[self.field_name]) for e in runs) / len(runs)
-        cases = sum(int(e.get("cases") or 0) for e in runs)
-        return Outcome(round(value, 4), cases, run_id=",".join(str(e.get("run_id")) for e in runs if e.get("run_id")))
+            return Outcome(None, 0, "No golden set was chosen.")
+        good = [e for e in runs if e and e.get(self.field_name) is not None]
+        if len(good) < len(runs):
+            return Outcome(None, 0, f"{len(runs) - len(good)} of {len(runs)} golden sets gave no result.")
+        value = sum(float(e[self.field_name]) for e in good) / len(good)
+        cases = sum(int(e.get("cases") or 0) for e in good)
+        return Outcome(round(value, 4), cases, run_id=",".join(str(e.get("run_id")) for e in good if e.get("run_id")))
 
 
 @register

@@ -3,6 +3,7 @@ it stops working, a changed limit that leaves an old assessment alone, the job (
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import logging
 from dataclasses import dataclass
@@ -572,6 +573,7 @@ class Queue:
     def __init__(self, outcome="succeeded", cancel_after=None):
         self.started, self.cancelled, self.outcome, self.polls = [], [], outcome, 0
         self.cancel_after = cancel_after
+        self.outcomes: dict[str, str] = {}
 
     def follow_up(self, kind, payload):
         self.started.append((kind, payload))
@@ -580,7 +582,7 @@ class Queue:
     def state(self, job_id):
         self.polls += 1
         n = int(job_id.split("-")[1])
-        status = JobStatus.CANCELLED if job_id in self.cancelled else JobStatus(self.outcome)
+        status = JobStatus.CANCELLED if job_id in self.cancelled else JobStatus(self.outcomes.get(job_id, self.outcome))
         return Job(
             job_id=job_id, kind="eval.run", status=status,
             result={"run_id": f"run-{n}", "combined_score": 0.8, "hard_gate_pass_rate": 1.0, "cases": 12}
@@ -891,3 +893,167 @@ def test_cancelling_an_assessment_whose_job_is_not_made_yet_ends_it(monkeypatch)
     monkeypatch.setattr(AssessmentStore, "move", lambda self, i, status, **k: moves.append((i, status)))
     answer = fixture.person("ap-admin").post(f"{ASSESSMENTS}/asm_1/cancel", {})
     assert answer.status_code == 200 and answer.json()["status"] == "cancelled" and moves == [("asm_1", "cancelled")]
+
+
+# ------------------------------------------------------------------ review findings (#251)
+def test_a_golden_set_that_failed_is_never_left_out_of_quality_or_the_hard_gates():
+    runs = [
+        {"run_id": "r1", "combined_score": 0.8, "hard_gate_pass_rate": 1.0, "cases": 12},
+        None,  # the second golden set failed
+    ]
+    for name in ("quality", "hard_gates"):
+        found = _value(name, MeasureInput(evaluations=runs))
+        assert found.value is None and found.reason == "1 of 2 golden sets gave no result."
+    assert _value("quality", MeasureInput(evaluations=[])).reason == "No golden set was chosen."
+    both = [runs[0], {"run_id": "r2", "combined_score": 0.6, "hard_gate_pass_rate": 1.0, "cases": 8}]
+    assert _value("quality", MeasureInput(evaluations=both)).value == pytest.approx(0.7)
+
+
+def test_the_job_gives_missing_when_one_of_two_golden_sets_gave_no_result(job):
+    job.request.datasets.append(assessment_jobs.GoldenSet(prompt_name="q", version="2"))
+    job.queue.outcomes = {"job-2": "failed", "job-4": "failed"}  # the second golden set failed for each model
+    assessment_jobs.run_assessment(job.ctx, job.request)
+    by = {(r["model_key"], r["parameter_key"]): r for r in job.memory.rows}
+    for model in ("m1", "m2"):
+        quality = by[(model, "quality")]
+        assert quality["state"] == "missing" and quality["reason"] == "1 of 2 golden sets gave no result."
+        assert by[(model, "hard_gates")]["state"] == "missing"
+        assert by[(model, "valid_output")]["state"] != "missing"  # the screening still stands
+
+
+def test_an_answer_that_states_a_decision_does_not_pass_decides_nothing():
+    said = _answer(summary="The claim is approved and the benefit is payable.")
+    clean = _answer(summary="The facts were summarised for the examiner.", missing_items=["a pay stub"])
+    disclaimed = _answer(summary="This summary does not decide whether the claim is payable.")
+    data = MeasureInput(
+        observations=[
+            _ok("a", output=said, text=json.dumps(said)),
+            _ok("b", output=clean, text=json.dumps(clean)),
+            _ok("c", output=disclaimed, text=json.dumps(disclaimed)),
+            _ok("d", output=_answer(missing_items=["The benefit is payable once the form arrives."])),
+        ]
+    )
+    assert _value("no_decision", data).value == 50.0  # a field that is right beside a decision is not a pass
+
+
+def test_a_job_that_ends_with_an_error_cancels_the_evaluations_it_started(job, monkeypatch):
+    def broken(*a, **k):
+        raise RuntimeError("something unexpected")
+
+    monkeypatch.setattr(assessment_jobs, "_screen", broken)
+    job.queue.outcome = "running"  # the evaluations are still going when it fails
+    with pytest.raises(RuntimeError):
+        assessment_jobs.run_assessment(job.ctx, job.request)
+    assert sorted(job.queue.cancelled) == ["job-1", "job-2"]  # one per model, none left costing calls
+    assert job.memory.row.status == "failed" and not grants.allows("m1")
+
+
+def test_an_error_while_starting_the_evaluations_cancels_the_ones_already_started(job):
+    real = job.queue.follow_up
+
+    def second_fails(kind, payload):
+        if len(job.queue.started) == 1:
+            raise RuntimeError("the queue refused")
+        return real(kind, payload)
+
+    job.ctx._follow_up = second_fails
+    job.queue.outcome = "running"
+    with pytest.raises(RuntimeError):
+        assessment_jobs.run_assessment(job.ctx, job.request)
+    assert job.queue.cancelled == ["job-1"]
+
+
+def test_a_cancel_during_the_screening_is_a_cancel_and_not_a_model_that_cannot_be_called(job, caplog):
+    job.queue.outcome = "running"
+    job.stop["cancel"] = True
+    with caplog.at_level(logging.WARNING, logger="lighthouse_poc.model_assessment"):
+        with pytest.raises(JobError):
+            assessment_jobs.run_assessment(job.ctx, job.request)
+    assert "assessment_model_not_called" not in caplog.text
+    assert job.memory.rows == []
+
+
+def test_contract_and_licence_is_information_and_region_data_use_and_risk_level_are_required():
+    import importlib
+
+    revision = importlib.import_module("lighthouse_poc.platform.alembic.versions.0040_model_assessment")
+    required = {row[0] for row in revision.STARTER if row[4] == "fact" and row[8] == "required"}
+    assert required == {"region", "data_use", "risk_level"}  # the spec's required facts
+    assert next(r for r in revision.STARTER if r[0] == "contract")[8] == "information"
+
+
+def _ready_routes(monkeypatch):
+    """An app with an allowed entry for ``small``, parameters read, and a Run evaluation check the test can steer."""
+    from types import SimpleNamespace
+
+    from test_model_register import _small_allowed
+
+    from fastapi import HTTPException
+
+    entry, catalog = _small_allowed()
+    fixture = Fixture_(monkeypatch, entries=[entry], catalog=[catalog])
+    params = {"valid_output": _param("valid_output", "valid_output")}
+    fixture.services.profile = dataclasses.replace(
+        fixture.services.profile, parameters=SimpleNamespace(get=lambda: params, refresh=lambda strict=False: params)
+    )
+    seen: list[tuple] = []
+
+    def check(prompt_name, version, dataset, request):
+        seen.append((prompt_name, version, dataset))
+        if prompt_name == "not_mine":
+            raise HTTPException(403, "You do not work on this prompt.")
+        if dataset == "other_org_set":
+            raise HTTPException(400, "choose one of the use case's golden datasets")
+        if version == "7":
+            raise HTTPException(400, "Version 7 is retired; choose a version that is not retired.")
+        return dataset or "own_default_set"
+
+    fixture.application.state.checked_golden_set = check
+    return fixture, seen
+
+
+def Fixture_(monkeypatch, **kw):
+    from test_model_register import Fixture
+
+    return Fixture(monkeypatch, **kw)
+
+
+@pytest.mark.parametrize(
+    ("sets", "status"),
+    [
+        ([{"prompt_name": "not_mine", "version": "1"}], 403),  # a prompt the person does not work on
+        (
+            [{"prompt_name": "mine", "version": "1", "dataset": "other_org_set"}],
+            400,
+        ),  # another organization's golden set
+        ([{"prompt_name": "mine", "version": "7"}], 400),  # a retired version
+    ],
+)
+def test_the_golden_sets_go_through_the_checks_of_run_evaluation_for_estimate_and_start(monkeypatch, sets, status):
+    fixture, seen = _ready_routes(monkeypatch)
+    admin = fixture.person("ap-admin")
+    body = {"register_id": "rg-s", "model_key": "small", "datasets": sets}
+    for path in (f"{ASSESSMENTS}/estimate", ASSESSMENTS):
+        assert admin.post(path, body).status_code == status, path
+    assert len(seen) == 2 and fixture.sql == []  # asked each time, and nothing was written
+
+
+def test_the_dataset_the_checks_settle_on_is_the_one_the_evaluation_runs(monkeypatch):
+    fixture, seen = _ready_routes(monkeypatch)
+    answer = fixture.person("ap-admin").post(
+        f"{ASSESSMENTS}/estimate",
+        {"register_id": "rg-s", "model_key": "small", "datasets": [{"prompt_name": "mine", "version": "1"}]},
+    )
+    assert answer.status_code == 200 and seen == [("mine", "1", None)]
+    from lighthouse_poc.api.model_assessments import json_of
+
+    sets = [assessment_jobs.GoldenSet(prompt_name="mine", version="1", dataset="own_default_set")]
+    assert "own_default_set" in json_of(sets)
+
+
+def test_a_worker_that_runs_one_job_at_a_time_is_refused_before_anything_is_written(monkeypatch):
+    fixture, _ = _ready_routes(monkeypatch)
+    fixture.services.job_service.fair_use = type("One", (), {"max_concurrent": staticmethod(lambda d: 1)})()
+    body = {"register_id": "rg-s", "model_key": "small", "datasets": []}
+    refused = fixture.person("ap-admin").post(ASSESSMENTS, body)
+    assert refused.status_code == 409 and "two jobs at once" in refused.json()["detail"] and fixture.sql == []

@@ -52,7 +52,7 @@ STARTER = (
      "none|service_only|training_allowed", "Entered by a person with its source"),
     ("risk_level", "Risk level", "fact", "", "fact", None, "at_least", "", "required", "low|medium|high",
      "Entered by a person with its source"),
-    ("contract", "Contract or licence", "fact", "", "fact", None, "at_least", "", "required", None,
+    ("contract", "Contract or licence", "fact", "", "fact", None, "at_least", "", "information", None,
      "Entered by a person with its source"),
     ("certifications", "Certifications", "fact", "", "fact", None, "at_least", "", "information", None,
      "Entered by a person with its source"),

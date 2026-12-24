@@ -153,13 +153,21 @@ def _assess(ctx: JobContext, request: ModelAssess, store: AssessmentStore) -> di
     entries = {e.key: e for e in _catalog(ctx.profile)}
     problem = judge_problem(ctx.profile, models, request.judge_key)
     screening = load_screening()
-    started_evals = _start_evaluations(ctx, request, models, entries, problem)
+    started_evals: dict[str, list[str]] = {}
     observed: dict[str, MeasureInput] = {}
-    for number, key in enumerate(models):
-        observed[key] = _screen(ctx, key, entries.get(key), screening, number, len(models))
-    _wait(ctx, started_evals)
+    try:
+        _start_evaluations(ctx, request, models, entries, problem, started_evals)
+        for number, key in enumerate(models):
+            observed[key] = _screen(ctx, key, entries.get(key), screening, number, len(models))
+        _wait(ctx, started_evals)
+    except BaseException:  # whatever ended it: the evaluations it started cost calls for nothing now
+        for job_id in [j for ids in started_evals.values() for j in ids]:
+            found = ctx.job_state(job_id)
+            if found is None or found.status.open:  # one already cancelled (by _wait) or ended is left alone
+                ctx.cancel_job(job_id)
+        raise
     for key, data in observed.items():
-        data.evaluations = [r for r in _summaries(ctx, started_evals.get(key, [])) if r]
+        data.evaluations = _summaries(ctx, started_evals.get(key, []), len(request.datasets))
         data.quality_missing = problem
     existing = {
         (r["model_key"], r["parameter_key"]) for r in store.results(request.assessment_id) if r.get("entered_by")
@@ -252,6 +260,8 @@ def _screen(ctx: JobContext, key: str, entry: Any, screening: Screening, number:
                 client = chat_model(ctx.profile, key, ctx.logger)
                 data.observations = run_chat(screening, client.complete_messages, stop, step)
                 data.price = lambda i, o: price(key, i, o)
+        except JobError:  # the job's own stop (a cancel, a stopping worker) is not a model that cannot be called
+            raise
         except (
             ConfigurationError,
             LighthouseError,
@@ -262,10 +272,10 @@ def _screen(ctx: JobContext, key: str, entry: Any, screening: Screening, number:
 
 # ------------------------------------------------------------------ the evaluations
 def _start_evaluations(
-    ctx: JobContext, request: ModelAssess, models: list[str], entries: dict, problem: str
-) -> dict[str, list[str]]:
-    """One ``eval.run`` per golden set and chat model, each carrying the grant; judges only with a judge of another family."""
-    started: dict[str, list[str]] = {}
+    ctx: JobContext, request: ModelAssess, models: list[str], entries: dict, problem: str, started: dict[str, list[str]]
+) -> None:
+    """One ``eval.run`` per golden set and chat model, each carrying the grant; judges only with a judge of another family.
+    The IDs go into ``started`` as they are made, so a failure half way leaves the caller what to cancel."""
     for key in models:
         if _embeds(entries.get(key)) or (entries.get(key) is not None and entries[key].task != "chat"):
             continue
@@ -282,7 +292,6 @@ def _start_evaluations(
             job_id = ctx.follow_up("eval.run", {k: v for k, v in payload.items() if v is not None})
             if job_id:
                 started.setdefault(key, []).append(job_id)
-    return started
 
 
 def _wait(ctx: JobContext, started: dict[str, list[str]], poll: Callable[[float], None] = time.sleep) -> None:
@@ -303,7 +312,8 @@ def _wait(ctx: JobContext, started: dict[str, list[str]], poll: Callable[[float]
             poll(POLL_S)
 
 
-def _summaries(ctx: JobContext, job_ids: list[str]) -> list[dict | None]:
+def _summaries(ctx: JobContext, job_ids: list[str], expected: int) -> list[dict | None]:
+    """One entry per chosen golden set: its summary, or None for one that failed, was cancelled or was never started."""
     out: list[dict | None] = []
     for job_id in job_ids:
         job = ctx.job_state(job_id)
@@ -311,7 +321,7 @@ def _summaries(ctx: JobContext, job_ids: list[str]) -> list[dict | None]:
         out.append(
             {k: job.result.get(k) for k in ("run_id", "combined_score", "hard_gate_pass_rate", "cases")} if ok else None
         )
-    return out
+    return out + [None] * max(0, expected - len(out))
 
 
 def assessed_view(result: dict) -> dict:

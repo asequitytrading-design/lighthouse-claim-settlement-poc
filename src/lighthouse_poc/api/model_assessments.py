@@ -179,11 +179,21 @@ def install_model_assessments(app: FastAPI, services, log: logging.Logger) -> No
             raise HTTPException(422, {"message": "Some fields need attention. Nothing was started.", "fields": errors})
         return [k for k in (model, compare) if k]
 
+    def golden_sets(request: Request, sets: list[GoldenSet]) -> list[GoldenSet]:
+        """The chosen golden sets, through the same checks as Run evaluation (the prompt is the person's to work on, not
+        retired, with a spec and a dataset of the use case and the organization that fits it); the dataset it settles on is
+        the one the evaluation runs."""
+        check = getattr(app.state, "checked_golden_set", None)
+        if check is None:
+            raise HTTPException(409, "Evaluations are not available here, so no golden set can be chosen.")
+        return [g.model_copy(update={"dataset": check(g.prompt_name, g.version, g.dataset, request)}) for g in sets]
+
     @app.post("/api/platform/model-assessments/estimate")
     def estimate(request: Request, body: dict = Body(...)):
         require_for_all(request, ASSESS)
         reg_id, model, compare, judge, sets = asked(body)
         models = checked_models(reg_id, model, compare)
+        sets = golden_sets(request, sets)
         shown = plan(services.profile, models, sets)
         problem = judge_problem(services.profile, models, judge)
         return {**shown, "models": models, "quality_note": problem or None}
@@ -194,11 +204,19 @@ def install_model_assessments(app: FastAPI, services, log: logging.Logger) -> No
         reg_id, model, compare, judge, sets = asked(body)
         current()
         models = checked_models(reg_id, model, compare)
+        sets = golden_sets(request, sets)
         db = store()
         who = requester_of(request)
         shown = plan(services.profile, models, sets)
         assessment_id = "asm_" + uuid.uuid4().hex[:12]
         grant = new_grant(assessment_id)
+        slots = services.job_service.fair_use.max_concurrent(getattr(services.profile.worker, "max_concurrent", 8))
+        if slots < 2:  # the assessment waits for its evaluations: with one slot they could never start
+            raise HTTPException(
+                409,
+                "An assessment needs a worker that runs at least two jobs at once, because it waits for the evaluations "
+                "it starts. Raise 'jobs at once' for the worker (Job limits) and start it again.",
+            )
         with starting:
             around = db.listed(register_id=reg_id, limit=50)[0]
             reconcile(around)  # one whose job ended no longer stands in the way
