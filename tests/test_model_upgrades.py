@@ -543,10 +543,10 @@ def test_every_refusal_of_an_upgrade_is_a_catalogued_notice_with_one_next_step()
     from lighthouse_poc.api.errors import CATALOG
 
     for exc, code, status in (
-        (UpgradeConflict("an open upgrade of medium"), "model_upgrade_conflict", 409),
-        (UpgradeClosed("This upgrade is cancelled."), "model_upgrade_closed", 409),
+        (UpgradeConflict("zz-raw-text of an open upgrade"), "model_upgrade_conflict", 409),
+        (UpgradeClosed("zz-raw-text: closed"), "model_upgrade_closed", 409),
     ):
         notice = CATALOG.classify(exc)
         assert (notice.code, notice.status) == (code, status)
-        assert "medium" not in notice.message and "cancelled" not in notice.message  # never the raw exception text
+        assert "zz-raw-text" not in notice.message  # never the raw exception text
         assert notice.action.startswith("Please")
