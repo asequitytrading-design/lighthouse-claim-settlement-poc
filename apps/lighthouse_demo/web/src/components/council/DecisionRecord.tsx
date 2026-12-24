@@ -1,5 +1,6 @@
 // A printable summary of one decision for the council's records (MM11): who decided what, why and when, on which entry.
 // Only the record is printed (the print rule in index.css hides the rest of the page).
+import { createPortal } from "react-dom";
 import { Printer } from "lucide-react";
 import { fmt, RegisterDecision, RegisterEntry } from "../../api";
 import { PRODUCT } from "../../brand";
@@ -38,17 +39,28 @@ export function DecisionRecord({ entry, decision, onClose }: { entry: RegisterEn
         </>
       }
     >
-      <div className="print-record text-sm">
-        <h2 className="hidden print:block text-base font-semibold mb-2">{PRODUCT}: decision of the model council</h2>
-        <dl className="grid grid-cols-[10rem_1fr] gap-x-4 gap-y-1.5">
-          {rows.map(([k, v]) => (
-            <div key={k} className="contents">
-              <dt className="text-muted">{k}</dt>
-              <dd className="whitespace-pre-wrap break-words">{v}</dd>
-            </div>
-          ))}
-        </dl>
-      </div>
+      <Fields rows={rows} />
+      {createPortal(
+        <div className="print-record hidden text-sm">
+          <h1 className="text-base font-semibold mb-1">{PRODUCT}: decision of the model council</h1>
+          <p className="mb-3">{`${entry.provider} ${entry.model} ${entry.versions}`.trim()}</p>
+          <Fields rows={rows} />
+        </div>,
+        document.body,
+      )}
     </Modal>
+  );
+}
+
+function Fields({ rows }: { rows: [string, string][] }) {
+  return (
+    <dl className="grid grid-cols-[10rem_1fr] gap-x-4 gap-y-1.5 text-sm">
+      {rows.map(([k, v]) => (
+        <div key={k} className="contents">
+          <dt className="text-muted">{k}</dt>
+          <dd className="whitespace-pre-wrap break-words">{v}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }

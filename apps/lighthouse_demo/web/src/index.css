@@ -167,19 +167,13 @@ textarea::placeholder {
     transition-duration: 0.01ms !important;
   }
 }
-/* A printed council record (MM11): only the record, on plain paper. */
+/* A printed council record (MM11): only the record, on plain paper. The record is a copy placed straight under <body>. */
 @media print {
-  body * {
-    visibility: hidden;
-  }
-  .print-record,
-  .print-record * {
-    visibility: visible;
+  body > :not(.print-record) {
+    display: none !important;
   }
   .print-record {
-    position: absolute;
-    inset: 0 auto auto 0;
-    width: 100%;
+    display: block !important;
     padding: 1.5rem;
   }
 }

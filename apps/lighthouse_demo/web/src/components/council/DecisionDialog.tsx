@@ -116,7 +116,8 @@ export function DecisionDialog({
               <label key={c} className="flex items-start gap-2">
                 <input type="radio" name="decision" value={c} checked={choice === c} onChange={() => setChoice(c)} className="mt-1" />
                 <span>
-                  <span className="font-medium">{LABEL[c]}</span> <span className="text-muted">: {HELP[c]}</span>
+                  <span className="font-medium">{LABEL[c]}</span>
+                  <span className="text-muted">, {HELP[c]}</span>
                 </span>
               </label>
             ))}
