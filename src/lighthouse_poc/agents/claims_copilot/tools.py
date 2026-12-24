@@ -12,9 +12,45 @@ from typing import Any
 
 from ...config import Profile, workspace_host
 from ...exceptions import ConfigurationError
-from ..core.tools import Tool
-from ..tools.databricks_tools import ClaimCaseTool, GuidanceSearchTool, PortfolioTool
+from ..core.tools import Tool, ToolSpec
+from ..tools.databricks_tools import GuidanceSearchTool, PortfolioTool, RecordTool
 from ..tools.providers import DatabricksManagedMcp, tool_provider_for
+
+
+# what the model reads about each tool: the claims wording lives with the claims agent (X-112)
+CASE_SPEC = ToolSpec(
+    "get_claim_case",
+    "Fetch one synthetic claim case file by case ID (e.g. CSET-LTD-002): product line, status, "
+    "dates, a short summary and every document with its status (received, missing, "
+    "conflicting). Use it before saying anything about a specific claim.",
+    {
+        "type": "object",
+        "properties": {"case_id": {"type": "string", "description": "Claim case ID, e.g. CSET-LTD-002"}},
+        "required": ["case_id"],
+    },
+)
+GUIDANCE_SPEC = ToolSpec(
+    "search_guidance",
+    "Search the claims examiner guidance (evidence checklists per product, handoff format). "
+    "Returns passages with their source document; returns nothing when the guidance does "
+    "not cover the question.",
+    {
+        "type": "object",
+        "properties": {"query": {"type": "string", "description": "What to look up, in plain words"}},
+        "required": ["query"],
+    },
+)
+PORTFOLIO_SPEC = ToolSpec(
+    "ask_portfolio",
+    "Answer aggregate questions across all synthetic claims (counts, lists, statuses, missing "
+    "documents by product) by asking the claims Genie space, which writes and runs SQL on "
+    "Unity Catalog. Not for a single claim's details (use get_claim_case).",
+    {
+        "type": "object",
+        "properties": {"question": {"type": "string", "description": "The aggregate question"}},
+        "required": ["question"],
+    },
+)
 
 
 def _answerer(profile: Profile, logger: logging.Logger):
@@ -75,12 +111,15 @@ def build_tools(
     tools: dict[str, Tool] = {}
     claims = provider.endpoint("get_claim_case")
     if claims:
-        tools["get_claim_case"] = ClaimCaseTool(claims.client(auth, logger, http=http))
+        tools["get_claim_case"] = RecordTool(
+            claims.client(auth, logger, http=http), CASE_SPEC, key="case_id", label="case ID", noun="case"
+        )
     guidance = provider.endpoint("search_guidance")
     if guidance:
         tools["search_guidance"] = GuidanceSearchTool(
             guidance.client(auth, logger, http=http),
             embedder,
+            GUIDANCE_SPEC,
             answerer=(answerer if answerer is not None else _answerer(profile, logger)) if grounding else None,
             cache=cache,
             cache_threshold=cache_threshold,
@@ -90,7 +129,7 @@ def build_tools(
         )
     sql = provider.endpoint("ask_portfolio") if portfolio else None
     if sql:
-        tools["ask_portfolio"] = PortfolioTool(sql.client(auth, logger, http=http))
+        tools["ask_portfolio"] = PortfolioTool(sql.client(auth, logger, http=http), PORTFOLIO_SPEC)
     elif portfolio:
         reason = (
             f"no Genie space '{space_title(names)}': run lighthouse platform genie ensure"

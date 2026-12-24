@@ -102,10 +102,11 @@ def test_memory_cache_hits_only_similar_questions_in_the_namespace():
 
 def test_guidance_search_serves_repeated_questions_from_the_cache():
     from tests.test_claims_copilot_tools import _Embedder, _vs
+    from lighthouse_poc.agents.claims_copilot.tools import GUIDANCE_SPEC
     from lighthouse_poc.agents.tools.databricks_tools import GuidanceSearchTool
 
     cache = MemorySemanticCache()
-    tool = GuidanceSearchTool(_vs([0.7]), _Embedder(), cache=cache, cache_namespace="guidance:test")
+    tool = GuidanceSearchTool(_vs([0.7]), _Embedder(), GUIDANCE_SPEC, cache=cache, cache_namespace="guidance:test")
     first = tool.run({"query": "police report missing"})
     second = tool.run({"query": "police report missing"})
     assert first.status == second.status == "ok" and "cache" not in first.data

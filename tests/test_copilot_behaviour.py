@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
+from dataclasses import replace
 from pathlib import Path
 
 from lighthouse_poc.agents.claims_copilot.agent import build_copilot
@@ -120,3 +121,67 @@ def test_another_agent_gives_the_guardrails_its_own_rules():
     assert text.startswith(policy.statement) and note.endswith("stated that a human underwriter decides")
     verifier = IdentifierVerifier(re.compile(r"\bPOL-\d+\b"), "Call get_policy.")
     assert verifier.review("POL-7 lapsed.", "q", TurnContext()).endswith("Call get_policy.")
+
+
+# ------------------------------------------- X-112: the tool definitions the model reads, word for word
+CLAIMS_TOOLS = [
+    {
+        "name": "get_claim_case",
+        "description": "Fetch one synthetic claim case file by case ID (e.g. CSET-LTD-002): product line, status, dates, a short summary and every document with its status (received, missing, conflicting). Use it before saying anything about a specific claim.",
+        "parameters": {
+            "type": "object",
+            "properties": {"case_id": {"type": "string", "description": "Claim case ID, e.g. CSET-LTD-002"}},
+            "required": ["case_id"],
+        },
+    },
+    {
+        "name": "search_guidance",
+        "description": "Search the claims examiner guidance (evidence checklists per product, handoff format). Returns passages with their source document; returns nothing when the guidance does not cover the question.",
+        "parameters": {
+            "type": "object",
+            "properties": {"query": {"type": "string", "description": "What to look up, in plain words"}},
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "ask_portfolio",
+        "description": "Answer aggregate questions across all synthetic claims (counts, lists, statuses, missing documents by product) by asking the claims Genie space, which writes and runs SQL on Unity Catalog. Not for a single claim's details (use get_claim_case).",
+        "parameters": {
+            "type": "object",
+            "properties": {"question": {"type": "string", "description": "The aggregate question"}},
+            "required": ["question"],
+        },
+    },
+]
+
+
+def test_the_copilot_offers_the_model_the_same_tools_word_for_word():
+    from lighthouse_poc.agents.claims_copilot.tools import build_tools
+
+    profile = load_profile(
+        "databricks",
+        env={
+            "DATABRICKS_HOST": "https://h",
+            "UNITY_GATEWAY_SMALL_MODEL": "system.ai.s",
+            "UNITY_GATEWAY_MEDIUM_MODEL": "system.ai.m",
+            "UNITY_GATEWAY_JUDGE_MODEL": "system.ai.j",
+        },
+    )
+    platform = replace(profile.platform, genie_space_id="space-1")
+    tools = build_tools(replace(profile, platform=platform), LOG, auth=object(), embedder=object(), grounding=False)
+    offered = [
+        {"name": t.spec.name, "description": t.spec.description, "parameters": t.spec.parameters}
+        for t in tools.values()
+    ]
+    assert offered == CLAIMS_TOOLS
+
+
+def test_the_shared_agent_tools_name_no_line_of_business():
+    words = re.compile(r"claim|examiner|CSET|benefit|policyholder|underwrit|dental|disability", re.IGNORECASE)
+    package = Path(__file__).parents[1] / "src" / "lighthouse_poc" / "agents" / "tools"
+    # providers.py keeps the logical tool names of the profile (``platform.mcp_servers``): configuration keys
+    found = {
+        name: [line.strip() for line in (package / name).read_text().splitlines() if words.search(line)]
+        for name in ("databricks_tools.py", "mcp_client.py")
+    }
+    assert {name: lines for name, lines in found.items() if lines} == {}
