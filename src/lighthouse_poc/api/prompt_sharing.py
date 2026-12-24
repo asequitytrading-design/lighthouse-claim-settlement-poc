@@ -62,7 +62,9 @@ class PromptCloner:
         keep = ("inputs", "expectations", "tags")
         try:
             return [
-                {k: r[k] for k in keep if r.get(k)} for r in self.services.known_records(short(name)) if r.get("inputs")
+                {k: r[k] for k in keep if r.get(k)}
+                for r in self.services.playgrounds.known_records(short(name))
+                if r.get("inputs")
             ]
         except ConfigurationError:  # a prompt without a use case has no records
             return []

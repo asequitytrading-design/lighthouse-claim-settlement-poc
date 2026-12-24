@@ -491,18 +491,18 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         unknown = [m for m in body.models if m not in services.offered_models]
         if unknown:
             raise HTTPException(400, f"unknown models: {unknown}")
-        started = services.start_playground(requester_of(request), body.models, body.prompt, body.system)
+        started = services.playgrounds.start_playground(requester_of(request), body.models, body.prompt, body.system)
         return JSONResponse(job_started(services, started), 202)
 
     @app.get("/api/playground/history")
     def playground_history(request: Request, limit: int = 10, offset: int = 0):
         """The signed-in person's own runs, newest first, without text (Q7)."""
-        return services.playground_history(requester_of(request), limit, offset)
+        return services.playgrounds.playground_history(requester_of(request), limit, offset)
 
     @app.get("/api/playground/history/{job_id}")
     def playground_history_item(job_id: str, request: Request):
         """One of the person's own runs with what the models answered; anyone else's is not found (Q7)."""
-        return services.playground_item(requester_of(request), job_id)
+        return services.playgrounds.playground_item(requester_of(request), job_id)
 
     @app.get("/api/usage/summary")
     def usage_summary(request: Request, hours: int = 24, use_case: str | None = None, org_id: str | None = None):
@@ -1337,7 +1337,7 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     @app.get("/api/playground/cases")
     def playground_cases(request: Request, prompt_name: str | None = None):
         _own_prompt(prompt_name, request)
-        cases = _registry_call(lambda: services.cases(prompt_name))
+        cases = _registry_call(lambda: services.playgrounds.cases(prompt_name))
         return {
             "cases": [
                 {
@@ -1516,7 +1516,7 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         if body.model not in services.offered_models:
             raise HTTPException(400, f"unknown model: {body.model}")
         started = _registry_call(
-            lambda: services.start_playground_prompt(
+            lambda: services.playgrounds.start_playground_prompt(
                 requester_of(request),
                 body.model,
                 body.prompt_name,
