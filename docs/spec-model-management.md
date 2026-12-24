@@ -1,6 +1,6 @@
 # Spec: Model management: approve, use and replace models (MM)
 
-**Status:** planned 2026-12-23 (product owner: the Lead); **MM1 built (#223)**; **MM8 built locally 2026-12-23 (#232)**; **MM2 built (#225)**; **MM13 built (#257)**; **MM10 built (#251)**; **MM9 built locally 2026-12-24 (#268)**; **MM3 built 2026-12-24 (#262)**. **Part A** adds what comes before a model is used: a register of
+**Status:** planned 2026-12-23 (product owner: the Lead); **MM1 built (#223)**; **MM8 built locally 2026-12-23 (#232)**; **MM2 built (#225)**; **MM13 built (#257)**; **MM10 built (#251)**; **MM9 built locally 2026-12-24 (#268)**; **MM3 built 2026-12-24 (#262)**; **MM5 built 2026-12-24 (#271)**. **Part A** adds what comes before a model is used: a register of
 allowed models, CSV import, an assessment and the decision of a model council. **Part B** makes the preview *Model
 Management → Upgrade readiness* (X-4, sample data) real. Builds on ADR-041 (models edited in the Catalog), ADR-009
 (evidence-bound approval), ADR-037 (retire, `/impact`) and the background jobs (`docs/spec-async-jobs.md`). Order, waves and
@@ -497,11 +497,28 @@ The upgrade is `done` when every item is switched or rejected.
 
 **Tests:** rejecting a model leaves the prompt's own decision and `@champion` as they were, and the prompt can still be
 published; self-approval blocked and allowed; a reviewer without `agent.edit` decides but cannot switch; an agent changed
-after the evaluation; a failed write changes no agent; two people switching at once; chat answers with the new model after
-the switch and with the old one after the rollback (needs X-89, on the local stack).
+after the evaluation; a failed write changes no agent; two people switching at once.
 
-**Done when:** on the local stack an agent's chat really moves to the replacement after approval and switch, and back
-after rollback, and the audit shows who decided, switched and rolled back.
+**Done when:** the audit shows who decided, switched and rolled back, and a switch changes every agent of the prompt that runs
+on the old model or none. The chat answering with the new model is shown in MM6 (the local stack cannot: the Claims Copilot
+needs a Databricks host; decision of the Lead on #271).
+
+**As built (#271).** Routes: `POST …/items/{prompt}/decision {decision: approved|rejected, rationale}` (`prompt.version.approve` or
+`.reject`, checked on the prompt version; the person who started the upgrade counts as its author, so the organization's
+self-approval setting decides whether they may approve, and a self-approval is recorded on the item); `GET …/switch/impact`,
+`POST …/switch`, `GET …/rollback/impact`, `POST …/rollback` (`agent.edit` on every agent that changes, and own-level `agent.edit`
+for a prompt with no agent, so a reviewer decides but never switches). An item shows `decided` (who, when, reason,
+self-approved) and `can.decide/switch/rollback` from the person's permissions and the item's state. A switch with no agent
+only records that the replacement is in use. The replacement is checked again (MM-D9: not retired, no notice of its own, allowed
+by the register, notices read strictly) for an approval, the switch and its impact, and nothing is decided or switched
+while the published version or golden set cannot be read (a rollback does not depend on the published version, and is most needed when something is wrong). The decision is written only where the item still has the candidate
+evaluation whose evidence was checked. One lock serves decide, evaluate again, cancel, switch and rollback. The `agents` of an item
+keep `agent_id`, `name` and `model_key` (the model being replaced) and, once switched, add `previous_model` (null: it followed the
+default), `from_version` and `version` (the one the switch made). `…/rollback/impact` runs the rollback's own checks and names
+the agents it changes and those it skips. The agents' new versions and the item's switch are one list of statements
+(`execute_all`): on Postgres one transaction, so a failed write changes no agent; on a warehouse a switch that stops halfway needs a look at the agents (runbook). A decision and a switch read the published version afresh. A rollback writes the old model as its own for an agent that followed a default that has been moved since. After a switch the agents' releases and the
+gateway are refreshed like after an edit on the Agents page. The state `rolled_back` ends the item; evaluating it again is a
+new evaluation, not a new switch.
 
 ### MM6: finish the page
 
@@ -512,10 +529,13 @@ depends on it (the existing dialog); the badge *soon*, every sample value and th
 its navigation line.
 
 **Tests:** Home without a notice makes no visible change; a person of an unaffected organization sees no reminder; brand
-and accessibility checks; the whole flow run twice on the local stack, once with a rejected model.
+and accessibility checks; the whole flow run twice on the local stack, once with a rejected model; on a workspace the Lead
+has approved for it, an agent's chat answers with the replacement after the switch and with the old model after the
+rollback (an agent that follows the app's default model is one of those tried).
 
 **Done when:** a notice can be taken from recording to a retired model on the local stack without leaving the app, and no
-sample data is left on the page.
+sample data is left on the page; and, on that workspace, an agent's chat really moves to the replacement after approval and
+switch and back after rollback, and the audit shows who did each step (moved from MM5, #271).
 
 ### MM7 (later): gradual traffic
 
