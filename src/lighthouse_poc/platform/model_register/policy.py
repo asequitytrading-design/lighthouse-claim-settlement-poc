@@ -32,6 +32,16 @@ TASK_TYPE = {"chat": "chat", "embeddings": "embeddings"}  # catalog task -> regi
 LOG = logging.getLogger("lighthouse_poc.model_register")
 
 
+class ModelRegisterUnreadable(LighthouseError):
+    """The register (or the catalog it is matched against) cannot be read and there is no earlier state to go by
+    (mode ``enforce``). Unlike :class:`ModelNotAllowed` this is a state of the system, not an answer about the model:
+    the person is told to try again, not to ask for the model to be proposed."""
+
+    def __init__(self, key: str, role: str, reason: str):
+        super().__init__(f"The model register could not be read, so {key} was not checked for use as {role}: {reason}")
+        self.key, self.role, self.reason = key, role, reason
+
+
 class ModelNotAllowed(LighthouseError):
     """The register does not allow this model for this use (mode ``enforce``)."""
 
@@ -45,6 +55,7 @@ class Verdict:
     state: str
     reason: str = ""
     register_id: str | None = None
+    retry: bool = False  # cannot tell, and trying again may help (a table that did not answer)
 
     @property
     def allowed(self) -> bool:
@@ -75,15 +86,17 @@ class ModelPolicy:
         route = self._profile.models.get(key)
         if route is not None and route.kind == "mock":
             return _yes()
+        register = getattr(self._profile, "register", None)
+        if self.mode == ENFORCE and not self._settle(register):
+            return Verdict(CANNOT_TELL, "the register or the catalog could not be read", retry=True)
         entry = self._catalog_entry(key)
         if entry is None:
             return _no(f"{key} is not in the catalog, so no register entry can allow it")
-        register = getattr(self._profile, "register", None)
         found = register.get() if register is not None else None
         if found is None:
-            return Verdict(
-                CANNOT_TELL, "the register could not be read" if register is not None else "there is no register here"
-            )
+            if register is None:
+                return Verdict(CANNOT_TELL, "there is no register here")
+            return Verdict(CANNOT_TELL, "the register could not be read", retry=True)
         if not entry.register_id:
             return _no(f"{key} names no register entry")
         approved = found.get(entry.register_id)
@@ -160,10 +173,22 @@ class ModelPolicy:
                 "kpi_value": 1,
             },
         )
+        if refused and found.state == CANNOT_TELL and found.retry:
+            raise ModelRegisterUnreadable(key, role, found.reason)
         if refused:
             raise ModelNotAllowed(key, role, found.reason)
 
     # ---------------------------------------------------------------- internals
+    def _settle(self, register) -> bool:
+        """In ``enforce`` the first answer waits for both tables: on a SQL warehouse they are read in the background, and
+        answering from the files' catalog before it has been read would call an allowed model "not in the register"."""
+        for live in (getattr(self._profile, "catalog", None), register):
+            if live is not None and not live.settled:
+                live.refresh()
+                if not live.settled:
+                    return False
+        return True
+
     def _catalog_entry(self, key: str):
         from ..model_admin import catalog_entries
 

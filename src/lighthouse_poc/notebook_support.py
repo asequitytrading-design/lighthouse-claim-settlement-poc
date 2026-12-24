@@ -26,6 +26,20 @@ def notebook_profile(env=None) -> str:
     return (os.environ if env is None else env).get("LIGHTHOUSE_PROFILE") or NOTEBOOK_PROFILE
 
 
+def live_notebook_profile(env=None, sql=None):
+    """The notebook's profile, following what people save in the app: models (ADR-041) and, since MM8, the model register.
+    A notebook that calls a model needs it: with the register in ``enforce`` a plain ``load_profile`` has no register, so
+    every model is refused. Waits for the tables on the first question."""
+    import logging
+
+    from .config import load_profile
+    from .platform.live import live_profile
+
+    return live_profile(
+        load_profile(notebook_profile(env)), logging.getLogger("lighthouse.notebook"), sql=sql, wait=True
+    )
+
+
 MODEL_ENV = {
     "small": "UNITY_GATEWAY_SMALL_MODEL",
     "medium": "UNITY_GATEWAY_MEDIUM_MODEL",

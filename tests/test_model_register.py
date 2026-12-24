@@ -20,6 +20,7 @@ from lighthouse_poc.platform.model_register import (
     ModelNotAllowed,
     ModelPolicy,
     ModelRegister,
+    ModelRegisterUnreadable,
     RegisterEntry,
     RegisterInvalid,
     VersionRule,
@@ -55,6 +56,21 @@ FORM = {
         ("4.5-4.8", "4.4", False),
         ("4.5-4.8", "4.8.1", False),  # a range ends where its upper version ends
         ("4.5 - 4.8", "4.7", True),  # spaces around the hyphen
+        ("4.0.x", "4.0", True),  # a zero in the prefix is a number like any other (review of MM8)
+        ("4.0.x", "4.0.9", True),
+        ("4.0.x", "4.1", False),
+        ("4.0.x", "4.9", False),
+        ("4.0.x", "3.9", False),
+        ("4.0.x", "5.0", False),
+        ("1.0.x", "1.0.3", True),
+        ("1.0.x", "1.7", False),
+        ("0.x", "0", True),
+        ("0.x", "0.5", True),
+        ("0.x", "0.0.1", True),
+        ("0.x", "6", False),  # 0.x does not cover every version
+        ("0.x", "1.0", False),
+        ("0.0.x", "0.0.7", True),
+        ("0.0.x", "0.1", False),
         ("6.x", "6", True),
         ("6.x", "6.3.1", True),
         ("6.x", "7.0", False),
@@ -72,6 +88,41 @@ def test_a_version_against_exact_range_major_and_empty(rule, version, expected):
 def test_a_text_that_is_none_of_the_four_forms_is_refused(text):
     with pytest.raises(VersionRuleInvalid):
         VersionRule.parse(text)
+
+
+def test_a_prefix_rule_covers_exactly_the_versions_that_start_with_it():
+    """Against the plain meaning, for every version of up to three parts of 0 to 3 (zeros in the prefix included)."""
+    import itertools
+
+    versions = [v for n in (1, 2, 3) for v in itertools.product(range(4), repeat=n)]
+    for prefix in versions:
+        rule = VersionRule.parse(".".join(map(str, prefix)) + ".x")
+        for v in versions:
+            starts = tuple(v[: len(prefix)]) == prefix or _zero_padded(v, len(prefix)) == prefix
+            assert rule.matches(".".join(map(str, v))) is starts, (rule, v)
+
+
+def _zero_padded(version, length):
+    return tuple(version) + (0,) * (length - len(version)) if len(version) < length else tuple(version[:length])
+
+
+@pytest.mark.parametrize(
+    "one, other, expected",
+    [
+        ("4.0.x", "4.1", False),
+        ("4.0.x", "4.0.5", True),
+        ("4.0.x", "4.x", True),
+        ("4.0.x", "4.1.x", False),
+        ("0.x", "6.x", False),
+        ("0.x", "0.3", True),
+        ("0.x", "1.0-2.0", False),
+        ("1.0.x", "1.7-1.9", False),
+        ("1.0.x", "1.0-1.0.9", True),
+    ],
+)
+def test_a_zero_in_a_prefix_does_not_make_rules_overlap_that_do_not(one, other, expected):
+    assert VersionRule.parse(one).overlaps(VersionRule.parse(other)) is expected
+    assert VersionRule.parse(other).overlaps(VersionRule.parse(one)) is expected
 
 
 def test_overlapping_rules_are_found():
@@ -346,8 +397,69 @@ def test_enforce_refuses_every_call_when_the_register_has_never_been_read():
     broken = RegTable()
     broken.down = True
     unread = replace(profile, register=ModelRegister(broken.query, lambda t: f"c.m.{t}", PostgresDialect(), LOG))
-    assert "could not be read" in _refused(unread).reason
+    with pytest.raises(ModelRegisterUnreadable) as refused:  # a state of the system, not an answer about the model
+        require_model(unread, "small", "app")
+    assert "could not be read" in refused.value.reason
     require_model(unread, "mock", "app")  # the test model still works
+
+
+def test_an_unreadable_register_is_a_retryable_notice_and_a_refused_model_is_not():
+    from lighthouse_poc.api.errors import CATALOG as NOTICES
+
+    profile, _, _ = _world()
+    broken = RegTable()
+    broken.down = True
+    unread = replace(profile, register=ModelRegister(broken.query, lambda t: f"c.m.{t}", PostgresDialect(), LOG))
+    with pytest.raises(ModelRegisterUnreadable) as unreadable:
+        require_model(unread, "small", "app")
+    again = NOTICES.classify(unreadable.value)
+    assert (again.code, again.status, again.retryable) == ("model_register_unreadable", 503, True)
+    refused = NOTICES.classify(_refused(profile))
+    assert (refused.code, refused.retryable) == ("model_not_allowed", False)
+    none = replace(profile, register=None)  # enforce without any register: a setting, not a moment
+    with pytest.raises(ModelNotAllowed):
+        require_model(none, "small", "app")
+
+
+def test_in_enforce_the_first_answer_waits_for_both_tables_on_a_warehouse():
+    """On a SQL warehouse the tables are read in the background (``wait=False``): before they answer, the catalog is the
+    files' and the register is unknown. An allowed model must not be called "not in the register" in that moment."""
+    from test_model_admin import Tables
+
+    from lighthouse_poc.platform.model_admin import LiveCatalog, LiveModels
+
+    entry, (key, fields) = _small_allowed()
+    base = load_profile("local-postgres")
+    tables, reg_table = Tables(), RegTable()
+    reg_table.put(entry)
+    small = replace(next(e for e in catalog_entries(base) if e.key == key), **fields)
+    tables.put(small)
+    catalog = LiveCatalog(tables.query, lambda t: f"c.m.{t}", PostgresDialect(), LOG, wait=False)
+    register = ModelRegister(reg_table.query, lambda t: f"c.m.{t}", PostgresDialect(), LOG, wait=False)
+    profile = replace(
+        base,
+        catalog=catalog,
+        register=register,
+        models=LiveModels(base.models, catalog),
+        model_register=ModelRegisterConfig("enforce"),
+    )
+    assert not catalog.settled and not register.settled  # nothing has been read yet
+    assert ModelPolicy(profile).verdict("small", "app").state == ALLOWED  # it waited, then answered from the tables
+    assert catalog.settled and register.settled
+    # a table that never answers: cannot tell, and the call is refused with the retryable notice, not "not allowed"
+    tables_down, never = Tables(), RegTable()
+    tables_down.down = never.down = True
+    cold = replace(
+        profile,
+        catalog=LiveCatalog(tables_down.query, lambda t: f"c.m.{t}", PostgresDialect(), LOG, wait=False),
+        register=ModelRegister(never.query, lambda t: f"c.m.{t}", PostgresDialect(), LOG, wait=False),
+    )
+    found = ModelPolicy(cold).verdict("small", "app")
+    assert found.state == CANNOT_TELL and found.retry
+    with pytest.raises(ModelRegisterUnreadable):
+        require_model(cold, "small", "app")
+    off = replace(cold, model_register=ModelRegisterConfig("off"))
+    require_model(off, "small", "app")  # nothing is waited for or checked while the register is off
 
 
 def test_enforce_keeps_the_last_known_state_when_the_table_stops_answering():
@@ -465,6 +577,35 @@ def test_the_models_a_profile_uses_by_default_are_checked_by_the_doctor():
     assert [f.status for f in off] == [OK]
     assert any(isinstance(c, ModelRegisterCheck) for c in app_checks(profile))
     assert not any(isinstance(c, ModelRegisterCheck) for c in app_checks())
+
+
+def test_every_entry_point_that_calls_a_model_follows_the_live_profile():
+    """Without it a profile has no register, and in ``enforce`` every model is refused: the evaluation job
+    (scripts/evaluate.py), the CLI, the worker and the notebooks that call models build their profile live."""
+    root = Path(__file__).resolve().parents[1]
+    calls = re.compile(
+        r"build_chat_model|run_eval|catalog_chat_client|build_embedding_model|build_judge_binding|build_scorers"
+    )
+    loads = re.compile(r"(?<![A-Za-z_])(load_runtime_profile|load_profile)\(")
+    files = [*root.glob("scripts/*.py"), *root.glob("notebooks/*.py"), root / "src/lighthouse_poc/cli.py"]
+    files += list((root / "src/lighthouse_worker").glob("*.py"))
+    # a local-only developer script on the plain `local` profile, which has no register section: its mode is always off
+    assert load_profile("local").model_register.mode == "off"
+    files = [f for f in files if f.name != "meeting_summariser_iterate.py"]
+    missing = []
+    for path in files:
+        text = path.read_text(encoding="utf-8")
+        if calls.search(text) and loads.search(text) and not re.search(r"live_profile\(|live_notebook_profile\(", text):
+            missing.append(str(path.relative_to(root)))
+    assert missing == []
+
+
+def test_a_notebooks_profile_has_the_register_and_follows_the_tables(monkeypatch):
+    from lighthouse_poc.notebook_support import live_notebook_profile
+
+    monkeypatch.setenv("LIGHTHOUSE_PROFILE", "local-postgres")
+    profile = live_notebook_profile(sql=(lambda query: [], None))
+    assert profile.register is not None and profile.catalog is not None and profile.notices is not None
 
 
 def test_the_profile_reads_the_mode_and_refuses_an_unknown_one(tmp_path, monkeypatch):
@@ -671,6 +812,7 @@ def test_a_catalog_model_can_name_its_register_entry_version_and_platform(monkey
     assert ok.status_code == 201, ok.text
     form = admin.get("/api/platform/models").json()["form"]
     assert form["register_mode"] == "warn" and [r["register_id"] for r in form["register"]] == ["rg-q"]
+    assert form["register"][0]["provider"] == "Alibaba"  # the form warns when the model's provider differs
 
 
 def test_the_models_of_the_chat_and_the_playground_follow_the_register(monkeypatch):

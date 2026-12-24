@@ -61,6 +61,7 @@ def install_models_admin(app: FastAPI, services, log: logging.Logger) -> None:
             {
                 "register_id": e.register_id,
                 "label": e.label(),
+                "provider": e.provider,
                 "type": e.type,
                 "status": e.status,
                 "versions": e.versions,

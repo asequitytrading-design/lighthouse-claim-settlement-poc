@@ -15,6 +15,7 @@ from .policy import (
     WARN,
     ModelNotAllowed,
     ModelPolicy,
+    ModelRegisterUnreadable,
     Verdict,
     require_model,
 )
@@ -32,6 +33,7 @@ __all__ = [
     "ModelNotAllowed",
     "ModelPolicy",
     "ModelRegister",
+    "ModelRegisterUnreadable",
     "RegisterEntry",
     "RegisterInvalid",
     "Verdict",

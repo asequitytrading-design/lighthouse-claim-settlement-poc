@@ -18,7 +18,6 @@ PROJECT = Path.cwd().parent  # notebooks run with cwd = the notebook folder
 sys.path.insert(0, str(PROJECT / "src"))
 import mlflow
 from lighthouse_poc.agent import ClaimSettlementAssistant
-from lighthouse_poc.config import load_profile
 from lighthouse_poc.gateway import build_chat_model
 from lighthouse_poc.evaluation import MLflowEvaluationService
 from lighthouse_poc.prompt_registry import MLflowPromptRegistry
@@ -26,13 +25,13 @@ from lighthouse_poc.prompts import PromptResolver
 from lighthouse_poc.logging_config import configure_logging
 from lighthouse_poc.scorers import build_scorers
 from lighthouse_poc.platform.usage_recorder import tracked_run
-from lighthouse_poc.notebook_support import notebook_profile
+from lighthouse_poc.notebook_support import live_notebook_profile
 
 logger = configure_logging()
 from databricks.sdk import WorkspaceClient
 
 os.environ.setdefault("DATABRICKS_HOST", WorkspaceClient().config.host)
-profile = load_profile(notebook_profile())  # databricks-serving: direct serving endpoints, no gateway (ADR-027)
+profile = live_notebook_profile()  # follows the models and the model register saved in the app (MM8)  # databricks-serving: direct serving endpoints, no gateway (ADR-027)
 dbutils.widgets.text("prompt_name", profile.prompt_name)  # <catalog>.<schema>.claim_settlement_review, same as the app
 dbutils.widgets.text("model_alias", "medium")
 dbutils.widgets.dropdown("judge_alias", "judge", ["judge", "databricks-managed-judge"])

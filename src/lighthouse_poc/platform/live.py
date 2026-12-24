@@ -34,7 +34,16 @@ class Live:
         self._lock, self._busy = threading.Lock(), threading.local()
         self._at: float | None = None
         self._failed = False
+        self._loaded = (
+            False  # True once the table has answered once: before that the value is only the files' or the start
+        )
         self.version = 0  # counts changes: what was built from the value is built again
+
+    @property
+    def settled(self) -> bool:
+        """The table has answered at least once. Until then ``get()`` is the start value (the files'), which may not be
+        what the table says; a decision that must not rest on that asks ``refresh()`` first."""
+        return self._loaded
 
     def get(self) -> Any:
         fresh = self._at is not None and time.monotonic() - self._at < self._ttl
@@ -64,6 +73,7 @@ class Live:
             if not strict and self._at is not None and time.monotonic() - self._at < self._ttl:
                 return
             value = self._load()
+            self._loaded = True
             if value != self._value:
                 self._value, self.version = value, self.version + 1
         except Exception as exc:  # tables not there yet or not answering: the last value stays

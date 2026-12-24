@@ -326,10 +326,11 @@ RULES: tuple[ErrorRule, ...] = (
         "model_register_unreadable",
         503,
         "The model register could not be read",
-        "The register of allowed models is kept in the platform tables, which did not answer, so nothing was changed.",
+        "The register of allowed models is kept in the platform tables, which did not answer, so nothing was started or changed.",
         f"Please try again in a minute. If it keeps happening, please contact {ADMIN} and mention the reference below.",
         retryable=True,
         patterns=(r"register could not be read",),
+        types=("ModelRegisterUnreadable",),
     ),
     ErrorRule(
         "model_notices_unreadable",

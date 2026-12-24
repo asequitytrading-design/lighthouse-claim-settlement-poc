@@ -1715,6 +1715,12 @@ itself obeys, and that cannot be bypassed by an API, the CLI, a job or an agent 
   (provider, model, versions, platforms, type, uses) sends an allowed entry back to *proposed*** and an edit of a rejected or
   withdrawn entry re-proposes it, so nobody widens an approval by editing it. This rule is the author's reading of the spec,
   to confirm with the Lead before MM11.
+  Also for the Lead: `conditions`, `review_on` and `reference` of an allowed entry can be changed without the council (they
+  are not enforced); and a catalog model may name any register entry, so the form warns when the providers differ but does
+  not refuse.
+- **A register that cannot be read is a state, not an answer.** In `enforce` the first question waits for the catalog and the
+  register (on a SQL warehouse they are read in the background); one that cannot be read gives the retryable notice
+  `model_register_unreadable`, never "not allowed", so nobody is told to propose a model that is already allowed.
 
 **Consequences.** Until the council page exists (MM11) no entry becomes *allowed* in the app, so `enforce` is for later;
 `warn` already shows what would be refused. A client that calls a provider directly, past Nebula and its gateway, is outside

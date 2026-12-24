@@ -59,8 +59,9 @@ class VersionRule:
                 raise VersionRuleInvalid(f"{text!r}: the range starts after it ends")
             return cls(RANGE, low, high, f"{m.group(1)}-{m.group(2)}")
         if text.lower().endswith(".x") and _EXACT.fullmatch(text[:-2]):
-            prefix = parse_version(text[:-2])
-            return cls(PREFIX, prefix, prefix + (_HIGH,), text[:-2] + ".x")
+            # the upper end keeps the prefix's own numbers, zeros included: 4.0.x ends at 4.0.<anything>, not at 4.<anything>
+            own = tuple(int(part) for part in text[:-2].split("."))
+            return cls(PREFIX, parse_version(text[:-2]), own + (_HIGH,), text[:-2] + ".x")
         if _EXACT.fullmatch(text):
             version = parse_version(text)
             return cls(EXACT, version, version, text)
@@ -77,8 +78,6 @@ class VersionRule:
             found = parse_version(text)
         except VersionRuleInvalid:
             return False
-        if self.kind == PREFIX:
-            return found[: len(self.low)] == self.low
         return self.low <= found <= self.high
 
     def overlaps(self, other: "VersionRule") -> bool:

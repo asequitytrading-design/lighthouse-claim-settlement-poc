@@ -82,6 +82,12 @@ export default function ModelForm({
   const kong = options.gateway === "kong",
     judge = form.roles.includes("judge"),
     embeddings = form.task === "embeddings";
+  // a wrong choice would make another model count as approved: say so when the providers differ (MM8 review)
+  const chosen = options.register.find((r) => r.register_id === form.register_id);
+  const registerHelp =
+    chosen && form.provider?.trim() && chosen.provider.trim().toLowerCase() !== form.provider.trim().toLowerCase()
+      ? `Check this choice: the register entry is by ${chosen.provider}, and this model by ${form.provider.trim()}.`
+      : "The entry of the model register that allows this model. Without one, it is not allowed once the register is checked.";
   const set = <K extends keyof State>(key: K, value: State[K]) => {
     setForm((f) => ({ ...f, [key]: value }));
     setFields(({ [key]: _, ...rest }) => rest);
@@ -295,7 +301,7 @@ export default function ModelForm({
                       ))}
                   </select>
                 ),
-                "The entry of the model register that allows this model. Without one, it is not allowed once the register is checked.",
+                registerHelp,
               )}
               {text("Model version", "model_version", "The version of this model, such as 4.6. It must be one the entry allows.")}
               {text("Platform", "platform", "Where it runs, such as bedrock or local. It must be one the entry allows.")}

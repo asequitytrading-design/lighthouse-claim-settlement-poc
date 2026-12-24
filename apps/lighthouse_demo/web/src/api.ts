@@ -1105,7 +1105,15 @@ export type ModelInfo = {
   allowed: { state: "allowed" | "not_allowed" | "cannot_tell"; reason: string } | null; // null: the register is off
   retire_note: string | null;
 }; // why it cannot be retired now
-export type RegisterChoice = { register_id: string; label: string; type: string; status: string; versions: string; platforms: string[] };
+export type RegisterChoice = {
+  register_id: string;
+  label: string;
+  provider: string;
+  type: string;
+  status: string;
+  versions: string;
+  platforms: string[];
+};
 export type ModelOptions = {
   gateway: string;
   tasks: string[];

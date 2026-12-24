@@ -260,10 +260,15 @@ lighthouse --profile databricks platform db upgrade --catalog $CATALOG --prefix 
 revision 0039 with or before the code. Then, in Model Management: (1) the model council gets its role in Platform Team (a
 superadmin grants `model_council`); (2) propose the environment's allowed models in the *Register* tab; (3) give each catalog
 model its register entry, version and platform in the Catalog form, and choose the default, judge (another family than the
-default) and embeddings model from the allowed ones; (4) set `model_register.mode` to `warn` in the profile
-(`LIGHTHOUSE_MODEL_REGISTER_MODE`), look at the *Not allowed here* badges and the `model_call_not_allowed` log lines, and
+default) and embeddings model from the allowed ones; (4) set `model_register.mode` to `warn` in the profile, look at the *Not allowed here* badges and the `model_call_not_allowed` log lines, and
 correct them; the Doctor must show no missing default model; (5) switch to `enforce`. Way back: set `warn` or `off`; no data
 changes. The environment's real list of allowed models is entered in the app and never goes into the repository.
+
+**Where the mode is set.** In the profile file the code ships with (`config/profiles/databricks.yaml`, key
+`model_register.mode`): the app and every job read the same file. `LIGHTHOUSE_MODEL_REGISTER_MODE` overrides it only in the
+process it is set in, and neither `app.yaml` nor the bundle's job definitions pass it, so setting it on the app alone would
+leave the jobs (evaluations, the worker) with the register `off`, past it. On a laptop the variable is fine; for a deployment
+change the profile's default.
 
 The operational store for background jobs (Postgres: Lakebase now, Amazon RDS for PostgreSQL later) has its own
 revisions (`ops_0001` job tables, `ops_0002` `schedule_run` for the worker schedules, `ops_0003` the index that finds a
