@@ -316,7 +316,21 @@ def test_the_list_says_why_a_model_stays_and_the_server_checks_again(monkeypatch
         "used by" in person.get(f"{path}/small/impact").json()["blockers"][0]
         and person.get(f"{path}/fast/impact").json()["blockers"] == []
     )
-    services._eval_configs = SimpleNamespace(using_model=lambda key: 2)  # X-46: a warning, not a refusal
+    configs = [  # X-46: a warning, not a refusal; read by the same service as the page (MM2)
+        {
+            "config_id": f"c{i}",
+            "org_id": "o",
+            "use_case_id": "u",
+            "name": f"C{i}",
+            "models": '["fast"]',
+            "judge_model": "judge",
+            "created_by": None,
+        }
+        for i in range(2)
+    ]
+    monkeypatch.setattr(
+        services, "sql", SimpleNamespace(read=lambda sql: configs if "eval_config" in sql else [], query=None)
+    )
     assert person.get(f"{path}/fast/impact").json()["effects"] == [
         "2 saved configurations use it and can no longer run."
     ]

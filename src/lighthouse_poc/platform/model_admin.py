@@ -20,6 +20,7 @@ from ..config import ModelRoute
 from ..exceptions import LighthouseError
 from .live import Live
 from .model_catalog import ROLES, STATUSES, TASKS, ModelEntry, load_model_catalog
+from .model_dependents import DEFAULT, DEFAULT_CHAT, Dependent, agent_dependents, retire_refusal
 from .pricing import PRICE_SOURCES, ModelPrice, load_rate_card
 from .scd2 import Scd2Change, change_time
 
@@ -268,20 +269,10 @@ class OfferedModels(Mapping):
 
 
 def why_not_retire(key: str, defaults: Iterable[str], agents: Iterable[Any]) -> str | None:
-    """Why the model has to stay, or None. ``agents``: registry entries; a retired agent uses nothing."""
-    if key in defaults:
-        return f"{key} is a default model. Choose another default first."
-    users = sorted(
-        {
-            a.display_name
-            for a in agents
-            if not a.retired and a.version is not None and key in (a.version.model_key, a.version.judge_model_key)
-        }
-    )
-    if users:
-        more = f" and {len(users) - 3} more" if len(users) > 3 else ""
-        return f"{key} is used by {', '.join(users[:3])}{more}. Give these agents another model first."
-    return None
+    """Why the model has to stay, or None. ``agents``: registry entries; a retired agent uses nothing. Read from the
+    rows *Who depends on it* lists (MM2, :mod:`lighthouse_poc.platform.model_dependents`), so both always agree."""
+    rows = [Dependent(DEFAULT, k, k, DEFAULT_CHAT, blocks_retire=True) for k in defaults if k == key]
+    return retire_refusal(key, rows + agent_dependents(key, agents, None))
 
 
 def prices_in_force(profile: Any, today: date | None = None) -> dict[str, ModelPrice]:

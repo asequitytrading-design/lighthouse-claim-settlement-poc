@@ -687,7 +687,12 @@ def test_eval_configs_on_postgres(pg):
     ]
     assert read(q.eval_configs_of_prompt("lh.other")) == []
     assert config.config_id in [r["config_id"] for r in read(q.eval_config_models())]
+    uses = [r for r in read(q.eval_config_dependents()) if r["config_id"] == config.config_id]  # MM2
+    assert [(r["org_id"], r["use_case_id"], r["name"], r["models"], r["judge_model"]) for r in uses] == [
+        ("agenticplatform", "intake", "Lead's first", '["small"]', "judge")
+    ]
     execute(q.archive_eval_config(config.config_id, "p1", now))
+    assert config.config_id not in [r["config_id"] for r in read(q.eval_config_dependents())]  # archived: uses nothing
     assert read(q.eval_configs("agenticplatform", "intake")) == []
     assert read(q.eval_configs_of_prompt("lh.p")) == []  # archived: no longer pins anything
 
@@ -1383,6 +1388,7 @@ def test_prompt_release_hands_over_on_publish_and_ends_with_the_agent(pg):
 
     from lighthouse_poc.platform.dialect import PostgresDialect
     from lighthouse_poc.platform.prompt_release import PromptReleaseWriter, Release
+    from lighthouse_poc.platform.queries import PlatformQueries
 
     engine, names, migrator = pg
     migrator.upgrade("head")
@@ -1448,7 +1454,11 @@ def test_prompt_release_hands_over_on_publish_and_ends_with_the_agent(pg):
     assert (
         _rows(engine, f"SELECT count(*) AS n FROM {mkt}.prompt_release")[0]["n"] == 3
     )  # v1 current, v2 current, v1 previous
+    model_releases = lambda key: _rows(engine, PlatformQueries("o.o", mkt, PostgresDialect()).model_releases(key))
+    assert model_releases("qwen35-122b") == [{"agent_id": "agt_x", "prompt_name": "lh.p", "prompt_version": "2"}]
+    assert model_releases("gpt-oss-20b") == []  # only the version the agent runs now (MM2)
     run(writer.retire("p-admin", agent_id="agt_x"))
+    assert model_releases("qwen35-122b") == []  # ended with the agent
     rows = current()
     assert [r["is_active"] for r in rows] == [False, False] and len(rows) == 2  # history kept, nothing deleted
     assert _rows(engine, f"SELECT count(*) AS n FROM {mkt}.prompt_release")[0]["n"] == 5

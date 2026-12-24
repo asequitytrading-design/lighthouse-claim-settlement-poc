@@ -441,6 +441,22 @@ class PlatformQueries:
         """The models of every configuration that is not archived, in every organization."""
         return f"SELECT config_id, models, judge_model FROM {self.mkt}.eval_config WHERE archived_at IS NULL"
 
+    def eval_config_dependents(self) -> str:
+        """Who a configuration that is not archived belongs to and which models it uses, in every organization (MM2).
+        ``models`` is JSON, so the model is matched by the caller."""
+        return (
+            f"SELECT config_id, org_id, use_case_id, name, prompt_name, models, judge_model, created_by "
+            f"FROM {self.mkt}.eval_config WHERE archived_at IS NULL ORDER BY org_id, use_case_id, name, config_id"
+        )
+
+    def model_releases(self, model_key: str) -> str:
+        """The published prompt versions agents run now whose approval run used the model (prompt_release, MM2)."""
+        return (
+            f"SELECT agent_id, prompt_name, prompt_version FROM {self.mkt}.prompt_release "
+            f"WHERE slot = 'current' AND is_active = TRUE AND is_current = TRUE "
+            f"AND model_key = {self.dialect.literal(model_key)} ORDER BY prompt_name, agent_id"
+        )
+
     def archive_eval_config(self, config_id: str, archived_by: str | None, at: Any) -> str:
         lit = self.dialect.literal
         return (
