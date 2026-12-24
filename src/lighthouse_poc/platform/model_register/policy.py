@@ -18,18 +18,18 @@ test model that makes no model call is always allowed.
 
 from __future__ import annotations
 
-import logging
 from dataclasses import dataclass
 from typing import Any
 
 from ...exceptions import LighthouseError
+from ...logging_config import get_logger
 from .register import RegisterEntry
 
 OFF, WARN, ENFORCE = "off", "warn", "enforce"
 MODES = (OFF, WARN, ENFORCE)
 ALLOWED, NOT_ALLOWED, CANNOT_TELL = "allowed", "not_allowed", "cannot_tell"
 TASK_TYPE = {"chat": "chat", "embeddings": "embeddings"}  # catalog task -> register type
-LOG = logging.getLogger("lighthouse_poc.model_register")
+LOG = get_logger("lighthouse_poc.model_register")
 
 
 class ModelRegisterUnreadable(LighthouseError):
