@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import threading
 
 import pytest
 from job_harness import Worker, dataset_worker
@@ -147,11 +148,21 @@ def test_a_large_upload_is_saved_by_a_job_and_claimed_at_once(small_line):
     services.catalog._datasets_service = store
     developer = Person(app, "ap-developer")
     body = {"use_case": "intake_triage", "name": "march", "records": _records(3)}
+    save, both_posted = store.create, threading.Event()
+
+    def held(*args, **kwargs):  # the save ends only after the second click, however fast the worker is
+        both_posted.wait(30)
+        return save(*args, **kwargs)
+
+    store.create = held
     with dataset_worker(services, runtime) as worker:
-        started = developer.post("/api/datasets", body)
-        assert started.status_code == 202, started.text
-        again = developer.post("/api/datasets", body)  # the same upload clicked twice: the same job (QD-4)
-        assert again.json()["job_id"] == started.json()["job_id"]
+        try:
+            started = developer.post("/api/datasets", body)
+            assert started.status_code == 202, started.text
+            again = developer.post("/api/datasets", body)  # the same upload clicked twice: the same job (QD-4)
+            assert again.json()["job_id"] == started.json()["job_id"]
+        finally:
+            both_posted.set()
         worker.wait(started.json()["job_id"])
     read = developer.get(f"/api/datasets/jobs/{started.json()['job_id']}").json()
     assert read["status"] == "succeeded" and read["result"]["name"] == "intake_triage_march"

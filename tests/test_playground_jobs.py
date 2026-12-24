@@ -39,6 +39,10 @@ class Fake:
         with self.lock:
             self.seen["running"] += 1
             self.seen["most"] = max(self.seen["most"], self.seen["running"])
+        if "hold_until" in self.seen:  # answer only once this many calls are in flight together
+            if self.seen["running"] >= self.seen["hold_until"]:
+                self.seen["together"].set()
+            self.seen["together"].wait(5)
         time.sleep(self.delay)
         with self.lock:
             self.seen["running"] -= 1
@@ -104,12 +108,11 @@ def test_many_runs_go_at_once_each_with_its_own_tracker_and_no_process_wide_one(
     people = [Requester(f"p{i}", "org-1") for i in range(6)]
     ids = [service.enqueue(p, playground_jobs.PLAYGROUND_RUN, _run()).job.job_id for p in people]
     chat = UsageTracker()  # a chat turn's process-wide tracker, active the whole time
-    started = time.monotonic()
+    models.update(hold_until=4, together=threading.Event())  # in parallel, not one after the other
     with activate(chat):
         _drain(engine, _done(service, ids))
-    took = time.monotonic() - started
     assert all(service.peek(i).status.value == "succeeded" for i in ids)
-    assert models["most"] >= 4 and took < 6 * 0.2  # in parallel, not one after the other
+    assert models["most"] >= 4 and models["together"].is_set()
     trackers = models["trackers"]
     assert len(trackers) == 6 and len({id(t) for t in trackers}) == 6  # one tracker per run
     assert chat not in trackers  # the chat turn's tracker never tags a Playground call
