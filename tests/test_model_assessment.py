@@ -613,7 +613,7 @@ def job(monkeypatch):
     }
     live = SimpleNamespace(refresh=lambda strict=False: params)
     profile = SimpleNamespace(parameters=live, models={})
-    monkeypatch.setattr(assessment_jobs, "store_for", lambda p, l: memory)
+    monkeypatch.setattr(assessment_jobs, "store_for", lambda p, lg: memory)
     monkeypatch.setattr(
         assessment_jobs,
         "_catalog",
@@ -622,7 +622,7 @@ def job(monkeypatch):
     monkeypatch.setattr(assessment_jobs, "POLL_S", 0)
     answers = Answers()
     monkeypatch.setattr(
-        "lighthouse_poc.playground_jobs.chat_model", lambda p, k, l: SimpleNamespace(complete_messages=answers)
+        "lighthouse_poc.playground_jobs.chat_model", lambda p, k, lg: SimpleNamespace(complete_messages=answers)
     )
     monkeypatch.setattr("lighthouse_poc.agents.claims_copilot.agent.price_function", lambda p: lambda k, i, o: 0.001)
     monkeypatch.setattr("lighthouse_poc.platform.usage_recorder.tracked_run", _noop)
@@ -672,7 +672,7 @@ def test_a_model_called_during_the_job_is_open_to_its_assessment_only(job, monke
         return SimpleNamespace(text=json.dumps(_answer()), prompt_tokens=1, completion_tokens=1)
 
     monkeypatch.setattr(
-        "lighthouse_poc.playground_jobs.chat_model", lambda p, k, l: SimpleNamespace(complete_messages=complete)
+        "lighthouse_poc.playground_jobs.chat_model", lambda p, k, lg: SimpleNamespace(complete_messages=complete)
     )
     assessment_jobs.run_assessment(job.ctx, job.request)
     assert seen and set(seen) == {(True, False)}
@@ -708,7 +708,7 @@ def test_evaluations_that_fail_leave_quality_missing_never_met(job):
 
 
 def test_a_model_that_cannot_be_called_gives_missing_and_not_met(job, monkeypatch):
-    def refuse(p, k, l):
+    def refuse(p, k, lg):
         raise LighthouseError("the register does not allow it")
 
     monkeypatch.setattr("lighthouse_poc.playground_jobs.chat_model", refuse)
