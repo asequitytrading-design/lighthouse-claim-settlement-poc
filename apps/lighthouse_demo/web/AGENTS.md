@@ -6,6 +6,11 @@ The project rules in the rules file at the repository root apply here in full. P
 
 - **Nothing outside this folder is imported**; the API is reached only over HTTP (`tests/test_module_boundaries.py`
   checks both, and that every path the client calls exists in `openapi.json`).
+- **One view per file.** A large page is a folder (`components/registry/`, `usecases/`, `accessPages/`): a file per
+  view or dialog, data loading in hooks, shared types in `shared.ts`; the old `<Page>.tsx` only chooses the view or re-exports.
+  Add to the folder, not to the entry file.
+- **Type what the server answers** in `src/api.ts` as it really is (a value that can be missing or empty says so); no
+  `any` for an answer.
 - **Request bodies use the API's types**: `send<"ModelName">(...)` and `RequestBody<"ModelName">` in `src/api.ts`, from
   `src/generated/openapi.ts`. That file is generated from `openapi.json` by `npm run api:types` (also the first step
   of `npm run build`): never edit it by hand, commit it as built.

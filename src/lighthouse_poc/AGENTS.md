@@ -17,6 +17,12 @@ The project rules in the rules file at the repository root apply here in full. P
   migrations in `platform/alembic_ops/`.
 - **The access store has ports** (`access/ports.py`): a new public method of `AccessStore` goes into one port and into
   `MemoryAccessStore` in the same change, with a case in `tests/test_access_store_contract.py`; the test fails until it does.
+- **One place per rule.** What may be approved is decided in `release.py`, what may be retired in `retirement.py`,
+  for the app and the CLI alike; a new rule goes there, never into a route or a command.
+- **Agents.** A new agent is a registry entry; a new kind of agent adds one `register` call in `agents/runtimes.py` and
+  its own folder. `agents/core` and `agents/tools` name no use case: an agent's wording and its rules on what it must
+  not decide live in its own folder (for example `claims_copilot/policy.py`), with tests of sentences that must be
+  removed and factual ones that must stay.
 - Typed exceptions with the cause kept; structured logs without prompt or response text, health details or secrets.
 
 Checks for a change here: `ruff check .`, `ruff format --check .`, `lint-imports`, `pytest` (with the Postgres tests).
