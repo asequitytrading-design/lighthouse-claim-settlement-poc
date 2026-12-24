@@ -259,7 +259,11 @@ export function ModelsPage({ route = [], onRoute, go }: { route?: string[]; onRo
           },
         ]}
       />
-      {tab === "catalog" ? <ModelCatalog route={route} onRoute={(p) => onRoute?.(p)} /> : <ModelUpgrade go={go} />}
+      {tab === "catalog" ? (
+        <ModelCatalog route={route} onRoute={(p) => onRoute?.(p)} />
+      ) : (
+        <ModelUpgrade go={go} model={route[1]} onModel={(k) => onRoute?.(["upgrade", k])} />
+      )}
     </Page>
   );
 }
