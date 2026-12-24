@@ -20,7 +20,6 @@ __all__ = [
     "Item",
     "ModelUpgrades",
     "Now",
-    "Now",
     "Pin",
     "Upgrade",
     "UpgradeClosed",

@@ -975,3 +975,10 @@ def test_an_item_evaluated_again_on_a_version_published_a_moment_ago_is_not_outd
     assert (
         item["prompt_version"] == "9" and item["state"] == "to_review"
     )  # not "outdated" on the version it was just run on
+
+
+def test_the_package_lists_every_public_name_once_and_each_exists():
+    import lighthouse_poc.platform.model_upgrades as package
+
+    assert len(package.__all__) == len(set(package.__all__))
+    assert all(hasattr(package, name) for name in package.__all__)
