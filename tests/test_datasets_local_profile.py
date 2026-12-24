@@ -39,7 +39,7 @@ def _client():
 
 def test_use_cases_are_listed_without_evaluation_datasets():
     client, services = _client()
-    assert services.datasets_available() is False
+    assert services.catalog.datasets_available() is False
     response = client.get("/api/usecases")
     assert response.status_code == 200
     cases = [u for u in response.json()["use_cases"] if not u.get("error")]

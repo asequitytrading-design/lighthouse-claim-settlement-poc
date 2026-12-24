@@ -54,7 +54,7 @@ class PromptCloner:
 
     def shape_of(self, name: str) -> dict:
         """Inputs and outputs of the prompt's use case; none for a prompt without one."""
-        shape = next((s for s in self.services.use_case_shapes() if s["name"] == short(name)), None)
+        shape = next((s for s in self.services.catalog.use_case_shapes() if s["name"] == short(name)), None)
         return shape or {"input_variables": [], "output_fields": []}
 
     def records_of(self, name: str) -> list[dict]:
@@ -151,7 +151,7 @@ def install_prompt_sharing(app: FastAPI, services, log: logging.Logger, call: Ca
 
     def may_copy_records(name: str, request: Request) -> bool:
         """Records are the organization's: they never leave it with a clone, and need the right to see datasets."""
-        if not services.datasets_available() or not stays_inside(name, request):
+        if not services.catalog.datasets_available() or not stays_inside(name, request):
             return False
         scope, runtime = scope_of(request), getattr(services, "access_runtime", None)
         return (
@@ -233,7 +233,7 @@ def install_prompt_sharing(app: FastAPI, services, log: logging.Logger, call: Ca
         }
         if records:
             try:
-                saved = services.datasets_service.create(
+                saved = services.catalog.datasets_service.create(
                     body.name,
                     "golden",
                     records,

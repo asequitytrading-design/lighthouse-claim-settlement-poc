@@ -281,7 +281,7 @@ def test_agents_inside_the_app_are_refused_as_well():
     """They call with the platform's key, so Kong cannot tell them apart."""
     from lighthouse_poc.api.chat_service import ChatService
     from lighthouse_poc.api.errors import CATALOG
-    from lighthouse_poc.api.services import AppServices
+    from lighthouse_poc.api.studio_service import StudioService
     from lighthouse_poc.exceptions import AgentStopped
 
     agent, stopped = _agent("drafter"), {"drafter"}
@@ -291,11 +291,11 @@ def test_agents_inside_the_app_are_refused_as_well():
     )
     prompt = agent.version.prompt_name
     with pytest.raises(AgentStopped) as refused:
-        AppServices.refuse_stopped(app, prompt)
+        StudioService(app).refuse_stopped(prompt)
     assert CATALOG.classify(refused.value).code == "agent_stopped"
-    AppServices.refuse_stopped(app, "another_prompt")
+    StudioService(app).refuse_stopped("another_prompt")
     assert [(e["type"], e["category"]) for e in ChatService(app, None).chat("hello", agent_id="drafter")] == [
         ("error", "agent_stopped")
     ]
     stopped.clear()
-    AppServices.refuse_stopped(app, prompt)
+    StudioService(app).refuse_stopped(prompt)

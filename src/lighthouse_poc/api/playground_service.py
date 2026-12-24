@@ -230,10 +230,10 @@ class PlaygroundService(Part):
 
     def _saved_cases(self, use_case: str) -> list[dict]:
         """Records of the golden set of a use case made in the app, else of its first dataset."""
-        if not self.app.datasets_available():
+        if not self.app.catalog.datasets_available():
             return []
-        saved = sorted(self.app.datasets_service.list([use_case]), key=lambda d: not d.get("golden"))
-        return self.app.datasets_service.records(saved[0]["name"])[:PLAYGROUND_CASES] if saved else []
+        saved = sorted(self.app.catalog.datasets_service.list([use_case]), key=lambda d: not d.get("golden"))
+        return self.app.catalog.datasets_service.records(saved[0]["name"])[:PLAYGROUND_CASES] if saved else []
 
     def known_records(self, use_case: str) -> list[dict]:
         """Records a scorer can be tried on: the use case's saved golden set, else its first dataset, else its seed
@@ -243,7 +243,7 @@ class PlaygroundService(Part):
         from ..rubric import load_spec
 
         saved = self._saved_cases(use_case)
-        if saved or self.app._app_use_case(use_case) is not None:
+        if saved or self.app.catalog._app_use_case(use_case) is not None:
             return saved
         try:
             spec = load_spec(use_case)

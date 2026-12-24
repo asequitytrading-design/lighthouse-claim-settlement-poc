@@ -212,7 +212,7 @@ def install_scorers(app: FastAPI, services, runtime: AccessRuntime) -> None:
         """One of the person's own trials or checks (Q8): status, progress and, once it ended, the results."""
         org_of(name)
         kinds = (studio_jobs.SCORER_TRIAL, studio_jobs.SCORER_CHECK)
-        return services.studio_job(requester_of(request), kinds, job_id, name)
+        return services.studio.studio_job(requester_of(request), kinds, job_id, name)
 
     @app.get("/api/usecases/{name}/scorers/{scorer}")
     def versions(name: str, scorer: str, request: Request):

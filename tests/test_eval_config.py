@@ -522,7 +522,7 @@ LETTERS_GOLDEN = GOLDEN[0]["name"]
 
 def _letters_golden(app):
     """The golden set of a use case made in the app, saved where the configuration screens look for it."""
-    app.state.services._datasets_service = SimpleNamespace(
+    app.state.services.catalog._datasets_service = SimpleNamespace(
         golden_name=lambda use_case: f"lh.claims.{use_case}_golden",
         list=lambda use_cases, strict=False: [{"name": LETTERS_GOLDEN, "short_name": "dental_letters_golden"}],
         versions=lambda name: [{"version": 2, "records": 1, "snapshot": True}],

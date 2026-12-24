@@ -280,7 +280,7 @@ def cloning(world):
     index._source.list = lambda limit: made(limit) + [Experiment("88", "/lh-my_letters", {CREATED_TAG: "my_letters"})]
     services = world.app.state.services
     services._experiments = index
-    services.use_cases = lambda: [
+    services.catalog.use_cases = lambda: [
         {
             "name": "intake_triage",
             "adapter": "chat_prompt",
@@ -297,7 +297,7 @@ def cloning(world):
     sets.create = lambda use_case, suffix, records, variables, user, note=None: (
         sets.sets.append((use_case, suffix, records, variables)) or {"name": f"{use_case}_{suffix}"}
     )
-    services._datasets_service = sets
+    services.catalog._datasets_service = sets
     created = []
     keep = world.registry.create_prompt
     world.registry.create_prompt = lambda name, template, note, user=None, author_principal=None, chat=False: (
@@ -334,8 +334,10 @@ def test_from_outside_the_copy_is_in_ones_own_organization_and_records_stay(clon
 
 @pytest.mark.parametrize("inside", [True, False])
 def test_field_descriptions_are_copied_inside_the_organization_only(cloning, inside):
-    services, shapes = cloning.app.state.services, cloning.app.state.services.use_case_shapes
-    services.use_case_shapes = lambda: [{**s, "field_meanings": {"summary": "Our internal wording"}} for s in shapes()]
+    services, shapes = cloning.app.state.services, cloning.app.state.services.catalog.use_case_shapes
+    services.catalog.use_case_shapes = lambda: [
+        {**s, "field_meanings": {"summary": "Our internal wording"}} for s in shapes()
+    ]
     kept, create = [], cloning.index.create
     cloning.index.create = lambda *args, settings=None, **kw: (
         kept.append(settings) or create(*args, settings=settings, **kw)
@@ -389,7 +391,7 @@ def test_a_failure_says_what_was_created(cloning):
 # ----------------------------------------------------------------- other pages
 def test_a_hidden_prompt_shows_no_text_or_results_elsewhere(world):
     services = world.app.state.services
-    services.use_cases = lambda: [
+    services.catalog.use_cases = lambda: [
         {
             "name": "claim_settlement_review",
             "prompt_name": LEGACY,

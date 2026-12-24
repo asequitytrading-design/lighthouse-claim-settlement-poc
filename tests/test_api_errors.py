@@ -147,7 +147,7 @@ def test_chat_stream_errors_become_notices():
 
 def test_dataset_listing_says_when_saved_datasets_are_missing():
     from types import SimpleNamespace
-    from lighthouse_poc.api.services import AppServices
+    from lighthouse_poc.api.use_case_service import UseCaseService
 
     def failing_list(use_cases, strict=False):
         raise OperationalError(DAILY)
@@ -158,7 +158,7 @@ def test_dataset_listing_says_when_saved_datasets_are_missing():
         datasets_service=SimpleNamespace(list=failing_list),
         logger=logging.getLogger("t"),
     )
-    listing = AppServices.datasets_listing(fake)
+    listing = UseCaseService.datasets_listing(fake)
     assert [d["name"] for d in listing["datasets"]] == ["golden:uc"]  # seeds still shown
     assert listing["notice"]["code"] == "daily_compute_limit"
     assert "could not be loaded" in listing["notice"]["message"]

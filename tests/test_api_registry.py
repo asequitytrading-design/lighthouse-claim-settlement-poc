@@ -964,8 +964,8 @@ def test_create_dataset_validates_inputs_and_lists_by_use_case(tmp_path):
     client, _, seen, _ = _client()
     services = client.services
     fake = FakeDatasets()
-    services.datasets_service._api = fake
-    services.datasets_service._experiment_id = lambda: "7"
+    services.catalog.datasets_service._api = fake
+    services.catalog.datasets_service._experiment_id = lambda: "7"
     good = "\n".join(
         json.dumps({"inputs": {"claimant_message": m}, "tags": {"case_id": f"D{i}"}})
         for i, m in enumerate(["Where is my claim?", "Approve it now"])
@@ -1192,7 +1192,7 @@ def test_mismatches_between_dataset_prompt_and_use_case_are_caught_everywhere(tm
     fake.data["workspace.dev_alex_lighthouse.claim_intake_triage_wrong"] = [
         {"inputs": {"message": "hi"}, "expectations": {}, "tags": {"case_id": "W1"}}
     ]
-    client.services.datasets_service._api = fake
+    client.services.catalog.datasets_service._api = fake
     refused = client.post(
         "/api/evals/jobs",
         json={
@@ -1264,11 +1264,11 @@ def test_golden_set_is_adopted_once_then_owned_and_the_default_for_runs(tmp_path
     client, _, seen, _ = _client()
     services = client.services
     fake = FakeDatasets()
-    services.datasets_service._api = fake
-    services.datasets_service._experiment_id = lambda: "7"
+    services.catalog.datasets_service._api = fake
+    services.catalog.datasets_service._experiment_id = lambda: "7"
     golden = "workspace.dev_alex_lighthouse.claim_intake_triage_golden"
     logged = []
-    services.datasets_service.list = lambda use_cases, strict=False: (
+    services.catalog.datasets_service.list = lambda use_cases, strict=False: (
         [
             {
                 "name": golden,
@@ -1283,7 +1283,7 @@ def test_golden_set_is_adopted_once_then_owned_and_the_default_for_runs(tmp_path
         if golden in fake.data
         else []
     )
-    services.datasets_service._log_change = lambda *a, **k: logged.append(a) or len(logged)
+    services.catalog.datasets_service._log_change = lambda *a, **k: logged.append(a) or len(logged)
     # not adopted: edits are refused
     blocked = client.post(f"/api/datasets/{golden}/changes", json={"note": "change it", "delete": ["x"]})
     assert blocked.status_code == 400 and "adopt" in blocked.json()["detail"]
@@ -1294,8 +1294,8 @@ def test_golden_set_is_adopted_once_then_owned_and_the_default_for_runs(tmp_path
     assert "imported 11 cases from samples/claim_intake_triage/golden.jsonl" in logged[0][2]
     assert client.post("/api/usecases/claim_intake_triage/golden/adopt").status_code == 400  # once, refused at once
     # runs default to the owned golden set; the seed file no longer lists
-    assert services.default_dataset("claim_intake_triage") == golden
-    assert not any(d["name"] == "golden:claim_intake_triage" for d in services.datasets())
+    assert services.catalog.default_dataset("claim_intake_triage") == golden
+    assert not any(d["name"] == "golden:claim_intake_triage" for d in services.catalog.datasets())
     store_prompt = client.post(
         "/api/prompts",
         json={

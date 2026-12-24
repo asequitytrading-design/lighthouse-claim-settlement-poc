@@ -1239,7 +1239,7 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
 
     @app.post("/api/prompts/{name}/versions")
     def prompt_register(name: str, body: RegisterRequest, request: Request):
-        _registry_call(lambda: services.check_template(name.rsplit(".", 1)[-1], body.template))
+        _registry_call(lambda: services.catalog.check_template(name.rsplit(".", 1)[-1], body.template))
         who = _user(request)
         return _registry_call(
             lambda: services.registry_service.register(
@@ -1255,13 +1255,13 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     @app.get("/api/evals/options")
     def eval_options(request: Request, prompt_name: str | None = None):
         _own_prompt(prompt_name, request)
-        return services.eval_options(prompt_name)
+        return services.catalog.eval_options(prompt_name)
 
     def _run_dataset(prompt_name: str, dataset: str | None, request: Request) -> str | None:
         """The dataset a run of this prompt uses: the chosen one, else the use case's owned golden set (None: the
         seed file). It must be the use case's and the active organization's, as on the dataset routes (X-77)."""
         use_case = short(prompt_name)
-        used = dataset or _registry_call(lambda: services.default_dataset(use_case))
+        used = dataset or _registry_call(lambda: services.catalog.default_dataset(use_case))
         if used and not _registry_call(lambda: is_dataset_of(services, use_case, used, request)):
             raise HTTPException(
                 400,
@@ -1277,7 +1277,7 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
         _own_prompt(body.prompt_name, request, works_on=True)
         if body.model and body.model not in services.offered_models:
             raise HTTPException(400, f"unknown model: {body.model}")
-        if not services.eval_options(body.prompt_name)["spec"]["available"]:
+        if not services.catalog.eval_options(body.prompt_name)["spec"]["available"]:
             raise HTTPException(400, f"no evaluation spec for {body.prompt_name}")
         if body.version and str(body.version).isdigit():  # retired is final (ADR-037): never evaluated again
             listed = _registry_call(lambda: services.registry_service.versions(body.prompt_name))
@@ -1288,7 +1288,7 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
                     "that is not retired.",
                 )
         body.dataset = _run_dataset(body.prompt_name, body.dataset, request)  # pinned by digest on the run
-        check = _registry_call(lambda: services.eval_check(body.prompt_name, body.version, body.dataset))
+        check = _registry_call(lambda: services.catalog.eval_check(body.prompt_name, body.version, body.dataset))
         if not check["ok"]:
             raise HTTPException(
                 400, "The golden dataset does not fit this prompt version: " + "; ".join(check["errors"])
@@ -1312,7 +1312,7 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     def eval_check(request: Request, prompt_name: str, version: str | None = None, dataset: str | None = None):
         _own_prompt(prompt_name, request)
         dataset = _run_dataset(prompt_name, dataset, request)
-        return _registry_call(lambda: services.eval_check(prompt_name, version, dataset))
+        return _registry_call(lambda: services.catalog.eval_check(prompt_name, version, dataset))
 
     from .dataset_routes import install_datasets
 
@@ -1351,7 +1351,7 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
 
     @app.get("/api/usecases")
     def use_cases(request: Request):
-        listed = _registry_call(services.use_cases)
+        listed = _registry_call(services.catalog.use_cases)
         scope = scope_of(request)
         if scope:  # the use case is the organization's; its prompt and the prompt's results follow the sharing
             listed = [
@@ -1472,13 +1472,13 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
 
     @app.get("/api/usecases/{name}/dataset")
     def use_case_dataset(name: str):
-        return _registry_call(lambda: services.dataset(name))
+        return _registry_call(lambda: services.catalog.dataset(name))
 
     @app.get("/api/prompts/usecases")
     def prompt_use_cases(request: Request):
         """What a prompt of each use case must use and contain, and whether it has one (X-16)."""
         scope = scope_of(request)
-        found, notice = _registry_call(lambda: services.prompt_use_cases(scope.owns if scope else None))
+        found, notice = _registry_call(lambda: services.catalog.prompt_use_cases(scope.owns if scope else None))
         if scope:
             found = [
                 {**u, "prompt_hidden": bool(u.get("registered")) and not scope.sees_prompt(u["prompt_name"])}
@@ -1494,7 +1494,7 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
                 409, f"The use case {body.use_case} is retired; create the prompt for another use case."
             )
         if (scope and not scope.owns("usecase", body.use_case)) or not _registry_call(
-            lambda: services.check_template(body.use_case, body.template)
+            lambda: services.catalog.check_template(body.use_case, body.template)
         ):
             raise HTTPException(400, f"unknown use case {body.use_case}")
         who = _user(request)

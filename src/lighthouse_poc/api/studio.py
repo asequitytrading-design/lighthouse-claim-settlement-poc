@@ -36,7 +36,7 @@ from .dataset_routes import MAX_TEXT, dataset_of, read_upload
 from .errors import CATALOG
 from .job_routes import job_started, requester_of
 from .org_scope import locate
-from .services import STUDIO_DATASET_PROMPT, STUDIO_SCORER_PROMPT
+from .studio_service import STUDIO_DATASET_PROMPT, STUDIO_SCORER_PROMPT
 
 
 class DraftBody(BaseModel):
@@ -67,7 +67,7 @@ def install_studio(app: FastAPI, services, runtime: AccessRuntime, call: Callabl
         if services.scorer_review is None or services.eval_configs is None:
             raise HTTPException(404, "the studio needs a profile with platform tables")
         services.experiments.require_use_case(use_case)
-        return next((s for s in services.use_case_shapes() if s["name"] == use_case), {})
+        return next((s for s in services.catalog.use_case_shapes() if s["name"] == use_case), {})
 
     def starter_of(kind: str, shape: dict) -> dict:
         found = starter(kind, list(shape.get("output_fields") or []), shape.get("decision_field"))
@@ -75,8 +75,12 @@ def install_studio(app: FastAPI, services, runtime: AccessRuntime, call: Callabl
 
     def ready(prompt_name: str) -> dict:
         try:
-            services.refuse_stopped(prompt_name)
-            return {"can_draft": True, "notice": None, "prompt_version": services.studio_prompt(prompt_name).label}
+            services.studio.refuse_stopped(prompt_name)
+            return {
+                "can_draft": True,
+                "notice": None,
+                "prompt_version": services.studio.studio_prompt(prompt_name).label,
+            }
         except (StudioNotPublished, AgentStopped) as exc:
             return {"can_draft": False, "notice": CATALOG.classify(exc).body()["detail"], "prompt_version": None}
 
@@ -85,7 +89,7 @@ def install_studio(app: FastAPI, services, runtime: AccessRuntime, call: Callabl
         shape = shape_of(name)
         return {
             "starters": [starter_of(kind, shape) for kind in KINDS],
-            "suggestion": services.scorer_suggestion(name, shape),
+            "suggestion": services.studio.scorer_suggestion(name, shape),
             **ready(STUDIO_SCORER_PROMPT),
             "records": {
                 **ready(STUDIO_DATASET_PROMPT),
@@ -104,7 +108,7 @@ def install_studio(app: FastAPI, services, runtime: AccessRuntime, call: Callabl
             raise HTTPException(400, "say what the prompt scorer should check")
         shape_of(name)
         org_id = locate(runtime.store, "usecase", name)[0] if runtime.store is not None else DEFAULT_ORG_ID
-        started = services.start_scorer_draft(
+        started = services.studio.start_scorer_draft(
             requester_of(request), name, org_id, body.request, body.kind, body.current
         )
         return JSONResponse(job_started(services, started), status_code=202)
@@ -128,7 +132,7 @@ def install_studio(app: FastAPI, services, runtime: AccessRuntime, call: Callabl
             if not sample:
                 raise ValueError("upload a sample or choose a golden dataset: the studio learns from its records")
             drafted = read_upload(None, body.drafted, None, shape)[0] if body.drafted else []
-            started = services.start_records_draft(
+            started = services.studio.start_records_draft(
                 requester_of(request), name, org_id, sample, drafted, body.scenario, body.count, body.request
             )
             return JSONResponse(job_started(services, started), status_code=202)
@@ -138,4 +142,4 @@ def install_studio(app: FastAPI, services, runtime: AccessRuntime, call: Callabl
     @app.get("/api/usecases/{name}/studio/jobs/{job_id}")
     def studio_job(name: str, job_id: str, request: Request):
         """One of the person's own drafts (Q8): status, progress and, once it ended, the draft. Kept KEEP_DAYS days."""
-        return services.studio_job(requester_of(request), (SCORER_DRAFT, RECORDS_DRAFT), job_id, name)
+        return services.studio.studio_job(requester_of(request), (SCORER_DRAFT, RECORDS_DRAFT), job_id, name)

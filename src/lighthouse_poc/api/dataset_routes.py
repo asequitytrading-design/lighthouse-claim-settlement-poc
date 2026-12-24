@@ -86,7 +86,7 @@ def read_upload(
 
 def is_dataset_of(services, use_case: str, dataset: str, request: Request) -> bool:
     """A saved dataset of this use case that belongs to the active organization (unassigned: Platform Team's)."""
-    if (services.dataset_use_case(dataset) or {}).get("name") != use_case:
+    if (services.catalog.dataset_use_case(dataset) or {}).get("name") != use_case:
         return False
     scope = scope_of(request)
     return scope is None or scope.owns("dataset", dataset)
@@ -96,7 +96,7 @@ def dataset_of(services, use_case: str, dataset: str, request: Request) -> list[
     """Records of a saved dataset of this use case and organization; any other does not exist."""
     if not is_dataset_of(services, use_case, dataset, request):
         raise ValueError("unknown golden dataset")
-    return services.datasets_service.records(dataset)
+    return services.catalog.datasets_service.records(dataset)
 
 
 def _parsed(records: str | list[dict]) -> list[dict]:
@@ -122,23 +122,23 @@ def install_datasets(app: FastAPI, services, call: Callable[[Callable[[], Any]],
 
     def use_case(name: str, request: Request) -> dict:
         scope = scope_of(request)
-        found = next((s for s in services.use_case_shapes() if s["name"] == name), None)
+        found = next((s for s in services.catalog.use_case_shapes() if s["name"] == name), None)
         if found is None or (scope and not scope.owns("usecase", name)):
             raise ValueError(f"unknown use case {name}")
         return found
 
     def use_case_of(dataset: str) -> dict:
-        found = services.dataset_use_case(dataset)
+        found = services.catalog.dataset_use_case(dataset)
         if found is None:
             raise ValueError("only a use case's saved golden datasets can be edited")
-        golden = dataset == services.datasets_service.golden_name(found["name"])
-        if golden and not services.datasets_service.golden_status(found["name"])["adopted"]:
+        golden = dataset == services.catalog.datasets_service.golden_name(found["name"])
+        if golden and not services.catalog.datasets_service.golden_status(found["name"])["adopted"]:
             raise ValueError("adopt the golden set first (it becomes v1 and owned in the app), then edit it")
         return found
 
     @app.get("/api/datasets")
     def listed(request: Request):
-        listing = call(services.datasets_listing)
+        listing = call(services.catalog.datasets_listing)
         scope = scope_of(request)
         if scope is None:
             return listing
@@ -158,7 +158,7 @@ def install_datasets(app: FastAPI, services, call: Callable[[Callable[[], Any]],
 
     @app.get("/api/datasets/{name}")
     def records(name: str):
-        return call(lambda: services.dataset_records(name))
+        return call(lambda: services.catalog.dataset_records(name))
 
     @app.get("/api/usecases/{name}/dataset-template")
     def template(
@@ -168,7 +168,7 @@ def install_datasets(app: FastAPI, services, call: Callable[[Callable[[], Any]],
             shape = use_case(name, request)
             return {
                 "filename": f"{name}_template.{kind}",
-                "content": template_file(shape, kind, services.example_records(name)),
+                "content": template_file(shape, kind, services.studio.example_records(name)),
             }
 
         made = call(build)
@@ -233,13 +233,15 @@ def install_datasets(app: FastAPI, services, call: Callable[[Callable[[], Any]],
                 raise ValueError(
                     f"{body.use_case} has a reviewed seed file: adopt it as the golden set, then add to it"
                 )
-            others = [s["name"] for s in services.use_case_shapes() if s["name"].startswith(f"{body.use_case}_")]
+            others = [
+                s["name"] for s in services.catalog.use_case_shapes() if s["name"].startswith(f"{body.use_case}_")
+            ]
             if any(f"{body.use_case}_{body.name}".startswith(f"{o}_") for o in others):
                 raise ValueError("this name would read as a golden dataset of another use case; choose another one")
             picked = _parsed(body.records)
             check_unique(picked)
             if as_job(len(picked), size_of(body.records)):  # Q9: saved by a ``dataset.create`` job
-                store = services.datasets_service
+                store = services.catalog.datasets_service
                 if store.exists(dataset_name(store, body.use_case, body.name), body.use_case):  # refused at once
                     raise ValueError(
                         f"A golden dataset named {body.name!r} already exists for {body.use_case}; choose another name "
@@ -254,16 +256,16 @@ def install_datasets(app: FastAPI, services, call: Callable[[Callable[[], Any]],
                     user=who(request),
                     note=body.note,
                     experiment_id=experiment_of(body.use_case),
-                    org_id=services._org_of_use_case(body.use_case),
+                    org_id=services.catalog._org_of_use_case(body.use_case),
                 )
                 return queued(dataset_jobs.DATASET_CREATE, wanted, request)
-            return services.datasets_service.create(
+            return services.catalog.datasets_service.create(
                 body.use_case, body.name, picked, shape["input_variables"], who(request), note=body.note
             )
 
         created = call(save)
         if isinstance(created, JSONResponse):  # the name is the person's from the moment they asked (Q9)
-            claim(request, "dataset", dataset_name(services.datasets_service, body.use_case, body.name))
+            claim(request, "dataset", dataset_name(services.catalog.datasets_service, body.use_case, body.name))
             return created
         claim(request, "dataset", created["name"])
         return created
@@ -286,10 +288,10 @@ def install_datasets(app: FastAPI, services, call: Callable[[Callable[[], Any]],
                     note=body.note,
                     base_version=_base(body.base_version),
                     experiment_id=experiment_of(found["name"]),
-                    org_id=services._org_of_use_case(found["name"]),
+                    org_id=services.catalog._org_of_use_case(found["name"]),
                 )
                 return queued(dataset_jobs.DATASET_ADD, wanted, request)
-            return services.datasets_service.add(
+            return services.catalog.datasets_service.add(
                 name, picked, found["input_variables"], who(request), body.note, _base(body.base_version)
             )
 
@@ -303,7 +305,7 @@ def install_datasets(app: FastAPI, services, call: Callable[[Callable[[], Any]],
             updated = [
                 {**_parsed([item])[0], "dataset_record_id": item.get("dataset_record_id")} for item in body.update
             ]
-            return services.datasets_service.edit(
+            return services.catalog.datasets_service.edit(
                 name, added, updated, body.delete, body.note, variables, who(request), _base(body.base_version)
             )
 
@@ -311,25 +313,27 @@ def install_datasets(app: FastAPI, services, call: Callable[[Callable[[], Any]],
 
     @app.get("/api/datasets/{name}/versions")
     def versions(name: str):
-        return {"versions": call(lambda: services.datasets_service.versions(name))}
+        return {"versions": call(lambda: services.catalog.datasets_service.versions(name))}
 
     @app.get("/api/datasets/{name}/diff")
     def diff(name: str, from_version: str = Query(alias="from"), to_version: str = Query(alias="to")):
         """from/to: version refs from /versions (v<n> own snapshot, d<n> or a bare integer = Delta version)."""
-        return call(lambda: services.datasets_service.diff(name, from_version, to_version))
+        return call(lambda: services.catalog.datasets_service.diff(name, from_version, to_version))
 
     @app.post("/api/usecases/{name}/golden/adopt")
     def adopt(name: str, request: Request):
         """Q9: a ``golden.adopt`` job (``202``) where the worker reaches the platform tables; else as before."""
         if not dataset_jobs.reaches_platform(services.profile):
-            adopted = call(lambda: services.adopt_golden(name, who(request)))
+            adopted = call(lambda: services.catalog.adopt_golden(name, who(request)))
             claim(request, "dataset", adopted["name"])
             return adopted
 
         def start():
-            if services.datasets_service.golden_status(name)["adopted"]:  # refused at once, as before (once only)
+            if services.catalog.datasets_service.golden_status(name)[
+                "adopted"
+            ]:  # refused at once, as before (once only)
                 raise ValueError(f"the golden set of {name} is already adopted; add records to it instead")
-            found = services.golden_source(name)
+            found = services.catalog.golden_source(name)
             wanted = dataset_jobs.AdoptJob(
                 use_case=name,
                 records=found["records"],
@@ -337,12 +341,12 @@ def install_datasets(app: FastAPI, services, call: Callable[[Callable[[], Any]],
                 variables=found["input_variables"],
                 user=who(request),
                 experiment_id=experiment_of(name),
-                org_id=services._org_of_use_case(name),
+                org_id=services.catalog._org_of_use_case(name),
             )
             return queued(dataset_jobs.GOLDEN_ADOPT, wanted, request)
 
         started = call(start)
-        claim(request, "dataset", services.datasets_service.golden_name(name))
+        claim(request, "dataset", services.catalog.datasets_service.golden_name(name))
         return started
 
     @app.get("/api/datasets/jobs/{job_id}")
