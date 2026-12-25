@@ -1332,7 +1332,7 @@ def cmd_platform_workspace(ctx: Context, args) -> int:
 
 def cmd_platform_seed(ctx: Context, args) -> int:
     from .platform.dialect import dialect_for
-    from .platform.seed_pack import MlflowWorkspace, SeedExporter, SeedImporter, SeedPack
+    from .platform.seed_pack import MlflowWorkspace, SeedExporter, SeedImporter, SeedPack, access_home
 
     names = _platform(ctx, args)
     directory = Path(args.dir)
@@ -1363,6 +1363,7 @@ def cmd_platform_seed(ctx: Context, args) -> int:
                 dialect=dialect_for(ctx.profile),
                 use_cases=[p.stem for p in SPEC_DIR.glob("*.yaml")],
                 workspace_values=hidden,
+                access_home=access_home(ctx.profile, ctx.logger),
             )
             pack, report = exporter.export(include_usage=args.include_usage)
             pack.write(directory)
@@ -1383,6 +1384,7 @@ def cmd_platform_seed(ctx: Context, args) -> int:
             experiment=args.experiment or ctx.profile.experiment,
             app_name=args.app_name,
             dialect=dialect_for(ctx.profile),
+            access_home=access_home(ctx.profile, ctx.logger),
         ).run(pack, include_usage=args.include_usage)
         for step, status, detail in report.rows:
             print(f"{status:<5} {step:<40} {detail}", file=ctx.out)
