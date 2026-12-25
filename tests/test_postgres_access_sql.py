@@ -123,3 +123,108 @@ def test_an_error_that_is_not_a_lost_connection_is_raised_once_not_hidden(access
     query, execute, proxy, schema = access_sql
     with pytest.raises(ProgrammingError):
         query(f"SELECT * FROM {schema}.no_such_table")
+
+
+# ----- Lakebase's connection rules, with no Databricks: an injected token provider and a recording stand-in for psycopg.connect
+def _lakebase_access(monkeypatch):
+    """The access engine on ``kind: lakebase`` whose every connection really goes to the local Postgres (password and
+    SSL replaced), while what the engine sent is recorded."""
+    import psycopg
+    from sqlalchemy import make_url
+
+    from lighthouse_poc.config import OpsStoreConfig, load_profile
+    from lighthouse_poc.platform import ops_store
+    from lighthouse_poc.platform.access_sql import ops_access_sql
+
+    base = make_url(URL.replace("postgresql+psycopg", "postgresql"))
+    real = psycopg.connect
+    sent, tokens, clock = [], iter(f"token-{n}" for n in range(1, 99)), [1000.0]
+    refuse = []
+
+    def fake_connect(*args, **kwargs):
+        sent.append(
+            {
+                "host": kwargs.get("host"),
+                "user": kwargs.get("user"),
+                "password": kwargs.get("password"),
+                "sslmode": kwargs.get("sslmode"),
+            }
+        )
+        if refuse:
+            refuse.pop()
+            raise psycopg.OperationalError("password authentication failed (the credential expired)")
+        return real(
+            host=base.host,
+            port=base.port,
+            dbname=base.database,
+            user=base.username,
+            password=base.password,
+            sslmode="disable",
+        )
+
+    monkeypatch.setattr(psycopg, "connect", fake_connect)
+    monkeypatch.setattr(ops_store.time, "monotonic", lambda: clock[0])
+    provider_calls = []
+    store = ops_store.OpsStore(
+        OpsStoreConfig(
+            kind="lakebase", host="direct.lakebase.example", database="db", user="app-sp", schema="lighthouse_ops"
+        ),
+        env={},
+        token_provider=lambda: provider_calls.append(1) or next(tokens),
+    )
+    profile = replace(load_profile("local-postgres"), ops_store=store.config)
+    monkeypatch.setattr(ops_store.OpsStore, "configured", classmethod(lambda cls, config, **kw: store))
+    query, execute = ops_access_sql(profile, LOG)
+    return query, store, sent, provider_calls, clock, refuse
+
+
+def test_lakebase_connections_carry_the_credential_require_ssl_and_use_the_direct_host(monkeypatch):
+    query, store, sent, provider_calls, clock, refuse = _lakebase_access(monkeypatch)
+    query("SELECT 1 AS n")
+    assert sent[0] == {"host": "direct.lakebase.example", "user": "app-sp", "password": "token-1", "sslmode": "require"}
+
+
+def test_a_credential_is_reused_inside_its_window_and_asked_for_again_after_it(monkeypatch):
+    from lighthouse_poc.platform.ops_store import TOKEN_REUSE_SECONDS
+
+    query, store, sent, provider_calls, clock, refuse = _lakebase_access(monkeypatch)
+    query("SELECT 1 AS n")
+    from lighthouse_poc.platform import access_sql
+
+    reads = access_sql._engines["access"][1]
+    reads.dispose()  # a new connection soon after: same credential, no second request to Databricks
+    clock[0] += 60
+    query("SELECT 1 AS n")
+    assert [s["password"] for s in sent] == ["token-1", "token-1"] and len(provider_calls) == 1
+    reads.dispose()
+    clock[0] += TOKEN_REUSE_SECONDS + 1  # the window is over: the next new connection gets a current credential
+    query("SELECT 1 AS n")
+    assert sent[-1]["password"] == "token-2" and len(provider_calls) == 2
+
+
+def test_a_refused_connection_makes_the_next_attempt_ask_for_a_new_credential(monkeypatch):
+    from lighthouse_poc.platform import access_sql
+    from lighthouse_poc.platform.access_sql import AccessStoreUnavailable
+
+    query, store, sent, provider_calls, clock, refuse = _lakebase_access(monkeypatch)
+    query("SELECT 1 AS n")
+    access_sql._engines["access"][1].dispose()
+    refuse.append(True)  # the server rejects the stored credential (expired or revoked)
+    with pytest.raises(AccessStoreUnavailable):
+        query("SELECT 1 AS n")
+    assert query("SELECT 1 AS n")[0]["n"] == 1  # the very next request asks again and works
+    assert sent[-1]["password"] != sent[0]["password"] and len(provider_calls) == 2
+
+
+def test_the_pooled_host_is_refused_for_the_access_store_too(monkeypatch):
+    from lighthouse_poc.config import ConfigurationError, OpsStoreConfig, load_profile
+    from lighthouse_poc.platform.access_sql import ops_access_sql
+
+    profile = replace(
+        load_profile("local-postgres"),
+        ops_store=OpsStoreConfig(
+            kind="lakebase", host="ep-x-pooler.lakebase.example", database="db", user="app", schema="lighthouse_ops"
+        ),
+    )
+    with pytest.raises(ConfigurationError, match="direct host"):
+        ops_access_sql(profile, LOG)

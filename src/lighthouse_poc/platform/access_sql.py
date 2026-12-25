@@ -25,6 +25,16 @@ class AccessStoreUnavailable(LighthouseError):
     access check depend on it, so the notice says so; a missing table is a different failure (the setup is behind)."""
 
 
+class AccessStoreNotGranted(AccessStoreUnavailable):
+    """The database is there, but the app's identity may not use the access tables: ``lighthouse platform ops grant`` has
+    not been run for it (or not since the identity changed)."""
+
+
+def _not_granted(exc: Exception) -> bool:
+    original = getattr(exc, "orig", exc)
+    return getattr(original, "sqlstate", None) == "42501" or type(original).__name__ == "InsufficientPrivilege"
+
+
 def ops_store_for_access(profile: Profile) -> OpsStore:
     """The operational store the profile names; ``access.store: ops`` without one is a configuration error."""
     store = OpsStore.configured(profile.ops_store)
@@ -80,10 +90,15 @@ def ops_access_sql(
         with reads.connect() as connection:
             return [dict(r._mapping) for r in connection.execute(text(sql.replace(":", "\\:")))]
 
-    def unavailable(exc: Exception) -> bool:
+    def _typed(exc: Exception) -> Exception:
+        """The typed error for what the person must be told, or the error itself (a missing table stays as it is)."""
         from sqlalchemy.exc import OperationalError
 
-        return isinstance(exc, OperationalError) or lost_connection(exc)
+        if _not_granted(exc):
+            return AccessStoreNotGranted("the app's identity may not use the access tables")
+        if isinstance(exc, OperationalError) or lost_connection(exc):
+            return AccessStoreUnavailable("the operational store cannot be reached")
+        return exc
 
     def query(sql: str) -> list[dict]:
         try:
@@ -95,18 +110,14 @@ def ops_access_sql(
                 logger.info("access_store_reconnect", extra={"store": "ops"})
                 return read(sql)  # the pool dropped the dead connection: one more try on a new one
         except Exception as exc:
-            if unavailable(exc):
-                raise AccessStoreUnavailable("the operational store cannot be reached") from exc
-            raise
+            raise _typed(exc) from exc
 
     def execute(sql: str) -> int | None:
         try:
             with writes.begin() as connection:
                 return changed_rows(connection.execute(text(sql.replace(":", "\\:"))))
         except Exception as exc:
-            if unavailable(exc):
-                raise AccessStoreUnavailable("the operational store cannot be reached") from exc
-            raise
+            raise _typed(exc) from exc
 
     logger.info("access_store_ops", extra={"store": store.describe().split(":", 1)[0]})
     return query, execute

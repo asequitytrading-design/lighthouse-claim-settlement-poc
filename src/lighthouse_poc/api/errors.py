@@ -473,6 +473,16 @@ RULES: tuple[ErrorRule, ...] = (
     ),
     # Before session_store_unavailable: both name psycopg, but this one takes sign-in down, not only the conversations
     ErrorRule(
+        "access_store_not_granted",
+        503,
+        "Sign-in and access checks are not set up yet",
+        "The database that keeps people, roles and sessions is running, but this app is not allowed to use its tables "
+        "yet, so no page can check who you are. Nothing was changed.",
+        f"Please ask {ADMIN} to run `lighthouse platform ops grant` for the app's identity (runbook: access tables on "
+        "the operational store).",
+        types=("AccessStoreNotGranted",),
+    ),
+    ErrorRule(
         "access_store_unavailable",
         503,
         "Sign-in and access checks are not available",
