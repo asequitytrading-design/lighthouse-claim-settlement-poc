@@ -43,3 +43,14 @@ test("parts that could not be read are named, never passed over", () => {
   assert.match(missingText(["agents", "published_prompts"])!, /^The agents and published prompts could not be read/);
   assert.match(missingText(["configurations"])!, /saved configurations could not be read/);
 });
+
+test("an unread knowledge index says what is unknown, in words, also when the agents are missing too", () => {
+  assert.equal(
+    missingText(["knowledge_index"]),
+    "The knowledge index could not be read, so it is not known whether knowledge search still uses this model. Please try again in a minute.",
+  );
+  const both = missingText(["agents", "knowledge_index"])!;
+  assert.match(both, /^The agents could not be read, so they are not listed\./);
+  assert.match(both, /The knowledge index could not be read, so it is not known whether knowledge search still uses this model\./);
+  assert.doesNotMatch(both, /knowledge_index/);
+});
