@@ -1446,6 +1446,52 @@ the client's workspace); the Progress log of PF1 has the before and after for ev
 go through `_execute` (the default) unless it provably changes nothing a request reads. Code that reads access state
 outside a request (the CLI, the worker) is unchanged: no scope, every read goes to the store.
 
+## ADR-047: The access store on the operational Postgres (Lakebase), in the operational chain (PF8, 2026-12-25)
+
+> **Status:** built locally (PF8, #281); not run on a workspace. Starts from the gate of PD-5 (`docs/spec-performance.md`):
+> the Lead's measurements of 2026-12-23 on a client workspace showed the pages still slow with little data, the time being
+> round trips to the SQL warehouse (log entry *X-107 to X-113 planned*).
+
+**Context.** Every request asks who the person is and what they may do: the session, the person, their bindings and
+organizations (ADR-046 reads them once per request). They sit in tables of the platform store, which on Databricks is a SQL
+warehouse: each read is a round trip of hundreds of milliseconds to seconds, and a session's last-seen time and the audit
+are writes to the warehouse. Postgres is the platform's relational database (decided 2026-12-20): Lakebase now, Amazon RDS for
+PostgreSQL later, and the operational store of ADR-048 already runs there with its own connection, grants and migrations.
+
+**Decision.**
+1. Seven tables move: `organization`, `principal`, `principal_identity`, `role_binding`, `idp_group_mapping`, `auth_session`,
+   `access_audit`. They are read and written together by `AccessStore`, and the queries join only among them.
+   `org_resource` and `resource_share` **stay in the platform store**: prompts, datasets and use cases read and write
+   them (SCD2, ADR-037), and no query joins them to the seven. `AccessStore` takes a second target for them
+   (`ResourceTarget`), so one store object serves both.
+2. **The operational chain makes them** (revision `ops_0004`), in the schema `lighthouse_ops`, with the shape the platform
+   chain gave them at revision 0035. This **amends the spec's wording** "the same revision chain, revision 0036": that chain
+   is written for one warehouse schema and has no way to create a subset of its tables in another store, while the
+   operational chain is Postgres-only already (ADR-048) and brings its own connection (Lakebase token, direct host), grants
+   (`lighthouse platform ops grant`) and the `setup_local` and readiness steps. No platform revision is added; the platform
+   tables stay as they are, so switching back is a setting.
+3. **The profile chooses:** `access.store: platform | ops` (`LIGHTHOUSE_ACCESS_STORE`), default `platform`. `ops` needs
+   `ops_store.kind` other than `none`; without one the app refuses to start with a message naming the setting.
+4. **A copy, not a move of the source.** `lighthouse access store move [--dry-run]` copies the seven tables to the
+   operational store, re-runnable, deleting nothing, and fails if a row is missing afterwards (a unique index of the target
+   that refuses a row counts as missing). A row already in the target is never overwritten; a difference is reported. The app
+   is stopped for the copy; `setup_local` reports rows that are not copied while `access.store` is `ops`.
+5. **Access stays exactly as strict (PD-2).** Nothing is cached across requests: a suspended person's next request is
+   refused (tested on the running app: 401), and sessions, bindings and the audit are read and written in Postgres.
+6. The seed pack follows the people: `organization` and `idp_group_mapping` are read and written where `access.store` says.
+   The sessions, people and bindings were never seeded.
+
+**Consequences.** The access part of a request costs round trips to Postgres (milliseconds on Lakebase) and not to the
+warehouse; the numbers come from PF9 on the client's workspace. A person or an organization written in the operational store
+is not in the platform tables any more: a way back is `access.store: platform` with the old rows (they stay as the copy left
+them), not a reverse copy. Reports and notebooks that read `organization` or `principal` from the platform schema see the rows
+of the day of the copy. `org_resource` and the shares keep the platform store's speed until a later item moves them.
+
+**Not done / open.** Nothing ran on Lakebase: the role, the grants (`ops_grant_statements` cover every table of the
+schema) and the token path are the same as for jobs and need the Lead's OK to try. The Doctor has no check of the
+access store yet; `setup_local` has one. Amazon RDS for PostgreSQL needs no change of code, only the connection of the
+operational store.
+
 ## ADR-048: Background jobs on PgQueuer in an operational Postgres store (2026-12-21)
 
 > **Status:** accepted (Q0, #171). Measured locally and on the Free Edition workspace (Lakebase, with the Lead's OK,

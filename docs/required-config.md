@@ -175,6 +175,7 @@ Not needed until background jobs use Lakebase (item Q3; the profiles default to 
 `LIGHTHOUSE_OPS_STORE` (`config/profiles/databricks*.yaml`, `ops_store.kind`), `LIGHTHOUSE_OPS_PGHOST`,
 `LIGHTHOUSE_OPS_PGUSER`, `LIGHTHOUSE_OPS_PGDATABASE` (`ops_store.host`, `user`, `database`: runs outside the app);
 locally `LIGHTHOUSE_OPS_DB_URL` (`config/profiles/local-postgres.yaml`, default the local database).
+Optional, not needed: `LIGHTHOUSE_ACCESS_STORE` (`access.store` in `config/profiles/local-postgres.yaml` and `databricks.yaml`, PF8, ADR-047): `platform` (default) or `ops`, where people, bindings, group mappings, sessions and the audit live; `ops` needs the operational store above and the copy made by `lighthouse access store move` (runbook section *Access tables on the operational store*). Set it for the app, the worker and the jobs alike.
 Optional profile section `jobs` (fair use of background jobs, Q2; `config.py` `_jobs_config`): `per_person` (2) and
 `per_org` (8) jobs of one kind running at once, `queued_per_person` (20) waiting, `kinds.<kind>.per_person|per_org`
 for one kind; the defaults apply when it is left out. A kind may set its own defaults below the profile's override:

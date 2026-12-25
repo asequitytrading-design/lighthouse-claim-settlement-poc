@@ -303,7 +303,7 @@ change the profile's default.
 
 The operational store for background jobs (Postgres: Lakebase now, Amazon RDS for PostgreSQL later) has its own
 revisions (`ops_0001` job tables, `ops_0002` `schedule_run` for the worker schedules, `ops_0003` the index that finds a
-prompt version's evaluations and a run's traces, ...) and PgQueuer's tables;
+prompt version's evaluations and a run's traces, `ops_0004` the access tables, ...) and PgQueuer's tables;
 one command applies both, with or before the deploy (without `schedule_run` every schedule round fails its claim, so
 the gateway check and the usage collection never run), and is
 idempotent. Without a store (`ops_store.kind: none`) it reports SKIPPED. A Databricks deploy uses Lakebase for background jobs when the environment says `lakebase.ops_store: lakebase` (the app finds the endpoint's direct host from the project); the default is `none` (jobs in the app's memory).
@@ -311,6 +311,8 @@ With `LIGHTHOUSE_OPS_STORE=lakebase`, a run outside the app (this laptop, a note
 `LIGHTHOUSE_OPS_PGHOST` (the Lakebase endpoint's **direct** host; the `-pooler` host is refused), `LIGHTHOUSE_OPS_PGUSER` (your identity) and, if not
 `databricks_postgres`, `LIGHTHOUSE_OPS_PGDATABASE`; the app itself uses its bound database resource. A store that is
 configured but cannot connect reports `NOT_BOUND` and the command exits 1:
+
+**Access tables on the operational store (PF8, ADR-047).** By default people, bindings, group mappings, sessions and the audit stay in the platform store (`access.store: platform`). To move them to the operational Postgres (Lakebase) on a workspace, with the Lead's OK and one workspace at a time: (1) `lighthouse --profile <profile> platform ops upgrade` (revision `ops_0004` makes the seven tables; the app's role needs the grants of `platform ops grant`, which cover them); (2) **stop the app**; (3) `lighthouse --profile <profile> access store move --dry-run`, then without `--dry-run`: it copies the rows, can be run again, deletes nothing and fails with exit code 1 if a row is missing afterwards (a row already in the target is never overwritten; a difference is reported); (4) set `LIGHTHOUSE_ACCESS_STORE=ops` for the app, the worker and the jobs (or `access.store` in the profile) and start the app. `org_resource` and the shares stay in the platform store. Back: set `access.store` to `platform`; rows written to the operational store since the copy are not copied back. Locally `python3 scripts/setup_local.py --check` with `LIGHTHOUSE_ACCESS_STORE=ops` reports rows that were not copied.
 
 ```powershell
 lighthouse --profile databricks platform ops status
