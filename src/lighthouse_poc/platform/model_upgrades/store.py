@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import datetime, timezone
 from typing import Any, Callable
 
@@ -121,6 +122,45 @@ class UpgradeStore:
                     f"WHERE upgrade_id = {q(upgrade_id)} AND prompt_name = {q(prompt_name)} "
                     f"AND {side}_job_id = {q(job_id)} AND {side}_run_id IS NULL"
                 )
+
+    def set_decision(
+        self,
+        upgrade_id: str,
+        prompt_name: str,
+        decision: str,
+        by: str,
+        rationale: str,
+        self_approved: bool,
+        at: datetime | None = None,
+        expect_candidate_job: str | None = None,
+    ) -> None:
+        """The decision on the item (MM-D5: never on the prompt version). Only an item that is not switched and, when
+        given, still has the candidate evaluation whose evidence was checked: an evaluation again in between pinned it
+        anew and its decision is not this one's. The caller reads the item back to see whether it was written."""
+        q = self._q
+        self._execute(
+            f"UPDATE {self._table(ITEM)} SET decision = {q(decision)}, decided_by = {q(by)}, "
+            f"decided_at = {q(at or datetime.now(timezone.utc))}, rationale = {q(rationale)}, "
+            f"self_approved = {q(self_approved)} WHERE upgrade_id = {q(upgrade_id)} AND prompt_name = {q(prompt_name)} "
+            "AND switched_at IS NULL"
+            + (f" AND candidate_job_id = {q(expect_candidate_job)}" if expect_candidate_job else "")
+        )
+
+    def switched(self, upgrade_id: str, prompt_name: str, agents: list[dict], by: str, at: datetime) -> str:
+        """The statement that records a switch (with the agents' previous models); it changes nothing twice."""
+        q = self._q
+        return (
+            f"UPDATE {self._table(ITEM)} SET switched_at = {q(at)}, switched_by = {q(by)}, agents = {q(json.dumps(agents))} "
+            f"WHERE upgrade_id = {q(upgrade_id)} AND prompt_name = {q(prompt_name)} AND switched_at IS NULL"
+        )
+
+    def rolled_back(self, upgrade_id: str, prompt_name: str, by: str, at: datetime) -> str:
+        q = self._q
+        return (
+            f"UPDATE {self._table(ITEM)} SET rolled_back_at = {q(at)}, rolled_back_by = {q(by)} "
+            f"WHERE upgrade_id = {q(upgrade_id)} AND prompt_name = {q(prompt_name)} AND switched_at IS NOT NULL "
+            "AND rolled_back_at IS NULL"
+        )
 
     def close(self, upgrade_id: str, status: str, by: str, at: datetime | None = None) -> None:
         q = self._q
