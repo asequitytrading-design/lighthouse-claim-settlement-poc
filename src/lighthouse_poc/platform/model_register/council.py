@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, replace
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from ...csv_file import write_csv
@@ -36,7 +36,14 @@ LIMITS = {"rationale": 1000, "conditions": 1000}
 FIELDS = ("decision", "uses", "conditions", "rationale", "review_on", "version")
 
 # outcomes of confirming many approvals at once
-CONFIRMED, NOT_WAITING, OWN, NOT_FOUND = "confirmed", "no_longer_waiting", "own_proposal", "not_found"
+CONFIRMED, NOT_WAITING, OWN, NOT_FOUND, CHANGED = (
+    "confirmed",
+    "no_longer_waiting",
+    "own_proposal",
+    "not_found",
+    "changed_meanwhile",
+)
+MAX_CONFIRM = 200
 
 
 class DecisionInvalid(LighthouseError):
@@ -117,7 +124,7 @@ def decision_from_form(
     uses = current.uses
     if decision == ALLOW:
         asked = raw.get("uses", list(current.uses))
-        if not isinstance(asked, (list, tuple)) or set(asked) - set(USES):
+        if not isinstance(asked, (list, tuple)) or not all(isinstance(u, str) for u in asked) or set(asked) - set(USES):
             errors["uses"] = "must be some of " + ", ".join(USES)
         else:
             uses = tuple(u for u in USES if u in asked)
@@ -166,35 +173,42 @@ class Confirmation:
     outcome: str
     label: str = ""
     entry: RegisterEntry | None = None
+    overridden: bool = False  # the superadmin confirmed their own proposal (ADR-045), audited as such
 
     def as_dict(self) -> dict[str, Any]:
         return {"register_id": self.register_id, "outcome": self.outcome, "label": self.label}
 
 
 def confirmations(
-    ids: Sequence[str],
+    shown: Mapping[str, str],
     entries: Mapping[str, RegisterEntry],
     actor: str,
     savers: Callable[[RegisterEntry], Iterable[str]],
     override: bool = False,
 ) -> list[Confirmation]:
     """The approvals to confirm (MG-D7), each with its outcome: confirmed (allowed as it was imported), no longer waiting
-    (someone decided meanwhile), the person's own proposal, or not found. Asked once per ID, in the order given."""
+    (someone decided meanwhile), changed meanwhile (a file imported again changed what the person saw: its uses or
+    conditions), the person's own proposal, or not found. ``shown``: each register ID with the version (``valid_from``)
+    the person saw, in the order given; a confirmation never covers content nobody saw (review of #279)."""
     found: list[Confirmation] = []
-    seen: set[str] = set()
-    for register_id in ids:
-        if register_id in seen:
-            continue
-        seen.add(register_id)
+    for register_id, version in shown.items():
         entry = entries.get(register_id)
         if entry is None:
             found.append(Confirmation(register_id, NOT_FOUND))
         elif entry.status != "to_confirm":
             found.append(Confirmation(register_id, NOT_WAITING, entry.label()))
-        elif is_own(actor, savers(entry)) and not override:
-            found.append(Confirmation(register_id, OWN, entry.label()))
+        elif str(version or "") != str(entry.valid_from or ""):
+            found.append(Confirmation(register_id, CHANGED, entry.label()))
         else:
-            found.append(Confirmation(register_id, CONFIRMED, entry.label(), replace(entry, status="allowed")))
+            own = is_own(actor, savers(entry))
+            if own and not override:
+                found.append(Confirmation(register_id, OWN, entry.label()))
+            else:
+                found.append(
+                    Confirmation(
+                        register_id, CONFIRMED, entry.label(), replace(entry, status="allowed"), overridden=own
+                    )
+                )
     return found
 
 
@@ -231,18 +245,52 @@ DECISION_COLUMNS = (
 )
 
 
-def decisions_csv(decisions: Iterable[Mapping[str, Any]], entries: Mapping[str, RegisterEntry]) -> str:
-    """Every decision for the council's records, newest first, with the entry it was about; cells that a spreadsheet would
-    run are written safely (``csv_file.write_csv``)."""
+AS_DECIDED = ("provider", "model", "versions", "type", "platforms")
+
+
+def _moment(value: Any) -> datetime | None:
+    try:
+        found = datetime.fromisoformat(str(value).replace("Z", "+00:00")) if value else None
+    except ValueError:
+        return None
+    if found is not None and found.tzinfo is None:
+        found = found.replace(tzinfo=timezone.utc)
+    return found
+
+
+def as_decided(decision: Mapping[str, Any], history: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
+    """The entry as the decision saw it: the version it wrote (the same time as ``decided_at``: the council and the file
+    import write both with one time), else the version that was current then. Never today's entry: an edit after the
+    decision changes the entry, not what was decided (review of #279). None when no such version is in the history."""
+    when = _moment(decision.get("decided_at"))
+    if when is None:
+        return None
+    before = [v for v in history if (_moment(v.get("valid_from")) or when) <= when]
+    if not before:
+        return None
+    chosen = max(before, key=lambda v: _moment(v.get("valid_from")) or when)
+    return {k: chosen.get(k) for k in AS_DECIDED}
+
+
+def with_versions(
+    decisions: Iterable[Mapping[str, Any]], histories: Mapping[str, Sequence[Mapping[str, Any]]]
+) -> list[dict[str, Any]]:
+    """Each decision with ``as_decided``: the entry's provider, model, versions, type and platforms when it was decided."""
+    return [{**d, "as_decided": as_decided(d, histories.get(str(d.get("register_id")), []))} for d in decisions]
+
+
+def decisions_csv(decisions: Iterable[Mapping[str, Any]]) -> str:
+    """Every decision for the council's records, newest first, with the entry as it was decided (``with_versions``);
+    cells that a spreadsheet would run are written safely (``csv_file.write_csv``)."""
     rows = []
     for d in decisions:
-        entry = entries.get(str(d.get("register_id")))
+        seen = d.get("as_decided") or {}
         rows.append(
             [
                 str(d.get("decided_at") or "")[:19],
-                entry.provider if entry else "",
-                entry.model if entry else "",
-                entry.versions if entry else "",
+                seen.get("provider") or "",
+                seen.get("model") or "",
+                seen.get("versions") or "",
                 d.get("decision") or "",
                 ";".join(d.get("uses") or ()),
                 d.get("conditions") or "",

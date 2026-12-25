@@ -2141,7 +2141,14 @@ def test_the_council_decides_and_confirms_many_and_its_records_read_back(pg):
 
     from lighthouse_poc.platform.dialect import PostgresDialect
     from lighthouse_poc.platform.model_register import ModelRegister, RegisterEntry
-    from lighthouse_poc.platform.model_register.council import ALLOW, confirmations, decision_from_form, decisions_csv
+    from lighthouse_poc.platform.model_register.council import (
+        ALLOW,
+        confirmations,
+        decision_from_form,
+        decisions_csv,
+        with_versions,
+    )
+    from lighthouse_poc.platform.scd2 import change_time
     from lighthouse_poc.platform.model_register.csv_import import savers_since_decision
 
     engine, names, migrator = pg
@@ -2167,8 +2174,9 @@ def test_the_council_decides_and_confirms_many_and_its_records_read_back(pg):
          "review_on": "2099-01-31", "version": current["rg-mm11-a"].valid_from},
         current["rg-mm11-a"], "grace@example.com", lambda: {"ada@example.com"},
     )  # fmt: skip
-    execute([live.decisions_statement([made.entry], made.status, made.rationale, "app", "grace@example.com"),
-             *live.batch_statements([made.entry], "grace@example.com")])  # fmt: skip
+    at = change_time()  # the record and its version share one time, as the route writes them
+    execute([live.decisions_statement([made.entry], made.status, made.rationale, "app", "grace@example.com", at),
+             *live.batch_statements([made.entry], "grace@example.com", at)])  # fmt: skip
     found = live.refresh()["rg-mm11-a"]
     assert (
         found.status == "allowed" and found.conditions == "Synthetic data only" and str(found.review_on) == "2099-01-31"
@@ -2177,7 +2185,7 @@ def test_the_council_decides_and_confirms_many_and_its_records_read_back(pg):
     assert [v["status"] for v in histories["rg-mm11-a"]] == ["allowed", "proposed"]
     assert savers_since_decision(histories["rg-mm11-o"]) == {"ada@example.com"}
     outcome = confirmations(
-        ["rg-mm11-o", "rg-mm11-v"],
+        {i: live.get()[i].valid_from for i in ("rg-mm11-o", "rg-mm11-v")},
         live.get(),
         "grace@example.com",
         lambda e: savers_since_decision(histories[e.register_id]),
@@ -2192,8 +2200,15 @@ def test_the_council_decides_and_confirms_many_and_its_records_read_back(pg):
     records = live.decisions()
     assert len(records) == 3 and {r["register_id"] for r in records} == {"rg-mm11-a", "rg-mm11-o", "rg-mm11-v"}
     assert [r["decision"] for r in live.decisions("rg-mm11-a")] == ["allowed"]
-    sheet = decisions_csv(records, after)
+    sheet = decisions_csv(with_versions(records, live.histories({r["register_id"] for r in records})))
     assert sheet.count("\r\n") == 4 and "Met the scorecard" in sheet and "grace@example.com" in sheet
+    # review of #279: the entry edited after the decision (4.6 → 4.0-4.9, back to proposed); the record keeps 4.6
+    edited = replace(after["rg-mm11-a"], versions="4.0-4.9", status="proposed")
+    execute(live.batch_statements([edited], "ada@example.com"))
+    assert live.refresh()["rg-mm11-a"].versions == "4.0-4.9"
+    (kept,) = with_versions(live.decisions("rg-mm11-a"), live.histories(["rg-mm11-a"]))
+    assert kept["as_decided"]["versions"] == "4.6" and kept["as_decided"]["provider"] == "Example Labs"
+    assert ",4.6,allowed," in decisions_csv([kept]) and "4.0-4.9" not in decisions_csv([kept])
     current_rows = _rows(engine, f"SELECT register_id FROM {table('model_register')} WHERE is_current = TRUE")
     assert len(current_rows) == 3  # one current version per entry
     execute(

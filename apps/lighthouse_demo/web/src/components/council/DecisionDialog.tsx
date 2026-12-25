@@ -99,7 +99,7 @@ export function DecisionDialog({
           </button>
           <button
             onClick={run}
-            disabled={busy || !why.trim() || (against && impact.loading)}
+            disabled={busy || !why.trim() || (against && (impact.loading || !!impact.error))} // never past an unread warning
             className={choice === "allow" ? btn.approve : btn.reject}
           >
             {busy ? <Loader2 size={14} className="animate-spin" /> : <Icon size={14} />} {LABEL[choice]} model

@@ -148,7 +148,10 @@ export function CouncilEntry({ id, onBack, onUpgrade }: { id: string; onBack: ()
         <DecisionDialog
           entry={e}
           uses={USES_OF_TYPE[e.type] ?? []}
-          onClose={() => setDeciding(false)}
+          onClose={() => {
+            setDeciding(false);
+            setRead((n) => n + 1); // read it again: after "changed while you were deciding" the next try sends what it says now
+          }}
           onUpgrade={onUpgrade}
           onDecided={(text) => {
             setDeciding(false);
@@ -157,7 +160,7 @@ export function CouncilEntry({ id, onBack, onUpgrade }: { id: string; onBack: ()
           }}
         />
       )}
-      {printing && e && <DecisionRecord entry={e} decision={printing} onClose={() => setPrinting(null)} />}
+      {printing && <DecisionRecord decision={printing} onClose={() => setPrinting(null)} />}
     </>
   );
 }

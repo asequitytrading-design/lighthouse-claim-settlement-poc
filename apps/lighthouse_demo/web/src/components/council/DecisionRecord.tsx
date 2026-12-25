@@ -2,16 +2,18 @@
 // Only the record is printed (the print rule in index.css hides the rest of the page).
 import { createPortal } from "react-dom";
 import { Printer } from "lucide-react";
-import { fmt, RegisterDecision, RegisterEntry } from "../../api";
+import { fmt, RegisterDecision } from "../../api";
 import { PRODUCT } from "../../brand";
 import { USE_LABEL } from "../ModelRegister";
 import { btn, Modal } from "../ui";
 
-export function DecisionRecord({ entry, decision, onClose }: { entry: RegisterEntry; decision: RegisterDecision; onClose: () => void }) {
+export function DecisionRecord({ decision, onClose }: { decision: RegisterDecision; onClose: () => void }) {
+  const seen = decision.as_decided; // the entry as it was decided, never as it is now (review of #279)
+  const model = seen ? `${seen.provider} ${seen.model} ${seen.versions}`.trim() : "not in the history";
   const rows: [string, string][] = [
-    ["Model", `${entry.provider} ${entry.model} ${entry.versions}`.trim()],
-    ["Type", entry.type],
-    ["Platforms", entry.platforms.join(", ") || "any"],
+    ["Model", model],
+    ["Type", seen?.type ?? "–"],
+    ["Platforms", seen ? seen.platforms.join(", ") || "any" : "–"],
     ["Decision", decision.decision],
     ["Used for", decision.uses.map((u) => USE_LABEL[u] ?? u).join(", ") || "–"],
     ["Conditions", decision.conditions ?? "–"],
@@ -26,7 +28,7 @@ export function DecisionRecord({ entry, decision, onClose }: { entry: RegisterEn
   return (
     <Modal
       title="Decision of the model council"
-      subtitle={`${entry.provider} ${entry.model} ${entry.versions}`.trim()}
+      subtitle={model}
       onClose={onClose}
       footer={
         <>
@@ -43,7 +45,7 @@ export function DecisionRecord({ entry, decision, onClose }: { entry: RegisterEn
       {createPortal(
         <div className="print-record hidden text-sm">
           <h1 className="text-base font-semibold mb-1">{PRODUCT}: decision of the model council</h1>
-          <p className="mb-3">{`${entry.provider} ${entry.model} ${entry.versions}`.trim()}</p>
+          <p className="mb-3">{model}</p>
           <Fields rows={rows} />
         </div>,
         document.body,

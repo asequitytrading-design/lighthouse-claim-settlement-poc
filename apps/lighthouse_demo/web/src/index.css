@@ -167,9 +167,10 @@ textarea::placeholder {
     transition-duration: 0.01ms !important;
   }
 }
-/* A printed council record (MM11): only the record, on plain paper. The record is a copy placed straight under <body>. */
+/* A printed council record (MM11): while one is open (a copy placed straight under <body>), only it is printed; every
+   other page prints as before (review of #279). */
 @media print {
-  body > :not(.print-record) {
+  body:has(> .print-record) > :not(.print-record) {
     display: none !important;
   }
   .print-record {

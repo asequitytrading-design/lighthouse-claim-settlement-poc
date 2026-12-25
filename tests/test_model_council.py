@@ -22,6 +22,9 @@ from lighthouse_poc.platform.model_register.council import (
     decision_from_form,
     decisions_csv,
     queue_filter,
+    with_versions,
+    as_decided,
+    CHANGED,
 )
 from test_model_register import PATH, _entry
 from test_model_register_csv import _fixture
@@ -131,7 +134,8 @@ def test_confirming_many_says_what_happened_to_each():
         "rg-c": _entry(register_id="rg-c", status="to_confirm", model="Orion"),
     }
     savers = {"rg-a": {"ada@example.com"}, "rg-c": {ME}}
-    found = confirmations(["rg-a", "rg-b", "rg-c", "rg-x", "rg-a"], entries, ME, lambda e: savers[e.register_id])
+    shown = {"rg-a": "", "rg-b": "", "rg-c": "", "rg-x": ""}
+    found = confirmations(shown, entries, ME, lambda e: savers[e.register_id])
     assert [(c.register_id, c.outcome) for c in found] == [
         ("rg-a", CONFIRMED),
         ("rg-b", NOT_WAITING),
@@ -139,7 +143,23 @@ def test_confirming_many_says_what_happened_to_each():
         ("rg-x", NOT_FOUND),
     ]
     assert found[0].entry.status == "allowed" and found[0].entry.uses == entries["rg-a"].uses
-    assert confirmations(["rg-c"], entries, ME, lambda e: savers[e.register_id], override=True)[0].outcome == CONFIRMED
+    assert not found[0].overridden
+    mine = confirmations({"rg-c": ""}, entries, ME, lambda e: savers[e.register_id], override=True)[0]
+    assert (
+        mine.outcome == CONFIRMED and mine.overridden
+    )  # the superadmin's own: confirmed, and said so (review of #279)
+
+
+def test_a_confirmation_never_covers_content_nobody_saw():
+    """Review of #279: a file imported again can change an approval to confirm (uses, conditions) while it waits."""
+    seen = _entry(register_id="rg-a", status="to_confirm", uses=("app",), conditions="No personal data",
+                  valid_from="2026-12-25 09:00:00+00:00")  # fmt: skip
+    now = _entry(register_id="rg-a", status="to_confirm", uses=("app", "judge"), conditions=None,
+                 valid_from="2026-12-25 10:00:00+00:00")  # fmt: skip
+    (changed,) = confirmations({"rg-a": seen.valid_from}, {"rg-a": now}, ME, lambda e: ())
+    assert changed.outcome == CHANGED and changed.entry is None
+    (fine,) = confirmations({"rg-a": now.valid_from}, {"rg-a": now}, ME, lambda e: ())
+    assert fine.outcome == CONFIRMED
 
 
 def test_the_council_views_of_the_register():
@@ -152,16 +172,37 @@ def test_the_council_views_of_the_register():
     assert not queue_filter(_entry(status="allowed"), "nonsense", TODAY)
 
 
+DECIDED = {"register_id": "rg-1", "decision": "allowed", "uses": ["app"], "rationale": "=HYPERLINK(1)", "decided_by": ME,
+           "decided_at": "2026-12-25 10:00:00+00:00", "source": "app", "decision_id": "dc-1"}  # fmt: skip
+
+
+def _version(at, status, versions):
+    return {**_entry(versions=versions, status=status).as_dict(), "valid_from": at}
+
+
 def test_the_records_hold_who_what_why_and_when_and_formulas_are_made_safe():
-    entries = {"rg-1": _entry()}
-    text = decisions_csv(
-        [{"register_id": "rg-1", "decision": "allowed", "uses": ["app"], "rationale": "=HYPERLINK(1)",
-          "decided_by": ME, "decided_at": "2026-12-25 10:00:00+00:00", "source": "app", "decision_id": "dc-1"}],
-        entries,
-    )  # fmt: skip
+    history = {"rg-1": [_version("2026-12-25 10:00:00+00:00", "allowed", "3.5")]}
+    text = decisions_csv(with_versions([DECIDED], history))
     head, row = text.splitlines()[:2]
     assert head.startswith("decided_at,provider,model,versions,decision,uses,conditions,review_on,rationale")
     assert "Alibaba,Qwen,3.5,allowed,app" in row and ME in row and "'=HYPERLINK(1)" in row
+
+
+def test_a_record_shows_the_entry_as_it_was_decided_not_as_it_is_today():
+    """Review of #279: allowed for 4.6, then edited to 4.0-4.9 (back to proposed); the record still says 4.6."""
+    history = [  # newest first
+        _version("2026-12-26 08:00:00+00:00", "proposed", "4.0-4.9"),
+        _version("2026-12-25 10:00:00+00:00", "allowed", "4.6"),  # written with the decision, at the same time
+        _version("2026-12-24 09:00:00+00:00", "proposed", "4.6"),
+    ]
+    (record,) = with_versions([DECIDED], {"rg-1": history})
+    assert record["as_decided"]["versions"] == "4.6"
+    row = decisions_csv([record]).splitlines()[1]
+    assert ",4.6,allowed," in row and "4.0-4.9" not in row
+    # a decision written a moment before its version (older records): the version current then
+    earlier = {**DECIDED, "decided_at": "2026-12-25 09:59:59+00:00"}
+    assert as_decided(earlier, history)["versions"] == "4.6"
+    assert as_decided({**DECIDED, "decided_at": "2026-12-01 00:00:00+00:00"}, history) is None
 
 
 # ------------------------------------------------------------------ the routes
@@ -261,16 +302,60 @@ def test_confirming_many_with_one_no_longer_waiting(monkeypatch):
     fixture.profile.register.refresh()
     council, _ = _council(fixture)
     fixture.sql.clear()
-    done = council.post(f"{PATH}/confirm", {"ids": ids, "rationale": "Approved by the council on 2026-12-01"})
+    done = council.post(f"{PATH}/confirm", {"entries": _shown(fixture, ids), "rationale": "Approved on 2026-12-01"})
     assert done.status_code == 200, done.text
     body = done.json()
     assert body["confirmed"] == 2 and [r["outcome"] for r in body["results"]] == [CONFIRMED, CONFIRMED, NOT_WAITING]
     written = [s for batch in fixture.sql for s in batch]
     assert len(written) == 3 and "model_decision" in written[0]  # one record statement for both, one batch
     assert {fixture.table.rows[i]["status"] for i in ids[:2]} == {"allowed"}
-    again = council.post(f"{PATH}/confirm", {"ids": ids[:2], "rationale": "again"}).json()
+    again = council.post(f"{PATH}/confirm", {"entries": _shown(fixture, ids[:2]), "rationale": "again"}).json()
     assert again["confirmed"] == 0 and {r["outcome"] for r in again["results"]} == {NOT_WAITING}
-    assert council.post(f"{PATH}/confirm", {"ids": ids, "rationale": ""}).status_code == 422
+    assert council.post(f"{PATH}/confirm", {"entries": _shown(fixture, ids), "rationale": ""}).status_code == 422
+    assert council.post(f"{PATH}/confirm", {"entries": _shown(fixture, ids), "rationale": "a\x00b"}).status_code == 422
+    assert council.post(f"{PATH}/confirm", {"ids": ids, "rationale": "x"}).status_code == 422  # the version is needed
+    many = council.post(f"{PATH}/confirm", {"entries": [{"register_id": f"rg-{i}", "version": ""} for i in range(201)],
+                                            "rationale": "x"})  # fmt: skip
+    assert many.status_code == 422 and "At most 200" in many.json()["detail"]["message"]
+
+
+def _shown(fixture, ids):
+    current = fixture.profile.register.get()
+    return [{"register_id": i, "version": current[i].valid_from or ""} for i in ids]
+
+
+def test_confirming_many_refuses_an_approval_changed_since_it_was_shown(monkeypatch):
+    fixture = _fixture(monkeypatch)
+    rid = _proposed(fixture)
+    fixture.table.rows[rid].update(status="to_confirm", valid_from="2026-12-25 10:00:00+00:00")
+    fixture.profile.register.refresh()
+    council, _ = _council(fixture)
+    fixture.sql.clear()
+    stale = council.post(f"{PATH}/confirm", {"entries": [{"register_id": rid, "version": "2026-12-25 09:00:00+00:00"}],
+                                             "rationale": "Approved before"}).json()  # fmt: skip
+    assert stale["confirmed"] == 0 and stale["results"][0]["outcome"] == CHANGED
+    assert fixture.sql == [] and fixture.table.rows[rid]["status"] == "to_confirm"
+
+
+def test_the_superadmin_confirming_their_own_import_is_audited_as_an_override(monkeypatch):
+    fixture = _fixture(monkeypatch)
+    admin = fixture.person("platform-admin")
+    me = admin.get("/api/me").json()["principal"]
+    name = me.get("email") or me.get("display_name")
+    rid = _proposed(fixture)
+    fixture.table.rows[rid]["status"] = "to_confirm"
+    fixture.profile.register.refresh()
+    monkeypatch.setattr(
+        fixture.profile.register, "histories", lambda ids: {rid: [{**fixture.table.rows[rid], "proposed_by": name}]}
+    )
+    done = admin.post(f"{PATH}/confirm", {"entries": _shown(fixture, [rid]), "rationale": "Approved before"}).json()
+    assert done["confirmed"] == 1
+    events = [
+        e
+        for e in fixture.application.state.services.access_runtime.store.events
+        if e["action"] == "model.register.decide"
+    ]
+    assert any("superadmin override" in str(e) for e in events)
 
 
 @pytest.mark.parametrize("persona", ["auditor", "ap-admin", "ap-viewer", "gb-admin"])
@@ -279,7 +364,10 @@ def test_people_outside_the_council_see_and_cannot_decide(monkeypatch, persona):
     rid = _proposed(fixture)
     person = fixture.person(persona)
     assert person.post(f"{PATH}/{rid}/decision", _form(rid, fixture)).status_code == 403
-    assert person.post(f"{PATH}/confirm", {"ids": [rid], "rationale": "x"}).status_code == 403
+    assert (
+        person.post(f"{PATH}/confirm", {"entries": [{"register_id": rid, "version": ""}], "rationale": "x"}).status_code
+        == 403
+    )
     assert person.get(f"{PATH}/{rid}/impact").status_code == 403
     if persona in ("auditor", "ap-admin", "ap-viewer"):  # Platform Team and the auditor read the register and records
         listed = person.get(f"{PATH}?status=waiting").json()
@@ -332,3 +420,62 @@ def test_a_register_that_cannot_be_written_is_a_notice_and_nothing_is_decided(mo
     refused = council.post(f"{PATH}/{rid}/decision", _form(rid, fixture))
     assert refused.status_code == 503 and refused.json()["detail"]["code"] == "model_register_unreadable"
     assert "database down" not in refused.text
+
+
+def test_a_malformed_use_is_a_field_error():
+    with pytest.raises(DecisionInvalid) as wrong:
+        _decide({"decision": ALLOW, "rationale": "x", "uses": [{}]})
+    assert "uses" in wrong.value.fields
+
+
+# ------------------------------------------------------------------ impact of a model in use (review of #279)
+def _in_use(monkeypatch, missing=()):
+    """An entry named by the catalog model ``small``, which an agent and a published prompt use."""
+    from lighthouse_poc.platform.model_dependents import AGENT, PUBLISHED_PROMPT, Dependent, Found
+
+    from test_model_register import _entry as entry
+
+    fixture = _fixture(monkeypatch, entries=[entry(register_id="rg-s", status="allowed", model="gpt-oss")],
+                       catalog=[("small", {"register_id": "rg-s"})])  # fmt: skip
+    rows = [] if "agents" in missing else [
+        Dependent(AGENT, "underwriting-intake", "Underwriting intake", "model"),
+        Dependent(PUBLISHED_PROMPT, "uw.intake@2", "uw.intake", "model"),
+    ]  # fmt: skip
+
+    class Service:
+        def of(self, key):
+            return Found(key, rows if key == "small" else [], list(missing) if key == "small" else [])
+
+    monkeypatch.setattr("lighthouse_poc.api.model_council.model_dependents", lambda *a, **k: Service())
+    return fixture
+
+
+def test_impact_of_a_model_in_use_names_its_users_and_offers_an_upgrade(monkeypatch):
+    fixture = _in_use(monkeypatch)
+    council, _ = _council(fixture)
+    found = council.get(f"{PATH}/rg-s/impact").json()
+    assert found["blockers"] == []  # withdrawing stays possible after the warning
+    assert [m["key"] for m in found["models"]] == ["small"] and found["models"][0]["agents"] == 1
+    assert "small is used by 1 agent, 1 published prompt" in found["effects"][0]
+    assert "Start an upgrade of small" in found["next"][0]
+
+
+def test_impact_says_which_part_it_could_not_read(monkeypatch):
+    fixture = _in_use(monkeypatch, missing=("configurations", "published_prompts"))
+    council, _ = _council(fixture)
+    found = council.get(f"{PATH}/rg-s/impact").json()
+    assert any(
+        "saved configurations and the published prompts that use small could not be read" in e for e in found["effects"]
+    )
+    unread = _in_use(monkeypatch, missing=("agents", "published_prompts"))
+    council, _ = _council(unread)
+    assert "agents may use it" in council.get(f"{PATH}/rg-s/impact").json()["effects"][0]
+
+
+def test_every_other_page_prints_as_before():
+    """Review of #279: only an open council record hides the rest of the page when printing."""
+    from pathlib import Path
+
+    css = (Path(__file__).parents[1] / "apps/lighthouse_demo/web/src/index.css").read_text()
+    rule = css[css.index("@media print") :]
+    assert "body:has(> .print-record) > :not(.print-record)" in rule and "body > :not(.print-record)" not in rule

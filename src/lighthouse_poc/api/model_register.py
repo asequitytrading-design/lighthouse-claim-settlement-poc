@@ -23,7 +23,7 @@ from fastapi.responses import PlainTextResponse
 
 from ..platform.model_register import MODES, RegisterEntry, RegisterInvalid, entry_from_form
 from ..platform.model_register import csv_import
-from ..platform.model_register.council import queue_filter
+from ..platform.model_register.council import queue_filter, with_versions
 from ..platform.model_register.register import STATUSES, TYPES, USES, USES_OF_TYPE
 from .auth import refusal_notice
 from .person import person_name
@@ -239,7 +239,7 @@ def install_model_register(app: FastAPI, services, log: logging.Logger) -> None:
         return {
             "entry": entry.as_dict(),
             "history": history,
-            "decisions": decisions,
+            "decisions": with_versions(decisions, {register_id: history}),  # each as it was decided (review of #279)
             "can_edit": allowed_for_all(request, PROPOSE),
             "can_decide": allowed_for_all(request, DECIDE),
         }

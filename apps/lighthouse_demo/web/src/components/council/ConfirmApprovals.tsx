@@ -8,6 +8,7 @@ import { btn, ErrorNotice, Modal } from "../ui";
 const OUTCOME: Record<string, string> = {
   confirmed: "confirmed",
   no_longer_waiting: "no longer waiting: decided meanwhile",
+  changed_meanwhile: "not confirmed: changed meanwhile, look at it again",
   own_proposal: "not confirmed: your own proposal, another member decides",
   not_found: "no longer in the register",
 };
@@ -31,7 +32,7 @@ export function ConfirmApprovals({
     try {
       setResult(
         await api.confirmApprovals(
-          entries.map((e) => e.register_id),
+          entries.map((e) => ({ register_id: e.register_id, version: e.valid_from ?? "" })),
           why.trim(),
         ),
       );

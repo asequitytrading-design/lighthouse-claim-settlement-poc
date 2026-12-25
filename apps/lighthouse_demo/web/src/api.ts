@@ -842,12 +842,12 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     }),
-  /** MM11: confirm many imported approvals (MG-D7) with one reason; each ID gets its own outcome. */
-  confirmApprovals: (ids: string[], rationale: string) =>
+  /** MM11: confirm many imported approvals (MG-D7) with one reason; each with the version shown, each its own outcome. */
+  confirmApprovals: (entries: { register_id: string; version: string }[], rationale: string) =>
     json<CouncilConfirmResult>("/api/platform/model-register/confirm", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ids, rationale }),
+      body: JSON.stringify({ entries, rationale }),
     }),
   registerImpact: (id: string) => json<RegisterImpact>(`/api/platform/model-register/${enc(id)}/impact`),
   editRegisterEntry: (id: string, body: RegisterFields) =>
@@ -1523,6 +1523,8 @@ export type RegisterImportResult = {
 export type RegisterDecision = {
   decision_id: string;
   register_id: string;
+  /** The entry as it was decided (review of #279): never today's entry. Null when that version is not in the history. */
+  as_decided: { provider: string; model: string; versions: string; type: string; platforms: string[] } | null;
   decision: string;
   uses: string[];
   conditions: string | null;
@@ -1544,7 +1546,11 @@ export type CouncilDecisionForm = {
 };
 export type CouncilConfirmResult = {
   confirmed: number;
-  results: { register_id: string; outcome: "confirmed" | "no_longer_waiting" | "own_proposal" | "not_found"; label: string }[];
+  results: {
+    register_id: string;
+    outcome: "confirmed" | "no_longer_waiting" | "changed_meanwhile" | "own_proposal" | "not_found";
+    label: string;
+  }[];
 };
 /** MM11: what rejecting or withdrawing an entry changes; nothing blocks it (the council may withdraw a model in use). */
 export type RegisterImpact = Impact & {
