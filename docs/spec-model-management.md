@@ -521,19 +521,24 @@ holds who, what, why and when.
   superadmin's override decides it anyway and the access audit says *own proposal, superadmin override*.
 - **The register changed while the dialog was open:** the dialog sends the version it showed (`valid_from`); another
   version is refused and the page asks to look again.
-- **Confirming many (MG-D7):** one reason for all, at most 200 at a time; each entry gets its own outcome (*confirmed*, *no
-  longer waiting*, *own proposal*, *not found*); the confirmed ones are written as one batch. The savers of all of them are
-  read in one query (`ModelRegister.histories`).
+- **Confirming many (MG-D7):** one reason for all, at most 200 at a time, each entry with the version the person saw; each
+  gets its own outcome (*confirmed*, *no longer waiting*, *changed meanwhile* when a file imported again changed it, *own
+  proposal*, *not found*); the confirmed ones are written as one batch, and a superadmin's own is audited as an override
+  like a single decision (review of #279). The savers of all of them are read in one query (`ModelRegister.histories`).
 - **The queue** is the register's list with three more views (`?status=waiting`, `review_overdue`, `ending_soon`: allowed
   and retired by the provider within 90 days) and their counts; `can_decide` in the list and the entry says whether to offer
   *Decide*. The tab is shown to everyone who sees the register; only `model.register.decide` in Platform Team decides, so
   the auditor and Platform Team's other members read it only.
-- **Impact** (`GET …/{id}/impact`): the catalog models that name the entry and what uses each (MM2). Nothing blocks a
-  rejection or withdrawal; the dialog lists the effects and offers *Start an upgrade of <model>* (MM3) when agents or
-  published prompts use one.
+- **Impact** (`GET …/{id}/impact`): the catalog models that name the entry and what uses each (MM2), and which part could
+  not be read. Nothing blocks a rejection or withdrawal, but the dialog waits for the impact and does not decide past one
+  that could not be loaded; it lists the effects and offers *Start an upgrade of <model>* (MM3) when agents or published
+  prompts use one.
 - **Records:** each decision opens as a printable summary (model, decision, uses, conditions, review date, reason,
   reference, who, when, record ID); `GET …/model-register/decisions/export` gives every decision as CSV, through
-  `ModelRegister.decisions()`, the one reader of decisions (X-139 filters there).
+  `ModelRegister.decisions()`, the one reader of decisions (X-139 filters there). Both show the entry **as it was decided**
+  (`as_decided`: provider, model, versions, type, platforms of the version the decision wrote, which shares its time, or
+  else the one current then), never today's entry: an edit after a decision changes the entry, not the record (review of
+  #279). Only an open record changes what the browser prints; every other page prints as before.
 
 ### MM14: scorecards on the council page
 
