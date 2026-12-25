@@ -26,18 +26,18 @@ import { RegisterImport } from "./RegisterImport";
 import { Badge, btn, Empty, ErrorNotice, IconButton, Pagination, Stat, usePageState } from "./ui";
 
 const input = "mt-1 w-full rounded-lg border border-line bg-bg px-3 py-1.5 text-sm";
-const TONE: Record<string, string> = { allowed: "ok", proposed: "accent", to_confirm: "warn", rejected: "bad", withdrawn: "muted" };
+export const TONE: Record<string, string> = { allowed: "ok", proposed: "accent", to_confirm: "warn", rejected: "bad", withdrawn: "muted" };
 // to_confirm: an approval made before the model was added, imported from a file; the council confirms it (MM9, MG-D7)
 const STATUS_LABEL: Record<string, string> = { to_confirm: "approval to confirm" };
 export const statusLabel = (s: string) => STATUS_LABEL[s] ?? s;
-const STATUS_HELP: Record<string, string> = {
+export const STATUS_HELP: Record<string, string> = {
   allowed: "may be used for the uses shown",
   proposed: "waits for the model council",
   to_confirm: "approved before, imported from a file; waits for the model council to confirm it",
   rejected: "the council said no",
   withdrawn: "no longer allowed",
 };
-const USE_LABEL: Record<string, string> = { app: "Answers", judge: "Judging evaluations", embedding: "Embeddings" };
+export const USE_LABEL: Record<string, string> = { app: "Answers", judge: "Judging evaluations", embedding: "Embeddings" };
 const MODE_TEXT: Record<string, string> = {
   off: "Checking is off: every model can be used.",
   warn: "Checking is on in warning mode: a model that is not allowed is shown and logged, and not stopped.",

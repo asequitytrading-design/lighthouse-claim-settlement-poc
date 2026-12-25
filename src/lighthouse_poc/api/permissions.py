@@ -135,6 +135,12 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("POST", "/api/platform/model-upgrades/{upgrade_id}/items/{prompt}/evaluate"): _r("eval.run"),
     ("POST", "/api/platform/model-upgrades/{upgrade_id}/cancel"): _r("eval.run"),
     ("GET", "/api/platform/model-upgrades/{upgrade_id}/impact"): _r("eval.run"),
+    # MM5: the decision is checked on the prompt version, the switch and the rollback on each agent, in the route (SIGNED_IN here)
+    ("POST", "/api/platform/model-upgrades/{upgrade_id}/items/{prompt}/decision"): SIGNED_IN,
+    ("GET", "/api/platform/model-upgrades/{upgrade_id}/items/{prompt}/switch/impact"): _r("eval.view"),
+    ("POST", "/api/platform/model-upgrades/{upgrade_id}/items/{prompt}/switch"): SIGNED_IN,
+    ("GET", "/api/platform/model-upgrades/{upgrade_id}/items/{prompt}/rollback/impact"): _r("eval.view"),
+    ("POST", "/api/platform/model-upgrades/{upgrade_id}/items/{prompt}/rollback"): SIGNED_IN,
     ("GET", "/api/platform/model-parameters"): _r("registry.view"),  # MM10
     ("POST", "/api/platform/model-parameters"): SIGNED_IN,
     ("PUT", "/api/platform/model-parameters/{key}"): SIGNED_IN,  # the endpoint checks model.parameter.manage
@@ -146,6 +152,10 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("PUT", "/api/platform/model-assessments/{assessment_id}/facts"): SIGNED_IN,
     ("GET", "/api/platform/model-register/template"): _r("registry.view"),  # MM9
     ("GET", "/api/platform/model-register/export"): _r("registry.view"),
+    ("GET", "/api/platform/model-register/decisions/export"): _r("registry.view"),  # MM11: the council's records
+    ("POST", "/api/platform/model-register/confirm"): SIGNED_IN,  # the endpoints check model.register.decide
+    ("POST", "/api/platform/model-register/{register_id}/decision"): SIGNED_IN,
+    ("GET", "/api/platform/model-register/{register_id}/impact"): SIGNED_IN,
     (
         "POST",
         "/api/platform/model-register/import",

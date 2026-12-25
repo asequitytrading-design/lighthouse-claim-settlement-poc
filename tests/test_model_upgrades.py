@@ -402,7 +402,7 @@ def test_reading_gives_the_shape_the_spec_fixes_with_real_runs_and_keeps_the_run
     }  # the shape fixes the cases too
     assert first["agents"][0]["agent_id"] == "a1"
     assert first["cases"] is None and first["decision"] is None  # better, same, worse: MM4
-    assert first["can"] == {"evaluate": True, "decide": False, "switch": False, "rollback": False}
+    assert first["can"] == {"evaluate": True, "decide": True, "switch": False, "rollback": False}
     kept = world.store.items[(upgrade.upgrade_id, UNDERWRITING)]
     assert (kept.baseline_run_id, kept.candidate_run_id) == (
         "run-1",

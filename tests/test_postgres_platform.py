@@ -2160,6 +2160,91 @@ def test_a_register_import_that_stopped_before_its_switch_leaves_history_and_sav
     execute([f"DELETE FROM {table('model_register')}"])  # the next test starts empty
 
 
+def test_the_council_decides_and_confirms_many_and_its_records_read_back(pg):
+    """MM11 on Postgres: a decision writes its record and the entry's next version in one transaction; confirming many
+    writes one record statement and one batch; the histories of many entries come in one read; the records of every
+    entry come back newest first."""
+    from dataclasses import replace
+
+    from sqlalchemy import text
+
+    from lighthouse_poc.platform.dialect import PostgresDialect
+    from lighthouse_poc.platform.model_register import ModelRegister, RegisterEntry
+    from lighthouse_poc.platform.model_register.council import (
+        ALLOW,
+        confirmations,
+        decision_from_form,
+        decisions_csv,
+        with_versions,
+    )
+    from lighthouse_poc.platform.scd2 import change_time
+    from lighthouse_poc.platform.model_register.csv_import import savers_since_decision
+
+    engine, names, migrator = pg
+    migrator.upgrade("head")
+    table = lambda n: f"{names.catalog}.{names.marketplace}.{n}"  # noqa: E731
+
+    def execute(statements):
+        with engine.begin() as c:
+            for sql in statements:
+                c.execute(text(sql.replace(":", "\\:")))
+
+    live = ModelRegister(
+        lambda sql: _rows(engine, sql.replace(":", "\\:")), table, PostgresDialect(), logging.getLogger("t")
+    )
+    live.refresh()
+    atlas = RegisterEntry("rg-mm11-a", "Example Labs", "Atlas", versions="4.6", platforms=("local",), uses=("app",))
+    orion = replace(atlas, register_id="rg-mm11-o", model="Orion", status="to_confirm", reference="ARB-7")
+    vector = replace(atlas, register_id="rg-mm11-v", model="Vector", status="to_confirm", reference="ARB-8")
+    execute(live.batch_statements([atlas, orion, vector], "ada@example.com"))
+    current = live.refresh()
+    made = decision_from_form(
+        {"decision": ALLOW, "rationale": "Met the scorecard", "conditions": "Synthetic data only",
+         "review_on": "2099-01-31", "version": current["rg-mm11-a"].valid_from},
+        current["rg-mm11-a"], "grace@example.com", lambda: {"ada@example.com"},
+    )  # fmt: skip
+    at = change_time()  # the record and its version share one time, as the route writes them
+    execute([live.decisions_statement([made.entry], made.status, made.rationale, "app", "grace@example.com", at),
+             *live.batch_statements([made.entry], "grace@example.com", at)])  # fmt: skip
+    found = live.refresh()["rg-mm11-a"]
+    assert (
+        found.status == "allowed" and found.conditions == "Synthetic data only" and str(found.review_on) == "2099-01-31"
+    )
+    histories = live.histories(["rg-mm11-a", "rg-mm11-o", "rg-mm11-v"])
+    assert [v["status"] for v in histories["rg-mm11-a"]] == ["allowed", "proposed"]
+    assert savers_since_decision(histories["rg-mm11-o"]) == {"ada@example.com"}
+    outcome = confirmations(
+        {i: live.get()[i].valid_from for i in ("rg-mm11-o", "rg-mm11-v")},
+        live.get(),
+        "grace@example.com",
+        lambda e: savers_since_decision(histories[e.register_id]),
+    )
+    chosen = [c.entry for c in outcome]
+    execute([live.decisions_statement(chosen, "allowed", "Approved before", "app", "grace@example.com"),
+             *live.batch_statements(chosen, "grace@example.com")])  # fmt: skip
+    after = live.refresh()
+    assert (
+        after["rg-mm11-o"].status == after["rg-mm11-v"].status == "allowed" and after["rg-mm11-o"].reference == "ARB-7"
+    )
+    records = live.decisions()
+    assert len(records) == 3 and {r["register_id"] for r in records} == {"rg-mm11-a", "rg-mm11-o", "rg-mm11-v"}
+    assert [r["decision"] for r in live.decisions("rg-mm11-a")] == ["allowed"]
+    sheet = decisions_csv(with_versions(records, live.histories({r["register_id"] for r in records})))
+    assert sheet.count("\r\n") == 4 and "Met the scorecard" in sheet and "grace@example.com" in sheet
+    # review of #279: the entry edited after the decision (4.6 → 4.0-4.9, back to proposed); the record keeps 4.6
+    edited = replace(after["rg-mm11-a"], versions="4.0-4.9", status="proposed")
+    execute(live.batch_statements([edited], "ada@example.com"))
+    assert live.refresh()["rg-mm11-a"].versions == "4.0-4.9"
+    (kept,) = with_versions(live.decisions("rg-mm11-a"), live.histories(["rg-mm11-a"]))
+    assert kept["as_decided"]["versions"] == "4.6" and kept["as_decided"]["provider"] == "Example Labs"
+    assert ",4.6,allowed," in decisions_csv([kept]) and "4.0-4.9" not in decisions_csv([kept])
+    current_rows = _rows(engine, f"SELECT register_id FROM {table('model_register')} WHERE is_current = TRUE")
+    assert len(current_rows) == 3  # one current version per entry
+    execute(
+        [f"DELETE FROM {table('model_decision')}", f"DELETE FROM {table('model_register')}"]
+    )  # the next test starts empty
+
+
 def test_model_register_keeps_history_decisions_and_catalog_columns_and_the_revision_round_trips(pg):
     """0039 (MM8): an entry is saved, edited and read back through the dialect (arrays and dates included), every version
     stays, decisions are read from their own table, the catalog gains three columns, and the revision downgrades and
@@ -2575,3 +2660,184 @@ def test_two_overlapping_starts_of_one_model_cannot_both_stay_open_on_postgres(p
     )
     assert [r["upgrade_id"] for r in rows] == ["race-a"]
     assert store.open_of_model("org-race", "medium").upgrade_id == first.upgrade_id
+
+
+def test_a_switch_gives_agents_a_new_version_with_the_item_in_one_transaction_and_a_rollback_gives_it_back(pg):
+    """MM5 on the real tables: the item's decision, the agents' new versions (AgentWriter) and the item's switch are one
+    list of statements; a failing write changes no agent and not the item; a rollback is one more version each."""
+    from dataclasses import replace
+    from datetime import datetime, timezone
+
+    import sqlalchemy.exc
+    from sqlalchemy import text
+
+    from lighthouse_poc.api.model_upgrade_agents import AgentsAdapter
+    from lighthouse_poc.jobs.model import Job, JobStatus
+    from lighthouse_poc.platform.agent_admin import AgentWriter
+    from lighthouse_poc.platform.agent_registry import AgentRegistry, AgentVersion, DEFAULT_AGENT
+    from lighthouse_poc.platform.dialect import PostgresDialect
+    from lighthouse_poc.platform.model_upgrades import (
+        CatalogFacts,
+        Context,
+        Item,
+        ModelUpgrades,
+        Now,
+        Upgrade,
+        UpgradeDecisions,
+        UpgradeNotReady,
+        UpgradeStore,
+    )
+    from lighthouse_poc.platform.queries import PlatformQueries
+
+    engine, names, migrator = pg
+    migrator.upgrade("head")
+    mkt = f"{names.catalog}.{names.marketplace}"
+    table = lambda n: f"{mkt}.{n}"  # noqa: E731
+    dialect = PostgresDialect()
+    queries = PlatformQueries(obs=f"{names.catalog}.{names.observability}", mkt=mkt, dialect=dialect)
+    registry = AgentRegistry(lambda sql: _rows(engine, sql), queries, LOG)
+    writer = AgentWriter(mkt, dialect)
+
+    def run(statements):
+        with engine.execution_options(isolation_level="READ COMMITTED").begin() as c:
+            for sql in statements:
+                c.execute(text(sql.replace(":", "\\:")))
+
+    class Services:
+        def fresh_agents(self):
+            return registry.entries()
+
+        def agent_version_numbers(self, agent_id):
+            return [r["version"] for r in _rows(engine, queries.agent_version_numbers(agent_id))]
+
+        def execute_all(self, statements):
+            run(statements)
+
+        class releases:
+            saved: list = []
+
+            @classmethod
+            def agent_saved(cls, agent_id, actor):
+                cls.saved.append(agent_id)
+
+        class gateway_agents:
+            @staticmethod
+            def agent_saved(entry):
+                return None
+
+    def agent(agent_id, model):
+        return replace(
+            DEFAULT_AGENT,
+            agent_id=agent_id,
+            display_name=agent_id,
+            is_default=False,
+            status="live",
+            org_id="org-a",
+            owner_principal_id="p-dev",
+            version=AgentVersion(1, "ws.s.uw", "champion", model, "judge", "uw", (), "published", None, None),
+            tools=(),
+        )
+
+    for a in (agent("agt_pg_mm5a", "medium"), agent("agt_pg_mm5b", "medium"), agent("agt_pg_mm5c", "small")):
+        run(writer.create(a, "p-dev"))
+
+    def execute(sql):
+        with engine.begin() as c:
+            c.execute(text(sql.replace(":", "\\:")))
+
+    store = UpgradeStore(lambda sql: _rows(engine, sql.replace(":", "\\:")), execute, table, dialect)
+    at = datetime(2026, 12, 24, 9, 0, tzinfo=timezone.utc)
+    prompt = "ws.s.uw"
+    assert store.create(
+        Upgrade("u-mm5", "org-a", "medium", "alt-next", "open", "p-lead", at),
+        [Item("u-mm5", prompt, "3", "uw", None, "digest:aaaa1111", "spec:uw:1", "judge", "j1", "run-1", "j2", "run-2")],
+    )
+
+    context = Context(
+        catalog=lambda: CatalogFacts(
+            {"medium": ("chat", "approved", "qwen"), "alt-next": ("chat", "candidate", "llama")}
+        ),
+        has_notice=lambda k: False,
+        cutoff_on=lambda k: None,
+        offered=lambda k: True,
+        judge_key=lambda: "judge",
+        judge_family=lambda: None,
+        current=lambda p, d: Now("3", "digest:aaaa1111", 10),
+        agents=lambda key, use_case: [],
+    )
+    jobs = type(
+        "J",
+        (),
+        {
+            "states": lambda s, ids: {
+                i: Job(job_id=i, kind="eval.run", status=JobStatus.SUCCEEDED, result={}) for i in ids
+            },
+            "room": lambda s, r, k: 99,
+        },
+    )()
+    upgrades = ModelUpgrades(store, jobs, context, LOG)
+    evidence = type("E", (), {"check": lambda s, p, v, r, d: [("eval_run", True, "ok")]})()
+    decisions = UpgradeDecisions(
+        upgrades,
+        store,
+        AgentsAdapter(Services(), lambda: None, writer),
+        evidence,
+        lambda key: False,
+        LOG,
+    )
+
+    def models():
+        return {
+            a.agent_id: (a.current_version, a.version.model_key)
+            for a in registry.entries()[0]
+            if a.agent_id.startswith("agt_pg_mm5")
+        }
+
+    def item():
+        return store.get("org-a", "u-mm5")[1][0]
+
+    store.set_decision("u-mm5", prompt, "approved", "p-x", "A stale decision.", False, expect_candidate_job="j-other")
+    assert (
+        item().decision is None
+    )  # the item has another candidate evaluation than the one that was checked: not written
+    decisions.decide("org-a", "u-mm5", prompt, "approved", "Better and the same gates.", "p-rev", False)
+    assert (item().decision, item().decided_by, item().self_approved) == ("approved", "p-rev", False)
+    assert "alt-next" not in str(models())  # deciding changes no agent
+
+    switched = decisions.switch("org-a", "u-mm5", prompt, "p-lead", lambda a: None)
+    assert sorted(a.agent_id for a in switched) == ["agt_pg_mm5a", "agt_pg_mm5b"]
+    assert models() == {
+        "agt_pg_mm5a": (2, "alt-next"),
+        "agt_pg_mm5b": (2, "alt-next"),
+        "agt_pg_mm5c": (1, "small"),
+    }
+    done = item()
+    assert done.switched_by == "p-lead" and {a["agent_id"] for a in done.agents} == {"agt_pg_mm5a", "agt_pg_mm5b"}
+    assert all(a["previous_model"] == "medium" and a["version"] == 2 for a in done.agents)
+    assert sorted(Services.releases.saved) == ["agt_pg_mm5a", "agt_pg_mm5b"]
+    with pytest.raises(UpgradeNotReady):  # a second switch is refused and writes no third version
+        decisions.switch("org-a", "u-mm5", prompt, "p-lead", lambda a: None)
+    assert models()["agt_pg_mm5a"] == (2, "alt-next")
+
+    # a failing write: the whole list is one transaction, so the first agent is not left half done
+    bad = Services()
+    bad.execute_all = lambda statements: run([*statements[:-1], "UPDATE no_such_table SET x = 1"])
+    failing = UpgradeDecisions(
+        upgrades, store, AgentsAdapter(bad, lambda: None, writer), evidence, lambda key: False, LOG
+    )
+    before = models()
+    with pytest.raises(sqlalchemy.exc.ProgrammingError):
+        failing.rollback("org-a", "u-mm5", prompt, "p-lead", lambda a: None)
+    assert models() == before and item().rolled_back_at is None
+
+    decisions.rollback("org-a", "u-mm5", prompt, "p-lead", lambda a: None)
+    assert models() == {
+        "agt_pg_mm5a": (3, "medium"),
+        "agt_pg_mm5b": (3, "medium"),
+        "agt_pg_mm5c": (1, "small"),
+    }
+    assert item().rolled_back_by == "p-lead"
+    versions = _rows(engine, queries.agent_version_numbers("agt_pg_mm5a"))
+    assert [v["version"] for v in versions] == [1, 2, 3]  # nothing was edited in place
+    rows = _rows(engine, f"SELECT is_current FROM {mkt}.agent WHERE agent_id = 'agt_pg_mm5a' ORDER BY valid_from")
+    assert [r["is_current"] for r in rows] == [False, False, True]

@@ -45,6 +45,25 @@ class UpgradeNoRoom(LighthouseError):
         )
 
 
+class UpgradeNotReady(LighthouseError):
+    """A decision, a switch or a rollback that cannot be made now, with the reason in words for the person."""
+
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        self.notice_message = reason  # api/errors.py shows it for the expected refusals of this package
+
+
+class EvidenceRefused(LighthouseError):
+    """The evidence of the candidate run does not support approving: ``failed`` names the checks that did not pass."""
+
+    def __init__(self, failed: list[str]):
+        super().__init__("the evidence does not support this decision: " + "; ".join(failed))
+        self.failed = failed
+        self.notice_message = "The evidence of the evaluation does not support approving this model: " + "; ".join(
+            failed
+        )
+
+
 class UpgradeNotFound(LighthouseError):
     """No such upgrade or item in this organization (another organization's is the same answer)."""
 

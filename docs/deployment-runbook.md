@@ -274,6 +274,17 @@ than the judge; every prompt is one the person works on, published, with a golde
 failure, a new published version or a changed golden set replaces both runs. Cancelling stops what is still running and keeps
 the runs. An upgrade costs model calls for both models on every golden set; on a workspace, start one only with the Lead's OK.
 
+**Deciding, switching and rolling back (MM5, ADR-055).** No new revision. After the evaluations finish, a reviewer (or anyone with
+`prompt.version.approve` or `.reject`) decides per prompt with `POST /api/platform/model-upgrades/{id}/items/{prompt}/decision
+{decision, rationale}`; the evidence checks of a release run on the candidate evaluation, and an organization that blocks
+self-approval does not let the person who started the upgrade approve it. `POST …/switch` (needs `agent.edit` on each agent)
+gives the prompt's agents of the organization that run on the old model one new version with the replacement, and
+`POST …/rollback` gives them the old one again; `GET …/switch/impact` and `GET …/rollback/impact` run the same checks and name the agents first. A switch (and an approval) is
+refused when the replacement was retired, given a notice or taken out of the register since the upgrade started, or while the
+published version or golden set cannot be read. Nothing
+is switched by approving. The published version is read afresh for a decision and a switch, so a version published a moment ago makes them refuse until the prompt is evaluated again. A rollback is refused once the old model is retired or an agent was changed by hand after the switch; an agent that followed the app's default gets the old model as its own when the default has been moved to the replacement since. **On a SQL warehouse** (no transactions) the agents' statements run one after the other, the item's record last: if a switch stops halfway the first agents may already run on the replacement while the item is still approved. Then look at the agents of that prompt on the Agents page and set the ones on the replacement back by hand before switching again; a second switch only records the agents still on the old model. On Postgres the whole switch is one transaction.
+Each step is in the organization's audit. The page for all this comes with MM4 and MM6.
+
 **Assessing a model (MM10, ADR-061).** Needs revision 0040 and a running worker (or the embedded one). In *Register* choose
 *Assess* on an entry, pick the model, an allowed model to compare with, a judge of another family and the golden sets, read the
 number of calls and the estimated cost, and start. The model may be only *proposed* in the register: the assessment's job is the

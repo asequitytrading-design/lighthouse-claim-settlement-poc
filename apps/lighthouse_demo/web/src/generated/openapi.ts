@@ -1605,6 +1605,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/platform/model-register/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm
+         * @description Confirm approvals imported by someone who is not on the council (MG-D7), many at a time, with one reason.
+         */
+        post: operations["confirm_api_platform_model_register_confirm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/platform/model-register/decisions/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export Decisions */
+        get: operations["export_decisions_api_platform_model_register_decisions_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/platform/model-register/export": {
         parameters: {
             query?: never;
@@ -1671,6 +1708,44 @@ export interface paths {
         get: operations["one_api_platform_model_register__register_id__get"];
         /** Edit */
         put: operations["edit_api_platform_model_register__register_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/platform/model-register/{register_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decide */
+        post: operations["decide_api_platform_model_register__register_id__decision_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/platform/model-register/{register_id}/impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Impact
+         * @description What rejecting or withdrawing the entry changes: the catalog models that name it stop being allowed, with
+         *     what uses each (MM2). Withdrawing a model in use is possible after this warning: start an upgrade first (MM3).
+         */
+        get: operations["impact_api_platform_model_register__register_id__impact_get"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -1747,6 +1822,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/platform/model-upgrades/{upgrade_id}/items/{prompt}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decide */
+        post: operations["decide_api_platform_model_upgrades__upgrade_id__items__prompt__decision_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/platform/model-upgrades/{upgrade_id}/items/{prompt}/evaluate": {
         parameters: {
             query?: never;
@@ -1758,6 +1850,74 @@ export interface paths {
         put?: never;
         /** Evaluate */
         post: operations["evaluate_api_platform_model_upgrades__upgrade_id__items__prompt__evaluate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/platform/model-upgrades/{upgrade_id}/items/{prompt}/rollback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rollback */
+        post: operations["rollback_api_platform_model_upgrades__upgrade_id__items__prompt__rollback_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/platform/model-upgrades/{upgrade_id}/items/{prompt}/rollback/impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Rollback Impact */
+        get: operations["rollback_impact_api_platform_model_upgrades__upgrade_id__items__prompt__rollback_impact_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/platform/model-upgrades/{upgrade_id}/items/{prompt}/switch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Switch */
+        post: operations["switch_api_platform_model_upgrades__upgrade_id__items__prompt__switch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/platform/model-upgrades/{upgrade_id}/items/{prompt}/switch/impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Switch Impact */
+        get: operations["switch_impact_api_platform_model_upgrades__upgrade_id__items__prompt__switch_impact_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3407,6 +3567,13 @@ export interface components {
         Stop: {
             /** Reason */
             reason?: string | null;
+        };
+        /** UpgradeDecisionRequest */
+        UpgradeDecisionRequest: {
+            /** Decision */
+            decision: string;
+            /** Rationale */
+            rationale: string;
         };
         /** UpgradeRequest */
         UpgradeRequest: {
@@ -6625,6 +6792,61 @@ export interface operations {
             };
         };
     };
+    confirm_api_platform_model_register_confirm_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_decisions_api_platform_model_register_decisions_export_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
     export_api_platform_model_register_export_get: {
         parameters: {
             query?: never;
@@ -6747,6 +6969,74 @@ export interface operations {
                 };
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decide_api_platform_model_register__register_id__decision_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                register_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    impact_api_platform_model_register__register_id__impact_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                register_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -6927,7 +7217,171 @@ export interface operations {
             };
         };
     };
+    decide_api_platform_model_upgrades__upgrade_id__items__prompt__decision_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                upgrade_id: string;
+                prompt: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpgradeDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     evaluate_api_platform_model_upgrades__upgrade_id__items__prompt__evaluate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                upgrade_id: string;
+                prompt: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rollback_api_platform_model_upgrades__upgrade_id__items__prompt__rollback_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                upgrade_id: string;
+                prompt: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rollback_impact_api_platform_model_upgrades__upgrade_id__items__prompt__rollback_impact_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                upgrade_id: string;
+                prompt: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    switch_api_platform_model_upgrades__upgrade_id__items__prompt__switch_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                upgrade_id: string;
+                prompt: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    switch_impact_api_platform_model_upgrades__upgrade_id__items__prompt__switch_impact_get: {
         parameters: {
             query?: never;
             header?: never;

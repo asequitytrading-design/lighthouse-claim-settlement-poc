@@ -24,6 +24,7 @@ const PAGES = [
   "scorers",
   "scorers/~new",
   "models",
+  "models/council",
   "gateway",
   "gateway/connection",
   "observability",

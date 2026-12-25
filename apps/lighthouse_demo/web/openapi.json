@@ -1339,6 +1339,28 @@
     "title": "Stop",
     "type": "object"
    },
+   "UpgradeDecisionRequest": {
+    "additionalProperties": false,
+    "properties": {
+     "decision": {
+      "pattern": "^(approved|rejected)$",
+      "title": "Decision",
+      "type": "string"
+     },
+     "rationale": {
+      "maxLength": 1000,
+      "minLength": 1,
+      "title": "Rationale",
+      "type": "string"
+     }
+    },
+    "required": [
+     "decision",
+     "rationale"
+    ],
+    "title": "UpgradeDecisionRequest",
+    "type": "object"
+   },
    "UpgradeRequest": {
     "additionalProperties": false,
     "properties": {
@@ -5912,6 +5934,61 @@
     "summary": "Propose"
    }
   },
+  "/api/platform/model-register/confirm": {
+   "post": {
+    "description": "Confirm approvals imported by someone who is not on the council (MG-D7), many at a time, with one reason.",
+    "operationId": "confirm_api_platform_model_register_confirm_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "additionalProperties": true,
+        "title": "Body",
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Confirm"
+   }
+  },
+  "/api/platform/model-register/decisions/export": {
+   "get": {
+    "operationId": "export_decisions_api_platform_model_register_decisions_export_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Export Decisions"
+   }
+  },
   "/api/platform/model-register/export": {
    "get": {
     "operationId": "export_api_platform_model_register_export_get",
@@ -6081,6 +6158,97 @@
      }
     },
     "summary": "Edit"
+   }
+  },
+  "/api/platform/model-register/{register_id}/decision": {
+   "post": {
+    "operationId": "decide_api_platform_model_register__register_id__decision_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "register_id",
+      "required": true,
+      "schema": {
+       "maxLength": 40,
+       "pattern": "^[A-Za-z0-9_\\-]+$",
+       "title": "Register Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "additionalProperties": true,
+        "title": "Body",
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Decide"
+   }
+  },
+  "/api/platform/model-register/{register_id}/impact": {
+   "get": {
+    "description": "What rejecting or withdrawing the entry changes: the catalog models that name it stop being allowed, with\nwhat uses each (MM2). Withdrawing a model in use is possible after this warning: start an upgrade first (MM3).",
+    "operationId": "impact_api_platform_model_register__register_id__impact_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "register_id",
+      "required": true,
+      "schema": {
+       "maxLength": 40,
+       "pattern": "^[A-Za-z0-9_\\-]+$",
+       "title": "Register Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Impact"
    }
   },
   "/api/platform/model-upgrades": {
@@ -6300,6 +6468,65 @@
     "summary": "Impact"
    }
   },
+  "/api/platform/model-upgrades/{upgrade_id}/items/{prompt}/decision": {
+   "post": {
+    "operationId": "decide_api_platform_model_upgrades__upgrade_id__items__prompt__decision_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "upgrade_id",
+      "required": true,
+      "schema": {
+       "maxLength": 40,
+       "pattern": "^[A-Za-z0-9_\\-]+$",
+       "title": "Upgrade Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "prompt",
+      "required": true,
+      "schema": {
+       "maxLength": 300,
+       "title": "Prompt",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/UpgradeDecisionRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Decide"
+   }
+  },
   "/api/platform/model-upgrades/{upgrade_id}/items/{prompt}/evaluate": {
    "post": {
     "operationId": "evaluate_api_platform_model_upgrades__upgrade_id__items__prompt__evaluate_post",
@@ -6347,6 +6574,202 @@
      }
     },
     "summary": "Evaluate"
+   }
+  },
+  "/api/platform/model-upgrades/{upgrade_id}/items/{prompt}/rollback": {
+   "post": {
+    "operationId": "rollback_api_platform_model_upgrades__upgrade_id__items__prompt__rollback_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "upgrade_id",
+      "required": true,
+      "schema": {
+       "maxLength": 40,
+       "pattern": "^[A-Za-z0-9_\\-]+$",
+       "title": "Upgrade Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "prompt",
+      "required": true,
+      "schema": {
+       "maxLength": 300,
+       "title": "Prompt",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Rollback"
+   }
+  },
+  "/api/platform/model-upgrades/{upgrade_id}/items/{prompt}/rollback/impact": {
+   "get": {
+    "operationId": "rollback_impact_api_platform_model_upgrades__upgrade_id__items__prompt__rollback_impact_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "upgrade_id",
+      "required": true,
+      "schema": {
+       "maxLength": 40,
+       "pattern": "^[A-Za-z0-9_\\-]+$",
+       "title": "Upgrade Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "prompt",
+      "required": true,
+      "schema": {
+       "maxLength": 300,
+       "title": "Prompt",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Rollback Impact"
+   }
+  },
+  "/api/platform/model-upgrades/{upgrade_id}/items/{prompt}/switch": {
+   "post": {
+    "operationId": "switch_api_platform_model_upgrades__upgrade_id__items__prompt__switch_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "upgrade_id",
+      "required": true,
+      "schema": {
+       "maxLength": 40,
+       "pattern": "^[A-Za-z0-9_\\-]+$",
+       "title": "Upgrade Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "prompt",
+      "required": true,
+      "schema": {
+       "maxLength": 300,
+       "title": "Prompt",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Switch"
+   }
+  },
+  "/api/platform/model-upgrades/{upgrade_id}/items/{prompt}/switch/impact": {
+   "get": {
+    "operationId": "switch_impact_api_platform_model_upgrades__upgrade_id__items__prompt__switch_impact_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "upgrade_id",
+      "required": true,
+      "schema": {
+       "maxLength": 40,
+       "pattern": "^[A-Za-z0-9_\\-]+$",
+       "title": "Upgrade Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "prompt",
+      "required": true,
+      "schema": {
+       "maxLength": 300,
+       "title": "Prompt",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Switch Impact"
    }
   },
   "/api/platform/models": {
