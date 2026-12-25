@@ -269,7 +269,9 @@ class AccessStoreMover:
             raise AccessMoveError(
                 "the operational store is in use (it holds sessions or audit lines the platform store does not have): "
                 "copying again would bring back what people suspended, revoked or removed there, so nothing was "
-                "changed"
+                "changed. If it only holds the leftovers of a rehearsal, empty it before the switch: `lighthouse "
+                "platform ops downgrade --to ops_0003`, then `lighthouse platform ops upgrade` (drops and makes the "
+                "seven access tables again, nothing else), then copy"
             )
         copies = []
         for table in self._tables:
@@ -278,15 +280,23 @@ class AccessStoreMover:
             missing, differing, extra = self._diff(table, source, before)
             written = updated = removed = 0
             if not dry_run:
-                for start in range(0, len(missing), BATCH):
-                    self._te(self._insert(table, missing[start : start + BATCH]))
-                written = len(missing)
-                if refresh:
-                    for start in range(0, len(differing), BATCH):
-                        self._te(self._insert(table, differing[start : start + BATCH], overwrite=True))
-                    for start in range(0, len(extra), BATCH):
-                        self._te(self._delete(table, extra[start : start + BATCH]))
-                    updated, removed = len(differing), len(extra)
+                try:
+                    if refresh:  # first, so that a unique index never refuses a row because of one that is going away
+                        for start in range(0, len(extra), BATCH):
+                            self._te(self._delete(table, extra[start : start + BATCH]))
+                        removed = len(extra)
+                        for start in range(0, len(differing), BATCH):
+                            self._te(self._insert(table, differing[start : start + BATCH], overwrite=True))
+                        updated = len(differing)
+                    for start in range(0, len(missing), BATCH):
+                        self._te(self._insert(table, missing[start : start + BATCH]))
+                    written = len(missing)
+                except Exception as exc:  # the driver's own error type depends on the store
+                    raise AccessMoveError(
+                        f"the operational store refused a write to {table} ({type(exc).__name__}); what was written "
+                        "before it stays, nothing was removed from the platform store: fix the cause and run the "
+                        "command again (it continues where it stopped)"
+                    ) from exc
                 missing, differing, extra = self._diff(table, source, self._read(self._tq, self._ts, table))
             copies.append(
                 TableCopy(

@@ -62,3 +62,21 @@ def test_the_access_runtime_on_the_operational_store_builds_inside_once_per_prof
     worker.join(timeout=30)  # only ends a broken run
     assert not worker.is_alive(), "building the access runtime inside once_per_profile hung on its lock"
     assert result and result[0].store is not None
+
+
+def test_an_unreachable_operational_store_is_a_typed_error_with_its_own_notice():
+    """Nothing listens on the port: no database needed. The notice must say that sign-in is down, not blame the
+    conversation storage (both errors name psycopg), and a missing table must stay a 'setup behind' notice."""
+    from lighthouse_poc.api.errors import CATALOG
+    from lighthouse_poc.config import OpsStoreConfig
+    from lighthouse_poc.platform.access_sql import AccessStoreUnavailable, ops_access_sql
+
+    profile = load_profile("local-postgres")
+    profile = replace(profile, ops_store=OpsStoreConfig(kind="postgres", url="postgresql+psycopg://u:p@127.0.0.1:1/x"))
+    query, execute = ops_access_sql(profile, LOG)
+    for call in (lambda: query("SELECT 1"), lambda: execute("UPDATE t SET a = 1")):
+        with pytest.raises(AccessStoreUnavailable) as raised:
+            call()
+        notice = CATALOG.classify(raised.value)
+        assert (notice.code, notice.status) == ("access_store_unavailable", 503)
+        assert "Sign-in" in notice.title and "conversation" not in notice.message

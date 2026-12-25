@@ -471,6 +471,18 @@ RULES: tuple[ErrorRule, ...] = (
         ),
         types=("MigrationError",),
     ),
+    # Before session_store_unavailable: both name psycopg, but this one takes sign-in down, not only the conversations
+    ErrorRule(
+        "access_store_unavailable",
+        503,
+        "Sign-in and access checks are not available",
+        "The database that keeps people, roles and sessions cannot be reached, so no page can check who you are. "
+        "Nothing was changed.",
+        f"Please try again shortly. If it continues, please ask {ADMIN} to check that the operational database "
+        "(Lakebase) is running and that the app can reach it.",
+        retryable=True,
+        types=("AccessStoreUnavailable",),
+    ),
     ErrorRule(
         "session_store_unavailable",
         503,

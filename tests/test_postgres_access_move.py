@@ -177,6 +177,19 @@ def test_a_dry_run_compares_keys_and_never_says_nothing_to_copy_for_a_row_that_i
     assert "to copy 1" in dry.lines()[4]
 
 
+def test_the_refusal_says_how_to_empty_the_leftovers_of_a_rehearsal(stores):
+    from lighthouse_poc.platform.access_move import AccessMoveError
+
+    source, mover, query, execute, schema, mkt = stores
+    _fill(source)
+    mover.move()
+    execute(
+        f"INSERT INTO {schema}.access_audit (event_id, occurred_at, action, outcome) VALUES ('e-after', now(), 'sign_in', 'allow')"
+    )
+    with pytest.raises(AccessMoveError, match="downgrade --to ops_0003"):
+        mover.move()
+
+
 def test_the_copy_is_refused_once_the_operational_store_is_in_use(stores):
     """After the switch people sign in against the operational store: a copy would bring back what they removed there."""
     from lighthouse_poc.platform.access_move import AccessMoveError
@@ -223,3 +236,74 @@ def test_a_missing_target_table_says_what_to_run(stores):
     behind = AccessStoreMover(query, mkt, query, execute, f"{schema}_none", LOG)
     with pytest.raises(AccessMoveError, match="ops upgrade"):
         behind.move()
+
+
+def test_refresh_after_a_person_was_removed_and_invited_again_with_the_same_address(stores):
+    """The old row is only in the target, the new one only in the source, and both hold the same e-mail key: the unique
+    index refuses the new row unless the old one is removed first."""
+    source, mover, query, execute, schema, mkt = stores
+    org = _fill(source)
+    invited = source.create_principal(
+        email="again@example.com", email_key="again@example.com", display_name="Again", home_org_id=org.org_id
+    )
+    mover.move()
+    source.delete_principal(invited.principal_id)  # an invitation removed in the platform store ...
+    source.create_principal(
+        email="again@example.com", email_key="again@example.com", display_name="Again", home_org_id=org.org_id
+    )  # ... and made again
+    stale = mover.move()
+    assert not stale.whole
+    fixed = mover.move(refresh=True)
+    assert fixed.whole, fixed.lines()
+    rows = query(f"SELECT principal_id FROM {schema}.principal WHERE email = 'again@example.com'")
+    assert len(rows) == 1 and rows[0]["principal_id"] != invited.principal_id
+
+
+def test_an_empty_source_copies_nothing_and_is_whole(stores):
+    """A new workspace with no people yet (only the tables of the revision)."""
+    source, mover, query, execute, schema, mkt = stores
+    execute(f"DELETE FROM {mkt}.organization")
+    report = mover.move()
+    assert report.whole and all(t.source == 0 and t.written == 0 for t in report.tables)
+    assert mover.move(refresh=True).whole
+
+
+def test_a_refresh_that_a_unique_index_refuses_fails_and_says_so(stores):
+    from lighthouse_poc.platform.access_move import AccessStoreMover  # noqa: F401
+
+    source, mover, query, execute, schema, mkt = stores
+    _fill(source)
+    mover.move()
+    # the target holds another organization with the name key the source's organization will get: the overwrite is refused
+    execute(
+        f"INSERT INTO {schema}.organization (org_id, slug, name, status, created_by, created_at, name_key) "
+        "VALUES ('squatter', 'squatter', 'Squatter', 'active', 'test', now(), 'renamed team')"
+    )
+    source.rename_org("team-a", "Renamed Team")
+    # the squatter is an extra row of the target: refresh removes it first, so the overwrite goes through
+    assert mover.move(refresh=True).whole
+    assert query(f"SELECT count(*) AS n FROM {schema}.organization WHERE org_id = 'squatter'")[0]["n"] == 0
+
+
+def test_a_write_the_target_refuses_stops_the_copy_with_the_table_named_and_a_rerun_finishes(stores):
+    from lighthouse_poc.platform.access_move import AccessMoveError, AccessStoreMover
+
+    source, mover, query, execute, schema, mkt = stores
+    _fill(source)
+    calls = []
+
+    def flaky(sql):
+        calls.append(sql)
+        if len(calls) == 3:
+            raise RuntimeError("connection lost")  # the third write, in the middle of the copy
+        return execute(sql)
+
+    broken = AccessStoreMover(query, mkt, query, flaky, schema, LOG)
+    with pytest.raises(AccessMoveError, match="refused a write to .* run the command again"):
+        broken.move()
+    partial = sum(
+        query(f"SELECT count(*) AS n FROM {schema}.{t}")[0]["n"]
+        for t in ("organization", "principal", "principal_identity")
+    )
+    assert 0 < partial  # what was written before the failure stays
+    assert mover.move().whole  # the rerun continues where it stopped

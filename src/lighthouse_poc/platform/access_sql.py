@@ -15,9 +15,14 @@ import threading
 from typing import Any, Callable
 
 from ..config import Profile
-from ..exceptions import ConfigurationError
+from ..exceptions import ConfigurationError, LighthouseError
 from .dialect import PostgresDialect, changed_rows
 from .ops_store import OpsStore
+
+
+class AccessStoreUnavailable(LighthouseError):
+    """The database that keeps people, roles and sessions cannot be reached (``access.store: ops``). Sign-in and every
+    access check depend on it, so the notice says so; a missing table is a different failure (the setup is behind)."""
 
 
 def ops_store_for_access(profile: Profile) -> OpsStore:
@@ -39,34 +44,69 @@ def access_queries_for(profile: Profile):
 
 
 _lock = threading.Lock()  # its own: ``once_per_profile`` holds one lock and this is called inside its builds
-_engines: dict[str, tuple[Profile, Any]] = {}
+_engines: dict[str, tuple[Profile, Any, Any]] = {}
 
 
-def _engine_for(profile: Profile, store: OpsStore) -> Any:
-    """One engine per profile object, opened on first use and kept (a different profile object builds anew)."""
+def _engines_for(profile: Profile, store: OpsStore) -> tuple[Any, Any]:
+    """(reads, writes) for one profile object, opened on first use and kept (a different profile object builds anew).
+
+    Reads happen on every request, so their engine does not test a connection before each use; a connection that turns
+    out to be gone (Lakebase restarted or scaled to zero) is replaced and the read repeated once. Writes use a second
+    engine that tests the connection before it sends the statement: a write is never repeated blindly (the first try
+    may have reached the database), and it is rare enough to pay for the test."""
     with _lock:
         entry = _engines.get("access")
         if entry is None or entry[0] is not profile:
-            entry = _engines["access"] = (profile, store.engine(pre_ping=False, autocommit=True))
-        return entry[1]
+            entry = _engines["access"] = (
+                profile,
+                store.engine(pre_ping=False, autocommit=True),
+                store.engine(pre_ping=True, autocommit=True),
+            )
+        return entry[1], entry[2]
 
 
 def ops_access_sql(
     profile: Profile, logger: logging.Logger
 ) -> tuple[Callable[[str], list[dict]], Callable[[str], Any]]:
-    """(query, execute) on the operational store; one engine for the profile, opened on first use."""
+    """(query, execute) on the operational store; engines for the profile, opened on first use."""
     from sqlalchemy import text
 
-    store = ops_store_for_access(profile)
-    engine = _engine_for(profile, store)
+    from .connection import lost_connection
 
-    def query(sql: str) -> list[dict]:
-        with engine.connect() as connection:
+    store = ops_store_for_access(profile)
+    reads, writes = _engines_for(profile, store)
+
+    def read(sql: str) -> list[dict]:
+        with reads.connect() as connection:
             return [dict(r._mapping) for r in connection.execute(text(sql.replace(":", "\\:")))]
 
+    def unavailable(exc: Exception) -> bool:
+        from sqlalchemy.exc import OperationalError
+
+        return isinstance(exc, OperationalError) or lost_connection(exc)
+
+    def query(sql: str) -> list[dict]:
+        try:
+            try:
+                return read(sql)
+            except Exception as exc:
+                if not lost_connection(exc):
+                    raise
+                logger.info("access_store_reconnect", extra={"store": "ops"})
+                return read(sql)  # the pool dropped the dead connection: one more try on a new one
+        except Exception as exc:
+            if unavailable(exc):
+                raise AccessStoreUnavailable("the operational store cannot be reached") from exc
+            raise
+
     def execute(sql: str) -> int | None:
-        with engine.begin() as connection:
-            return changed_rows(connection.execute(text(sql.replace(":", "\\:"))))
+        try:
+            with writes.begin() as connection:
+                return changed_rows(connection.execute(text(sql.replace(":", "\\:"))))
+        except Exception as exc:
+            if unavailable(exc):
+                raise AccessStoreUnavailable("the operational store cannot be reached") from exc
+            raise
 
     logger.info("access_store_ops", extra={"store": store.describe().split(":", 1)[0]})
     return query, execute

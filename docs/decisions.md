@@ -1495,6 +1495,8 @@ checking people against the old tables. A new workspace needs the copy too: ops 
 default organization comes with the copy. Reports and notebooks that read `organization` or `principal` from the platform schema see the rows
 of the day of the copy. `org_resource` and the shares keep the platform store's speed until a later item moves them.
 
+**When the store is not there.** A connection that is gone is replaced and a read repeated once (writes use an engine that tests the connection first, and are never repeated blindly); an unreachable database raises `AccessStoreUnavailable`, which the catalogue answers with a 503 notice that says sign-in is down (not the conversation-storage notice, which also names psycopg); the session is never ended because of it. A missing table stays the *setup behind* notice; `access.store: ops` without an operational store stops the app at start.
+
 **Not done / open.** Nothing ran on Lakebase: the role, the grants (`ops_grant_statements` cover every table of the
 schema) and the token path are the same as for jobs and need the Lead's OK to try. The Doctor has no check of the
 access store yet; `setup_local` has one. Amazon RDS for PostgreSQL needs no change of code, only the connection of the
