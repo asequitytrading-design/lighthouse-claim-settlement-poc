@@ -39,6 +39,7 @@ installation from the zip (only `scripts/setup_local.py` registers them).
 | SI-D10 | **The default superadmin of UM-D8 stays** (assumed): a personal account through SSO, installed next to System when the environment names one. | The first person to take over from System. |
 | SI-D11 | **System owns what ships:** the prompts `studio_scorer_draft`, `studio_dataset_draft` and the Claims Copilot's prompt, and their agents (assumed for the Claims Copilot). Only where there is no owner yet; nothing a person changed is overwritten. | Prompt texts are in MLflow, which a revision cannot write; so this is a step of the installation. |
 | SI-D12 | **Shipped prompts are registered, not published.** A person approves them (ADR-009). Until then the studio says which prompt waits. | Nobody approves on another's behalf, the platform neither. |
+| SI-D13 | **A name given in Nebula wins over the sign-in provider's** (2026-12-25). The provider's name is used only when the person has none or it is an e-mail address, and only when it is a real name itself. An e-mail address is never stored as a name. | Found on a client's workspace: the provider sent the address, and every new sign-in replaced the name an admin had entered. |
 
 ## Data (revision 0042)
 
@@ -84,7 +85,8 @@ Sizes: S up to 1 developer day, M 2-3 developer days.
 |---|---|---|---|---|
 | SI0 | This spec, the implementation plan and the Work board rows | Lead | S | – |
 | SI1 | System account and password service | TL | M | SI0 |
-| SI2 | Several ways to sign in, remembered sessions | TL | M | SI1, X-74, X-75 |
+| X-141 | A person's name survives sign-in | SDE3 | S | – |
+| SI2 | Several ways to sign in, remembered sessions | TL | M | SI1, X-74, X-75, X-141 |
 | SI3 | Sign-in page with SSO, password and remember me | SDE3 | S | SI2 |
 | SI4 | Shipped prompts and agents installed, owned by System | SDE3 | S | SI1 |
 | SI5 | Access settings for Databricks | Lead | S | SI3, SI4 |
@@ -108,6 +110,20 @@ seed pack.
 
 **Done when:** on a fresh local database the revisions and one command give a System account whose password only the environment
 knows, and `PasswordService` accepts it and asks for a new one.
+
+### X-141: a person's name survives sign-in
+
+**Builds:** the rule SI-D13 in one function of `access/signin.py`, used for a known person, an invited one and a new one. Today `sign_in`
+writes `identity.display_name or principal.display_name` at every new sign-in, and the providers in `access/providers.py` and `oidc.py`
+fall back to the e-mail address when they get no name; they now pass none. Without a name Home greets without one, and
+lists and the header show the address as today, as an address. Local personas keep the names of their file. No revision; names already
+replaced are corrected once by an admin in *Access & roles*, and the release notes say so.
+
+**Tests:** on the memory and the SQL store and for every provider: a stored name stays after three sign-ins; a stored address is
+replaced by a real name and never by another address; an empty name stays empty when the provider has only the address; a changed
+address is still recorded; Home with and without a name.
+
+**Done when:** behind a proxy that sends only the address, a person whom an admin named is greeted by that name after signing out and in.
 
 ### SI2: several ways to sign in, remembered sessions
 

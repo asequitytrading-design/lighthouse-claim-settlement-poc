@@ -8,7 +8,7 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 (`python3 scripts/ledger.py archive`, `python3 scripts/ledger.py find <item>`). Phase 2-3 items of
 `docs/spec-workspace-v2.md` (B4-B9, B7a, D1, E1) were dropped with S1, S2, B1, B2, B10 on 2026-12-20 (X-60).
 
-**Next free:** ADR-063, revision 0052, ops revision ops_0004, coupling map 1.45.0 (claim them in the item's *Notes*).
+**Next free:** ADR-064, revision 0052, ops revision ops_0009, coupling map 1.50.0 (claim them in the item's *Notes*).
 
 | Item | What | Owner | Status | Branch | Updated | Notes | Priority | Area |
 |---|---|---|---|---|---|---|---|---|
@@ -56,7 +56,7 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 | X-131 | Fewer `any` types in `Evals.tsx` and `Dashboard.tsx` | Lead | done #266 | `refactor/x-131-evals-dashboard-types` | 2026-12-24 | Part 4 of X-100; types only, no change in behaviour | P2 | web |
 | X-132 | Fewer `any` types in `api.ts` | Lead | done #265 | `refactor/x-132-api-types` | 2026-12-24 | Part 5 of X-100; after #251 (MM10 changes `api.ts`) | P2 | web |
 | PF8 | Access store on Lakebase (sessions, principals, bindings, audit) | TL | open | – | 2026-12-23 | ADR-047; gate of PD-5 met on 2026-12-23 (numbers in the log entry of X-113): can start; claim the next free revision and coupling-map version when started (0036 and 1.24.0 are passed) | P0 | core |
-| PF9 | Before/after benchmark on the client's workspace (probe, app service principal's query history) | Lead | open | – | 2026-12-20 | After PF0 in a hand-over zip; again after PF1-PF6; decides PF8 | P0 | docs |
+| PF9 | The *before* report on the client's workspace, made with the harness | Lead | open | – | 2026-12-25 | `docs/spec-performance.md` (part B); after PF11; in a hand-over zip; the *after* report is PF18 | P0 | docs |
 | Q3b | Worker on Databricks (follow-up of Q3, review of #177): bundle deployment of the worker, the hosting test on the enterprise workspace (ADR-048's open row), Databricks profiles switched to `ops_store.kind: lakebase`, and whether Lakebase's pooler passes NOTIFY (Q4) | Lead | done #183 | `feat/q3b-worker-databricks` | 2026-12-23 | After Q3 (#177); Databricks only with the Lead's OK; coupling map 1.37.0; hosting test passed on a Free Edition workspace (2026-12-23) | P1 | worker |
 | Q9 | Datasets and imports on the queue (upload, preview, golden adopt, people file, seed import) | Lead | done #199 | `feat/q9-datasets-queue` | 2026-12-22 | After Q3, Q5; ADR-052, coupling map 1.32.0 | P0 | api, worker |
 | Q11 | Chat turns continue in the worker when the person leaves | Lead | done #200 | `feat/q11-chat-worker` | 2026-12-22 | After Q3, Q5; ADR-053, coupling map 1.33.0 | P0 | worker, api |
@@ -85,7 +85,7 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 | AG6 | Later: automated prompt delivery to agents, with the client's team | SDE3 | blocked: later, after a session with the client's team | – | 2026-12-20 | `docs/spec-ai-gateway.md`; after AG3; with the client's team | P1 | docs |
 | SI0 | Plan for sign-in with the default System account, SSO and password: spec, implementation plan and board rows | Lead | done #222 | `docs/si0-sign-in-plan` | 2026-12-23 | `docs/spec-sign-in.md`; docs only | P1 | docs |
 | SI1 | System account (default superadmin) made by a revision, without a password; password service with waiting time; first password from the environment's secret, reset by command | TL | open | – | 2026-12-23 | `docs/spec-sign-in.md`; revision 0042, ADR-056 | P1 | core |
-| SI2 | Several ways to sign in at once (SSO, proxy, password), remembered sessions, password must be changed first | TL | open | – | 2026-12-23 | `docs/spec-sign-in.md`; after SI1, X-74, X-75 | P1 | core, api |
+| SI2 | Several ways to sign in at once (SSO, proxy, password), remembered sessions, password must be changed first | TL | open | – | 2026-12-25 | `docs/spec-sign-in.md`; after SI1, X-74, X-75, X-141 | P1 | core, api |
 | SI3 | Sign-in page with SSO, user name and password, Remember me; change password | SDE3 | open | – | 2026-12-23 | `docs/spec-sign-in.md`; after SI2 | P1 | web |
 | SI4 | Shipped prompts and agents (scorer draft, dataset draft, Claims Copilot) installed by one step and owned by System, never over a person's change | SDE3 | open | – | 2026-12-23 | `docs/spec-sign-in.md`; after SI1 | P1 | core |
 | SI5 | Access settings for Databricks: mode and identity in both profiles, secrets from the secret scope, doctor lines, rollout guide | Lead | open | – | 2026-12-23 | `docs/spec-sign-in.md`; after SI3, SI4; no Databricks run (AC12 does it) | P1 | core, docs |
@@ -142,3 +142,15 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 | MM21 | Later: suggestions for a cheaper or faster model, accepted or dismissed | TL | blocked: later, detailed when recommendations are in use | – | 2026-12-25 | `docs/spec-model-management.md`; after MM19, MM20 | P2 | core, web |
 | MM24 | Contract prices instead of the illustrative ones | Lead | blocked: waits for the rates of the environment | – | 2026-12-25 | `docs/spec-model-management.md`; entered in the app, never in the repository | P1 | docs |
 | X-140 | Spec of model comparisons: the cost limit per run starts at 25 USD | Lead | done #282 | `docs/x-140-cost-limit` | 2026-12-25 | `docs/spec-model-management.md` (MC-D5); docs only; used by MM22 | P2 | docs |
+| X-143 | Plan: names at sign-in, performance harness, listing pages read from Postgres | Lead | in review | `docs/x-143-plan-listing-pages` | 2026-12-25 | `docs/spec-performance.md` (part B), `docs/spec-sign-in.md`; docs only | P0 | docs |
+| X-141 | A person's name entered in Nebula is no longer replaced by the e-mail address at sign-in | SDE3 | open | – | 2026-12-25 | `docs/spec-sign-in.md` (SI-D13); found on the client's workspace | P0 | core, web |
+| PF10 | The server says where a request's time went: outside calls in `Server-Timing`, and step by step for a limited time | TL | open | – | 2026-12-25 | `docs/spec-performance.md` (part B) | P0 | core, api |
+| PF11 | Performance harness: one command measures the pages and writes a report with causes, to send as a screenshot or by e-mail; Copilot skill | DevOps | open | – | 2026-12-25 | `docs/spec-performance.md` (part B); after PF10 | P0 | docs |
+| X-142 | Upgrade step and Doctor warning when jobs run only in memory; a job that runs during a restart is checked | DevOps | open | – | 2026-12-25 | `docs/spec-performance.md` (part B) | P1 | core, worker, docs |
+| PF12 | Index of prompts, their versions and experiments in Postgres, kept right at every write and by a regular check; MLflow stays the source | TL | open | – | 2026-12-25 | `docs/spec-performance.md` (part B); after PF8; ADR-063; ops revision ops_0005; coupling map 1.46.0 | P0 | core, worker |
+| PF14 | Ownership, sharing and use cases move from the warehouse to Postgres; the setting and the command every move uses | TL | open | – | 2026-12-25 | `docs/spec-performance.md` (part B); after PF8, PF12; ops revision ops_0006; coupling map 1.47.0 | P0 | core, api |
+| PF13 | Prompt Registry, Review, Home, Playground and Agents read the index; a test counts the calls of every list | SDE3 | open | – | 2026-12-25 | `docs/spec-performance.md` (part B); after PF12, PF14 | P0 | api, web |
+| PF16 | Datasets, scorers, configurations and evaluation results move to Postgres, with a reporting copy for dashboards | TL | open | – | 2026-12-25 | `docs/spec-performance.md` (part B); after PF14; ops revision ops_0007; coupling map 1.48.0 | P0 | core, worker |
+| PF17 | Agents and the model register move to Postgres | TL | open | – | 2026-12-25 | `docs/spec-performance.md` (part B); after PF14; ops revision ops_0008; coupling map 1.49.0 | P1 | core, api |
+| PF15 | Use cases, Golden Datasets, Scorers and Create prompt load only what they show | SDE3 | open | – | 2026-12-25 | `docs/spec-performance.md` (part B); after PF13, PF16 | P1 | api, web |
+| PF18 | The *after* report on the client's workspace, compared with PF9 | Lead | open | – | 2026-12-25 | `docs/spec-performance.md` (part B); after PF9, PF15, PF17 | P1 | docs |

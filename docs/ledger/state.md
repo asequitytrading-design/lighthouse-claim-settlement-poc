@@ -20,6 +20,8 @@ Current state only: short, overwritten when it changes (history goes to `log/`).
   `docs/spec-performance.md` (measure first; X-17 formatting merges before any PF branch).
 - **Performance, second round (P0):** X-113 (logging) first, then X-108 and X-111, X-110, X-107, X-109 (Lead); PF8 can
   start (TL). Findings: the log entry of X-107 to X-113.
+- **Performance, third round (P0):** part B of `docs/spec-performance.md`: X-141 and PF10 can start, then the harness (PF11) and the *before*
+  report from the client's workspace (PF9); PF12 after PF8. Listing pages read Postgres only (ADR-063).
 - **Lakebase:** X-103 and X-104 are merged; still to be confirmed on the client's workspace.
 - **Next (P0, Lead):** nobody waits: long actions as jobs on PgQueuer, a worker service and three modules
   (`docs/spec-async-jobs.md`, Q0-Q14; Q0 spike first).
