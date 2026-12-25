@@ -11,6 +11,7 @@ The functions have the shape of ``platform.runtime.platform_sql`` so ``AccessSto
 from __future__ import annotations
 
 import logging
+import threading
 from typing import Any, Callable
 
 from ..config import Profile
@@ -37,16 +38,27 @@ def access_queries_for(profile: Profile):
     return AccessQueries(mkt=ops_store_for_access(profile).schema, dialect=PostgresDialect())
 
 
+_lock = threading.Lock()  # its own: ``once_per_profile`` holds one lock and this is called inside its builds
+_engines: dict[str, tuple[Profile, Any]] = {}
+
+
+def _engine_for(profile: Profile, store: OpsStore) -> Any:
+    """One engine per profile object, opened on first use and kept (a different profile object builds anew)."""
+    with _lock:
+        entry = _engines.get("access")
+        if entry is None or entry[0] is not profile:
+            entry = _engines["access"] = (profile, store.engine(pre_ping=False, autocommit=True))
+        return entry[1]
+
+
 def ops_access_sql(
     profile: Profile, logger: logging.Logger
 ) -> tuple[Callable[[str], list[dict]], Callable[[str], Any]]:
     """(query, execute) on the operational store; one engine for the profile, opened on first use."""
     from sqlalchemy import text
 
-    from .ops_jobs import once_per_profile
-
     store = ops_store_for_access(profile)
-    engine = once_per_profile(profile, "access_ops_engine", lambda: store.engine(pre_ping=False, autocommit=True))
+    engine = _engine_for(profile, store)
 
     def query(sql: str) -> list[dict]:
         with engine.connect() as connection:

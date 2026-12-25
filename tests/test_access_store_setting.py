@@ -34,3 +34,31 @@ def test_ops_without_an_operational_store_says_what_to_set(monkeypatch):
     assert profile.ops_store.kind == "none"
     with pytest.raises(ConfigurationError, match="ops_store.kind"):
         AccessRuntime.build(replace(profile), lambda: (lambda sql: [], lambda sql: None), LOG)
+
+
+def test_the_access_runtime_on_the_operational_store_builds_inside_once_per_profile():
+    """A job builds its access runtime inside ``once_per_profile`` (``dataset_jobs.access_admin``), which holds one
+    non-reentrant lock: building the operational store's engine must not take it again (the job hung, found by running
+    a people file as a background job)."""
+    import threading
+    from lighthouse_poc.platform.ops_jobs import once_per_profile
+
+    profile = replace(
+        load_profile("local-postgres"), access=replace(load_profile("local-postgres").access, store="ops")
+    )
+    profile = replace(
+        profile, ops_store=replace(profile.ops_store, kind="postgres", url="postgresql+psycopg://u:p@127.0.0.1:1/x")
+    )
+    result: list = []
+
+    def build():
+        sql = (lambda q: [], lambda q: None)
+        result.append(
+            once_per_profile(profile, "test_access_runtime", lambda: AccessRuntime.build(profile, lambda: sql, LOG))
+        )
+
+    worker = threading.Thread(target=build, daemon=True)
+    worker.start()
+    worker.join(timeout=30)  # only ends a broken run
+    assert not worker.is_alive(), "building the access runtime inside once_per_profile hung on its lock"
+    assert result and result[0].store is not None
