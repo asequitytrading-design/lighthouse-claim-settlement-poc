@@ -215,7 +215,7 @@ class AccessStoreMover:
                 written = len(fresh)
             copies.append(self._compare(table, source, before, written, dry_run))
         report = MoveReport(tuple(copies), dry_run)
-        self._logger.info("access_store_move", extra={"tables": len(copies), "rows": sum(t.source for t in copies)})
+        self._logger.info("access_store_move", extra={"count": len(copies), "rows": sum(t.source for t in copies)})
         return report
 
     def _compare(self, table: str, source: list[dict], before: list[dict], written: int, dry_run: bool) -> TableCopy:
