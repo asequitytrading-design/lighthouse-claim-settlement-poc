@@ -20,7 +20,7 @@ SI2 pushes its request and answer models first, so SI3 can be prepared on them; 
 | Core | `access/passwords.py`, `signin.py`, `runtime.py`, `store.py`, `admin.py` | `platform/defaults.py` (new), `scripts/setup_local.py` in SI4 | profiles, doctor |
 | API, web | `api/auth.py`, `errors.py`, `permissions.py` | `components/Access.tsx`, `AccessPages.tsx` | – |
 
-X-74 and X-75 change `providers.py` and `auth.py`: SI2 starts after them. SI1 and SI4 both touch `setup_local.py`, one after
+X-74, X-75 and X-141 (names) change `providers.py`, `signin.py` or `auth.py`: SI2 starts after them. SI1 and SI4 both touch `setup_local.py`, one after
 the other. X-97 (access store split) is not started while SI1 or SI2 is open.
 
 ## Bringing it into an environment
