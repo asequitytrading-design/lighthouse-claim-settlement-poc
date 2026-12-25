@@ -17,7 +17,7 @@ from lighthouse_poc.access.memory_store import MemoryAccessStore
 from lighthouse_poc.access.model import DEFAULT_ORG_ID, AccessMode, Decision, Resource, Scope
 from lighthouse_poc.access.names import OrgNameTaken
 from lighthouse_poc.access.people import EmailTaken
-from lighthouse_poc.access.store import AccessStore, DuplicateOrg, OrgNotFound
+from lighthouse_poc.access.store import AccessStore, DuplicateOrg, OrgNotFound, ResourceTarget
 
 URL = os.environ.get("LIGHTHOUSE_TEST_PG_URL")
 LOG = logging.getLogger("test_access_store_contract")
@@ -69,7 +69,25 @@ def pg():
     engine.dispose()
 
 
-@pytest.fixture(params=["memory", "sql"])
+@pytest.fixture(scope="module")
+def ops_schema():
+    """The access tables on the operational store (PF8, ops_0004), in a schema of their own."""
+    from sqlalchemy import create_engine, text
+
+    from lighthouse_poc.config import OpsStoreConfig
+    from lighthouse_poc.platform.ops_store import OpsMigrator, OpsStore
+
+    schema = f"t_acc_{uuid.uuid4().hex[:8]}"
+    ops = OpsStore(OpsStoreConfig(kind="postgres", url=URL, schema=schema))
+    OpsMigrator(ops, LOG).upgrade(queue=False)
+    yield schema
+    engine = create_engine(URL)
+    with engine.begin() as c:
+        c.execute(text(f"DROP SCHEMA IF EXISTS {schema} CASCADE"))
+    engine.dispose()
+
+
+@pytest.fixture(params=["memory", "sql", "ops"])
 def store(request):
     if request.param == "memory":
         return MemoryAccessStore(LOG)
@@ -91,7 +109,35 @@ def store(request):
             return changed_rows(c.execute(text(sql.replace(":", "\\:"))))
 
     mkt = f"{names.catalog}.{names.marketplace}"
-    return AccessStore(query, execute, AccessQueries(mkt=mkt, dialect=PostgresDialect()), LOG)
+    platform = AccessQueries(mkt=mkt, dialect=PostgresDialect())
+    if request.param == "sql":
+        return AccessStore(query, execute, platform, LOG)
+    # ops: people, bindings, sessions and audit in the operational schema; resources and shares stay in the platform
+    schema = request.getfixturevalue("ops_schema")
+    ops_query, ops_execute = _sql_on(URL, text, changed_rows)
+    return AccessStore(
+        ops_query,
+        ops_execute,
+        AccessQueries(mkt=schema, dialect=PostgresDialect()),
+        LOG,
+        resources=ResourceTarget(query, execute, platform),
+    )
+
+
+def _sql_on(url, text, changed_rows):
+    from sqlalchemy import create_engine
+
+    engine = create_engine(url, isolation_level="AUTOCOMMIT")
+
+    def query(sql):
+        with engine.connect() as c:
+            return [dict(r._mapping) for r in c.execute(text(sql.replace(":", "\\:")))]
+
+    def execute(sql):
+        with engine.begin() as c:
+            return changed_rows(c.execute(text(sql.replace(":", "\\:"))))
+
+    return query, execute
 
 
 def _tag() -> str:
