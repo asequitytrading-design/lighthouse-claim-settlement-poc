@@ -835,6 +835,21 @@ export const api = {
     if (!response.ok) throw await apiError(response);
     return response.json();
   },
+  /** MM11: the council allows, rejects or withdraws an entry; ``version`` is the one the dialog showed. */
+  decideRegisterEntry: (id: string, body: CouncilDecisionForm) =>
+    json<{ register_id: string; status: string; overridden: boolean }>(`/api/platform/model-register/${enc(id)}/decision`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  /** MM11: confirm many imported approvals (MG-D7) with one reason; each with the version shown, each its own outcome. */
+  confirmApprovals: (entries: { register_id: string; version: string }[], rationale: string) =>
+    json<CouncilConfirmResult>("/api/platform/model-register/confirm", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ entries, rationale }),
+    }),
+  registerImpact: (id: string) => json<RegisterImpact>(`/api/platform/model-register/${enc(id)}/impact`),
   editRegisterEntry: (id: string, body: RegisterFields) =>
     json<RegisterSaved>(`/api/platform/model-register/${enc(id)}`, {
       method: "PUT",
@@ -1478,10 +1493,12 @@ export type RegisterList = {
     withdrawn: number;
     all: number;
     review_overdue: number;
+    ending_soon: number; // MM11: allowed, and the provider retires it within 90 days
   };
   providers: string[];
   mode: "off" | "warn" | "enforce";
   can_edit: boolean;
+  can_decide: boolean; // MM11: model.register.decide in Platform Team
   form: { types: string[]; uses: string[]; uses_of_type: Record<string, string[]>; statuses: string[]; modes: string[] };
 };
 /** MM9: what each row of a register file would do, or did. */
@@ -1505,6 +1522,9 @@ export type RegisterImportResult = {
 };
 export type RegisterDecision = {
   decision_id: string;
+  register_id: string;
+  /** The entry as it was decided (review of #279): never today's entry. Null when that version is not in the history. */
+  as_decided: { provider: string; model: string; versions: string; type: string; platforms: string[] } | null;
   decision: string;
   uses: string[];
   conditions: string | null;
@@ -1515,11 +1535,33 @@ export type RegisterDecision = {
   decided_by: string;
   decided_at: string | null;
 };
+/** MM11: what the dialog sends. ``uses`` only when allowing; ``version``: the entry's ``valid_from`` as shown. */
+export type CouncilDecisionForm = {
+  decision: "allow" | "reject" | "withdraw";
+  rationale: string;
+  uses?: string[];
+  conditions?: string;
+  review_on?: string;
+  version: string;
+};
+export type CouncilConfirmResult = {
+  confirmed: number;
+  results: {
+    register_id: string;
+    outcome: "confirmed" | "no_longer_waiting" | "changed_meanwhile" | "own_proposal" | "not_found";
+    label: string;
+  }[];
+};
+/** MM11: what rejecting or withdrawing an entry changes; nothing blocks it (the council may withdraw a model in use). */
+export type RegisterImpact = Impact & {
+  models: { key: string; agents: number; configurations: number; published_prompts: number; unreadable: string[] }[];
+};
 export type RegisterDetail = {
   entry: RegisterEntry;
   history: (RegisterEntry & { valid_to: string | null })[];
   decisions: RegisterDecision[];
   can_edit: boolean;
+  can_decide: boolean;
 };
 export type RegisterFields = {
   provider: string;

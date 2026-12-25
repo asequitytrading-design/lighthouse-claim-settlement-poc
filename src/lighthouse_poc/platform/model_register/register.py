@@ -219,28 +219,50 @@ class ModelRegister(Live):
         """Every version of one entry that became current, newest first. Read now, never from the cache: a failed read
         raises. A version that never became current (not current and never closed) is left out: on a warehouse, without
         transactions, a file import that failed before its switch leaves such rows behind (X-134)."""
-        q = self._dialect.literal
-        rows = self._query(
-            f"SELECT {SELECT}, valid_to FROM {self._table(TABLE)} WHERE register_id = {q(register_id)} "
-            "AND (is_current = TRUE OR valid_to IS NOT NULL) ORDER BY valid_from DESC"
-        )
-        return [
-            {**entry_from_row(r).as_dict(), "valid_to": str(r["valid_to"]) if r.get("valid_to") else None} for r in rows
-        ]
+        return self.histories([register_id]).get(register_id, [])
 
-    def decisions(self, register_id: str) -> list[dict]:
-        """The decisions on one entry, newest first (written by the council's page, MM11). Read now."""
+    def histories(self, register_ids: Iterable[str]) -> dict[str, list[dict]]:
+        """The history of many entries in one read (the council confirms many approvals at once, MM11), by ID."""
+        ids = sorted(set(register_ids))
+        if not ids:
+            return {}
         q = self._dialect.literal
         rows = self._query(
-            "SELECT decision_id, decision, uses, conditions, rationale, reference, review_on, assessment_id, source, "
-            f"decided_by, decided_at FROM {self._table('model_decision')} WHERE register_id = {q(register_id)} "
-            "ORDER BY decided_at DESC"
+            f"SELECT {SELECT}, valid_to FROM {self._table(TABLE)} WHERE register_id IN ({', '.join(q(i) for i in ids)}) "
+            "AND (is_current = TRUE OR valid_to IS NOT NULL) ORDER BY register_id, valid_from DESC"
+        )
+        found: dict[str, list[dict]] = {}
+        for r in rows:
+            found.setdefault(r["register_id"], []).append(
+                {**entry_from_row(r).as_dict(), "valid_to": str(r["valid_to"]) if r.get("valid_to") else None}
+            )
+        return found
+
+    def decisions(self, register_id: str | None = None) -> list[dict]:
+        """The decisions on one entry, or on every entry when ``register_id`` is None (the council's records, MM11),
+        newest first. Read now. Every reader of decisions goes through here, so a rule about which to show is in one
+        place (X-139)."""
+        q = self._dialect.literal
+        where = f" WHERE register_id = {q(register_id)}" if register_id is not None else ""
+        rows = self._query(
+            "SELECT decision_id, register_id, decision, uses, conditions, rationale, reference, review_on, assessment_id, "
+            f"source, decided_by, decided_at FROM {self._table('model_decision')}{where} "
+            "ORDER BY decided_at DESC, decision_id"
         )
         return [
             {
                 **{
                     k: r.get(k)
-                    for k in ("decision_id", "decision", "conditions", "rationale", "reference", "source", "decided_by")
+                    for k in (
+                        "decision_id",
+                        "register_id",
+                        "decision",
+                        "conditions",
+                        "rationale",
+                        "reference",
+                        "source",
+                        "decided_by",
+                    )
                 },
                 "uses": list(_list(r.get("uses"))),
                 "review_on": str(r["review_on"])[:10] if r.get("review_on") else None,
