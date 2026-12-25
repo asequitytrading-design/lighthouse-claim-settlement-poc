@@ -312,8 +312,6 @@ With `LIGHTHOUSE_OPS_STORE=lakebase`, a run outside the app (this laptop, a note
 `databricks_postgres`, `LIGHTHOUSE_OPS_PGDATABASE`; the app itself uses its bound database resource. A store that is
 configured but cannot connect reports `NOT_BOUND` and the command exits 1:
 
-**Access tables on the operational store (PF8, ADR-047).** By default people, bindings, group mappings, sessions and the audit stay in the platform store (`access.store: platform`). To move them to the operational Postgres (Lakebase) on a workspace, with the Lead's OK and one workspace at a time: (1) `lighthouse --profile <profile> platform ops upgrade` (revision `ops_0004` makes the seven tables; the app's role needs the grants of `platform ops grant`, which cover them); (2) **stop the app**; (3) `lighthouse --profile <profile> access store move --dry-run`, then without `--dry-run`: it copies the rows, can be run again, deletes nothing and fails with exit code 1 if a row is missing afterwards (a row already in the target is never overwritten; a difference is reported); (4) set `LIGHTHOUSE_ACCESS_STORE=ops` for the app, the worker and the jobs (or `access.store` in the profile) and start the app. `org_resource` and the shares stay in the platform store. Back: set `access.store` to `platform`; rows written to the operational store since the copy are not copied back. Locally `python3 scripts/setup_local.py --check` with `LIGHTHOUSE_ACCESS_STORE=ops` reports rows that were not copied.
-
 ```powershell
 lighthouse --profile databricks platform ops status
 lighthouse --profile databricks platform ops sql
@@ -323,6 +321,16 @@ lighthouse --profile databricks platform ops grant --principal <app service prin
 
 `ops grant` (run by the identity that ran `ops upgrade`) lets the app use the store's tables, also those a later
 upgrade adds; run it again for any other identity that runs the worker, such as the one running the hosting test below.
+
+**Access tables on the operational store (PF8, ADR-047).** By default people, bindings, group mappings, sessions and the audit stay in the platform store (`access.store: platform`). They can move to the operational Postgres (Lakebase), which makes the access part of a request one round trip to Postgres and not to the SQL warehouse. Do it with the Lead's OK, one workspace at a time, in this order:
+
+1. `lighthouse --profile <profile> platform ops upgrade`: revision `ops_0004` makes the seven tables, empty (the app's role needs the grants of `platform ops grant`, which cover them).
+2. **Stop the app, the worker and the jobs.**
+3. `lighthouse --profile <profile> access store move --dry-run`, then without `--dry-run`. It compares every row by key and exits 1 unless the operational store equals the platform store afterwards: a row that is **missing**, **differing** (a person suspended or a role revoked since an earlier copy) or **extra** (a mapping removed since) fails it. Run it with `--refresh` to bring the operational store up to date (writes the missing rows, overwrites the differing ones, removes the extra ones). A **new workspace needs the copy too**: it brings the default organization, which the revision does not write. The copy deletes nothing from the platform store.
+4. **Switch by changing the profile's default**, `access.store: ops` in `config/profiles/databricks.yaml`, and deploy: the app, the worker and every job read the same file, so all of them check people against the same tables. `LIGHTHOUSE_ACCESS_STORE` overrides it only in the process it is set in, and neither `app.yaml` nor the bundle's job definitions pass it: use it on a laptop, never on the app alone.
+
+`org_resource` and the shares stay in the platform store. **Copy only before the switch:** once people sign in against the operational store it is the newer truth, so the command refuses (it finds sessions or audit lines the platform store does not have, and it refuses when `access.store` is `ops`); copying again would bring back a suspension, a revoked role, a removed mapping or a deleted invitation. **Going back** (`access.store: platform`) is a switch like the first one, and it also **undoes every suspension, revocation and removed mapping made since the copy**, and sessions that had ended there but not expired in the platform store work again: rows are never copied back. Before going back, redo them in the app (or accept that they are gone), and have everyone sign in again. `lighthouse --profile <profile> access store status` shows the rows per table in each store. Locally `python3 scripts/setup_local.py --check` with `LIGHTHOUSE_ACCESS_STORE=ops` says whether the operational store holds the people.
+
 
 **Worker hosting test** (once per workspace, from this laptop, with Lakebase running; it starts and stops nothing). It runs the
 worker's self-test as a one-time job beside Lakebase (serverless; `--cluster-id <id>` for a cluster) and writes

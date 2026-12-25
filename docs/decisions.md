@@ -1472,19 +1472,27 @@ PostgreSQL later, and the operational store of ADR-048 already runs there with i
    tables stay as they are, so switching back is a setting.
 3. **The profile chooses:** `access.store: platform | ops` (`LIGHTHOUSE_ACCESS_STORE`), default `platform`. `ops` needs
    `ops_store.kind` other than `none`; without one the app refuses to start with a message naming the setting.
-4. **A copy, not a move of the source.** `lighthouse access store move [--dry-run]` copies the seven tables to the
-   operational store, re-runnable, deleting nothing, and fails if a row is missing afterwards (a unique index of the target
-   that refuses a row counts as missing). A row already in the target is never overwritten; a difference is reported. The app
-   is stopped for the copy; `setup_local` reports rows that are not copied while `access.store` is `ops`.
+4. **A copy before the switch, never after.** `lighthouse access store move [--dry-run] [--refresh]` copies the seven tables to
+   the operational store and compares every row by key. A row that is missing, differing (a person suspended or a role
+   revoked in the platform store since an earlier copy) or extra (a mapping removed since) fails the command (exit 1,
+   no "switch" message); `--refresh` brings the operational store up to date (writes, overwrites, removes). Nothing is
+   deleted from the platform store. Once the operational store is in use, copying again would bring back what people
+   suspended, revoked or removed there, so the command refuses when `access.store` is `ops` and when the target holds a
+   session or audit line the source does not. The app, worker and jobs are stopped for the copy; the runbook says so.
 5. **Access stays exactly as strict (PD-2).** Nothing is cached across requests: a suspended person's next request is
    refused (tested on the running app: 401), and sessions, bindings and the audit are read and written in Postgres.
 6. The seed pack follows the people: `organization` and `idp_group_mapping` are read and written where `access.store` says.
    The sessions, people and bindings were never seeded.
 
-**Consequences.** The access part of a request costs round trips to Postgres (milliseconds on Lakebase) and not to the
-warehouse; the numbers come from PF9 on the client's workspace. A person or an organization written in the operational store
-is not in the platform tables any more: a way back is `access.store: platform` with the old rows (they stay as the copy left
-them), not a reverse copy. Reports and notebooks that read `organization` or `principal` from the platform schema see the rows
+**Consequences.** The access part of a request costs one round trip to Postgres (milliseconds on Lakebase; the engine uses
+autocommit, so a read is not wrapped in BEGIN and ROLLBACK) and not a round trip to the warehouse; the numbers come from PF9
+on the client's workspace. A person or an organization written in the operational store is not in the platform tables any
+more. **The way back is not free:** `access.store: platform` shows the old rows as the copy left them, so it also undoes every
+suspension, revocation and removed mapping made since the copy, and sessions that ended there but not in the platform store
+work again; nothing is copied back. A deployment switches by the **profile's default** (`config/profiles/databricks.yaml`),
+because the app, the worker and every job read that one file; `LIGHTHOUSE_ACCESS_STORE` on one process would leave the others
+checking people against the old tables. A new workspace needs the copy too: ops revision `ops_0004` makes empty tables and the
+default organization comes with the copy. Reports and notebooks that read `organization` or `principal` from the platform schema see the rows
 of the day of the copy. `org_resource` and the shares keep the platform store's speed until a later item moves them.
 
 **Not done / open.** Nothing ran on Lakebase: the role, the grants (`ops_grant_statements` cover every table of the

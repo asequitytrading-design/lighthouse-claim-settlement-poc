@@ -18,16 +18,6 @@ from ..exceptions import ConfigurationError
 from .dialect import PostgresDialect, changed_rows
 from .ops_store import OpsStore
 
-ACCESS_TABLES = (
-    "organization",
-    "principal",
-    "principal_identity",
-    "role_binding",
-    "idp_group_mapping",
-    "auth_session",
-    "access_audit",
-)  # in the order the move copies them; the revision lists them again to drop them
-
 
 def ops_store_for_access(profile: Profile) -> OpsStore:
     """The operational store the profile names; ``access.store: ops`` without one is a configuration error."""
@@ -56,7 +46,7 @@ def ops_access_sql(
     from .ops_jobs import once_per_profile
 
     store = ops_store_for_access(profile)
-    engine = once_per_profile(profile, "access_ops_engine", lambda: store.engine(pre_ping=False))
+    engine = once_per_profile(profile, "access_ops_engine", lambda: store.engine(pre_ping=False, autocommit=True))
 
     def query(sql: str) -> list[dict]:
         with engine.connect() as connection:

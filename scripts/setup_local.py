@@ -508,13 +508,12 @@ def readiness(env: dict) -> int:
         check(False, "", f"{str(exc).splitlines()[-1]} (python3 scripts/setup_local.py migrates it)")
     if env.get("LIGHTHOUSE_ACCESS_STORE", "platform").lower() == "ops":  # PF8: people, bindings, sessions and audit
         try:
-            lines = lighthouse("access", "store", "move", "--dry-run", env=env).splitlines()
-            pending = sum(int(line.rsplit("to copy ", 1)[1]) for line in lines if "to copy " in line)
+            status = lighthouse("access", "store", "status", env=env)
             check(
-                pending == 0,
-                "access store: ops (operational store), every row copied",
-                f"access store: ops, {pending} rows are only in the platform store: `lighthouse --profile "
-                "local-postgres access store move` copies them (stop the app first)",
+                "holds people" in status,
+                "access store: ops (operational store), it holds the people",
+                "access store: ops, but the operational store is empty: copy first with access.store at platform "
+                "(LIGHTHOUSE_ACCESS_STORE unset): `lighthouse --profile local-postgres access store move`, then switch",
             )
         except SetupFailed as exc:
             check(False, "", f"access store: ops, but {str(exc).splitlines()[-1]}")

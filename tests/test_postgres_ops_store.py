@@ -158,3 +158,19 @@ def test_grant_lets_another_role_use_the_store_without_owning_it(store):
             connection.execute(text(f'DROP OWNED BY "{role}"'))
             connection.execute(text(f'DROP ROLE IF EXISTS "{role}"'))
         engine.dispose()
+
+
+def test_the_access_engine_sends_no_begin_or_rollback_around_a_read(store):
+    """PF8: the access store reads on every request; a transaction around each read cost three round trips, not one."""
+    from sqlalchemy import text
+
+    engine = store.engine(pre_ping=False, autocommit=True)
+    with engine.connect() as connection:
+        assert connection.connection.dbapi_connection.autocommit is True  # psycopg sends no BEGIN
+        assert connection.execute(text("SELECT 1")).scalar() == 1
+        assert connection.exec_driver_sql("SHOW transaction_isolation").scalar()  # a plain read still works
+    engine.dispose()
+    default = store.engine()
+    with default.connect() as connection:
+        assert connection.connection.dbapi_connection.autocommit is False  # the jobs keep their transactions
+    default.dispose()

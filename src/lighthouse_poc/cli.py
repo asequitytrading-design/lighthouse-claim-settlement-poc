@@ -968,9 +968,7 @@ def cmd_access_bootstrap(ctx: Context, args) -> int:
     return 0
 
 
-def cmd_access_store_move(ctx: Context, args) -> int:
-    """Copy people, bindings, group mappings, sessions and the audit from the platform store to the operational store
-    (PF8, ADR-047). Stop the app first; run `lighthouse platform ops upgrade` before; switch `access.store` to ops after."""
+def _access_mover(ctx: Context):
     from .platform.access_move import AccessStoreMover
     from .platform.access_sql import ops_access_sql, ops_store_for_access
     from .platform.runtime import platform_names, platform_sql
@@ -980,7 +978,7 @@ def cmd_access_store_move(ctx: Context, args) -> int:
     names = platform_names(ctx.profile)
     source_query, _ = platform_sql(ctx.profile, ctx.logger)
     target_query, target_execute = ops_access_sql(ctx.profile, ctx.logger)
-    mover = AccessStoreMover(
+    return AccessStoreMover(
         source_query,
         f"{names.catalog}.{names.marketplace}",
         target_query,
@@ -988,18 +986,58 @@ def cmd_access_store_move(ctx: Context, args) -> int:
         ops_store_for_access(ctx.profile).schema,
         ctx.logger,
     )
-    report = mover.move(dry_run=args.dry_run)
+
+
+def cmd_access_store_move(ctx: Context, args) -> int:
+    """Copy people, bindings, group mappings, sessions and the audit from the platform store to the operational store
+    (PF8, ADR-047), before ``access.store`` is switched to ops. Stop the app first. Exit 1 unless the operational store
+    equals the platform store afterwards; ``--refresh`` brings it up to date again. Refused once the operational store is
+    in use: copying again would bring back what people suspended, revoked or removed there."""
+    from .platform.access_move import AccessMoveError
+
+    if ctx.profile.access.store == "ops":
+        raise AccessMoveError(
+            "access.store is ops: the operational store is in use, and copying again would bring back what people "
+            "suspended, revoked or removed there. Copy only before the switch, with access.store at platform "
+            "(LIGHTHOUSE_ACCESS_STORE unset)"
+        )
+    report = _access_mover(ctx).move(dry_run=args.dry_run, refresh=args.refresh)
     for line in report.lines():
         print(line, file=ctx.out)
     if args.dry_run:
+        print(
+            "Nothing was written. "
+            + (
+                "The operational store equals the platform store." if report.whole else f"{report.pending} rows differ."
+            ),
+            file=ctx.out,
+        )
         return 0
     if not report.whole:
         print(
-            "Not every row arrived: do not switch access.store; run this again and read the lines above.", file=ctx.out
+            "The operational store does not equal the platform store: do not switch access.store. Rows are "
+            "missing, differ or are extra (see above); run this again with --refresh to bring it up to date.",
+            file=ctx.out,
         )
         return 1
     print(
-        "Every row is in the operational store. Set access.store to ops (LIGHTHOUSE_ACCESS_STORE=ops) and restart.",
+        "The operational store equals the platform store. Set access.store to ops (see the runbook) and restart.",
+        file=ctx.out,
+    )
+    return 0
+
+
+def cmd_access_store_status(ctx: Context, args) -> int:
+    """Rows per access table in the platform store and in the operational store (a store that cannot be read shows -)."""
+    counts = _access_mover(ctx).counts()
+    for table, (platform, ops) in counts.items():
+        print(
+            f"{table}: platform {'-' if platform is None else platform}, operational {'-' if ops is None else ops}",
+            file=ctx.out,
+        )
+    people = counts["principal"][1]
+    print(
+        f"access.store is {ctx.profile.access.store}; the operational store {'holds people' if people else 'is empty'}.",
         file=ctx.out,
     )
     return 0
@@ -1560,13 +1598,24 @@ def build_parser() -> argparse.ArgumentParser:
     store_cmd = access_actions.add_parser(
         "store", help="Where people, bindings, sessions and the audit live (PF8, ADR-047)"
     )
-    store_move = store_cmd.add_subparsers(dest="store_command", required=True, metavar="action").add_parser(
+    store_actions = store_cmd.add_subparsers(dest="store_command", required=True, metavar="action")
+    store_move = store_actions.add_parser(
         "move",
-        help="Copy the access tables from the platform store to the operational store (re-runnable; checks every row)",
+        help="Copy the access tables from the platform store to the operational store before the switch "
+        "(compares every row; exit 1 unless they are equal afterwards; refused once the operational store is in use)",
     )
-    store_move.add_argument("--dry-run", action="store_true", help="Count what would be copied; write nothing")
+    store_move.add_argument(
+        "--dry-run", action="store_true", help="Count what is missing, differs or is extra; write nothing"
+    )
+    store_move.add_argument(
+        "--refresh",
+        action="store_true",
+        help="Bring the operational store up to date: write missing rows, overwrite differing ones, remove extra ones",
+    )
     store_move.set_defaults(handler=cmd_access_store_move)
-    for sub in (cases, trial, evaluation, promote, bootstrap, store_move):
+    store_status = store_actions.add_parser("status", help="Rows per access table in each store")
+    store_status.set_defaults(handler=cmd_access_store_status)
+    for sub in (cases, trial, evaluation, promote, bootstrap, store_move, store_status):
         _common(sub, suppress=True)
 
     platform = commands.add_parser(

@@ -108,15 +108,112 @@ def test_a_row_the_target_refuses_fails_the_copy(stores):
     assert next(t for t in report.tables if t.table == "organization").missing == 1
 
 
-def test_a_changed_target_row_is_reported_and_never_overwritten(stores):
+def test_a_changed_target_row_fails_the_copy_and_is_not_overwritten_without_refresh(stores):
     source, mover, query, execute, schema, mkt = stores
     _fill(source)
     mover.move()
     execute(f"UPDATE {schema}.principal SET display_name = 'Changed' WHERE email = 'p0@example.com'")
     report = mover.move()
-    assert report.whole and next(t for t in report.tables if t.table == "principal").differing == 1
+    assert not report.whole and next(t for t in report.tables if t.table == "principal").differing == 1
     kept = query(f"SELECT display_name FROM {schema}.principal WHERE email = 'p0@example.com'")[0]["display_name"]
     assert kept == "Changed"
+
+
+def test_a_second_copy_after_a_suspension_and_a_revoked_role_fails_until_it_is_refreshed(stores):
+    """The rehearsal order: copy, change people in the platform store, copy again, switch. A copy that left the person
+    active with their role must never read as success (PD-2: access stays as strict)."""
+    from lighthouse_poc.access.model import Scope
+
+    source, mover, query, execute, schema, mkt = stores
+    org = _fill(source)
+    mover.move()
+    person = source.find_by_email("p1@example.com")[0]
+    binding = source.bindings_for(person.principal_id)[0]
+    source.set_principal_status(person.principal_id, "suspended")
+    source.revoke_binding(binding.binding_id, "test")
+
+    dry = mover.move(dry_run=True)
+    assert not dry.whole and dry.pending == 2  # the person and the binding, by key (never "to copy 0")
+    stale = mover.move()
+    assert not stale.whole
+    assert {t.table: t.differing for t in stale.tables if t.differing} == {"principal": 1, "role_binding": 1}
+    still = query(f"SELECT status FROM {schema}.principal WHERE email = 'p1@example.com'")[0]["status"]
+    assert still == "active"  # not copied without refresh
+
+    fixed = mover.move(refresh=True)
+    assert fixed.whole and (fixed.tables[1].updated, fixed.tables[3].updated) == (1, 1)
+    assert query(f"SELECT status FROM {schema}.principal WHERE email = 'p1@example.com'")[0]["status"] == "suspended"
+    assert query(f"SELECT revoked_at FROM {schema}.role_binding WHERE binding_id = '{binding.binding_id}'")[0][
+        "revoked_at"
+    ]
+    assert mover.move().whole
+    assert org.org_id and Scope.org(org.org_id)
+
+
+def test_a_mapping_removed_in_the_platform_store_is_removed_by_refresh_only(stores):
+    source, mover, query, execute, schema, mkt = stores
+    _fill(source)
+    mover.move()
+    mapping = source.mappings_for_org("team-a")[0]
+    source.remove_mapping(mapping.mapping_id)
+    stale = mover.move()
+    assert not stale.whole and next(t for t in stale.tables if t.table == "idp_group_mapping").extra == 1
+    assert mover.move(refresh=True).whole
+    assert query(f"SELECT count(*) AS n FROM {schema}.idp_group_mapping")[0]["n"] == 0
+
+
+def test_a_dry_run_compares_keys_and_never_says_nothing_to_copy_for_a_row_that_is_missing(stores):
+    source, mover, query, execute, schema, mkt = stores
+    _fill(source)
+    mover.move()
+    execute(f"DELETE FROM {schema}.idp_group_mapping")  # one row missing in the target ...
+    execute(
+        f"INSERT INTO {schema}.idp_group_mapping (mapping_id, issuer, idp_group, role, created_by, created_at) "
+        "VALUES ('other', 'i', 'g', 'viewer', 't', now())"  # ... and another there: the counts are equal
+    )
+    dry = mover.move(dry_run=True)
+    mappings = next(t for t in dry.tables if t.table == "idp_group_mapping")
+    assert (mappings.source, mappings.target_before, mappings.missing, mappings.extra) == (1, 1, 1, 1)
+    assert "to copy 1" in dry.lines()[4]
+
+
+def test_the_copy_is_refused_once_the_operational_store_is_in_use(stores):
+    """After the switch people sign in against the operational store: a copy would bring back what they removed there."""
+    from lighthouse_poc.platform.access_move import AccessMoveError
+
+    source, mover, query, execute, schema, mkt = stores
+    _fill(source)
+    mover.move()
+    execute(
+        f"INSERT INTO {schema}.auth_session (session_hash, principal_id, provider, issued_at, last_seen_at, expires_at) "
+        "VALUES ('made-after-the-switch', 'p', 'oidc', now(), now(), now())"
+    )
+    execute(f"DELETE FROM {schema}.idp_group_mapping")  # an admin removed the mapping there
+    for refresh in (False, True):
+        with pytest.raises(AccessMoveError, match="in use"):
+            mover.move(refresh=refresh)
+    with pytest.raises(AccessMoveError, match="in use"):
+        mover.move(dry_run=True)
+    assert query(f"SELECT count(*) AS n FROM {schema}.idp_group_mapping")[0]["n"] == 0  # nothing came back
+
+
+def test_the_command_refuses_when_access_store_is_ops(stores):
+    from types import SimpleNamespace
+
+    from lighthouse_poc.cli import cmd_access_store_move
+    from lighthouse_poc.platform.access_move import AccessMoveError
+
+    ctx = SimpleNamespace(profile=SimpleNamespace(access=SimpleNamespace(store="ops")), out=None, logger=LOG)
+    with pytest.raises(AccessMoveError, match="access.store is ops"):
+        cmd_access_store_move(ctx, SimpleNamespace(dry_run=False, refresh=False))
+
+
+def test_status_counts_each_store(stores):
+    source, mover, query, execute, schema, mkt = stores
+    _fill(source)
+    assert mover.counts()["principal"] == (3, 0)
+    mover.move()
+    assert mover.counts()["principal"] == (3, 3)
 
 
 def test_a_missing_target_table_says_what_to_run(stores):

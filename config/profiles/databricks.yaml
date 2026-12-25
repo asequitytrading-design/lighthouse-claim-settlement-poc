@@ -104,8 +104,9 @@ ops_store:
   prefix: lh_
 
 # Access control (ADR-028) stays off on the Databricks profiles until SI5. Where its tables live (PF8, ADR-047): platform
-# (the SQL warehouse's schema) or ops (Lakebase, next to the jobs; needs ops_store and the copy made by
-# `lighthouse access store move`). Switch only with the Lead's OK.
+# (the SQL warehouse's schema) or ops (Lakebase, next to the jobs). Change it **here**, never by the environment variable
+# on one process: the app, the worker and every job read this file, and neither app.yaml nor the bundle passes
+# LIGHTHOUSE_ACCESS_STORE. ops needs ops_store and the copy made by `lighthouse access store move` (runbook, with the Lead's OK).
 access:
   store: ${LIGHTHOUSE_ACCESS_STORE:-platform}
 
