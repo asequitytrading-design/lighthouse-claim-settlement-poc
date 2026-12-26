@@ -18,24 +18,26 @@ from __future__ import annotations
 
 import threading
 from contextlib import contextmanager
-from typing import Iterator
+from typing import TYPE_CHECKING, Iterator
 
 from ..logging_config import get_logger
-from .indexer import PromptIndexer
+
+if TYPE_CHECKING:  # the indexer imports approval, which imports this module
+    from .indexer import PromptIndexer
 
 _lock = threading.Lock()
-_installed: PromptIndexer | None = None
+_installed: "PromptIndexer | None" = None
 LOG = get_logger("lighthouse_poc.prompt_index")
 
 
-def install(indexer: PromptIndexer | None) -> None:
+def install(indexer: "PromptIndexer | None") -> None:
     """Set (or with ``None`` remove) this process's indexer."""
     global _installed
     with _lock:
         _installed = indexer
 
 
-def installed() -> PromptIndexer | None:
+def installed() -> "PromptIndexer | None":
     return _installed
 
 

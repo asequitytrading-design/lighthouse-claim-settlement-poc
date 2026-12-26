@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import mlflow
 
 from .exceptions import PromptRegistryError
+from .prompt_index.changes import changing
 
 
 @dataclass(frozen=True)
@@ -27,9 +28,10 @@ class MLflowPromptRegistry:
 
     def register(self, name: str, template: str, change_note: str, tags=None) -> PromptReference:
         try:
-            prompt = mlflow.genai.register_prompt(
-                name=name, template=template, commit_message=change_note, tags=tags or {}
-            )
+            with changing(name):
+                prompt = mlflow.genai.register_prompt(
+                    name=name, template=template, commit_message=change_note, tags=tags or {}
+                )
             result = _reference(name, prompt.version)
             self._logger.info("prompt_registered", extra={"prompt_name": name, "prompt_version": result.version})
             return result
@@ -134,7 +136,8 @@ class MLflowPromptRegistry:
         """Remove one version from the registry (its text, tags and the version itself). The caller checks
         first that nothing relies on it; the registry refuses to delete a version that still has an alias."""
         try:
-            mlflow.MlflowClient().delete_prompt_version(name, str(version))
+            with changing(name):
+                mlflow.MlflowClient().delete_prompt_version(name, str(version))
         except Exception as exc:
             self._logger.exception(
                 "prompt_version_delete_failed", extra={"prompt_name": name, "prompt_version": str(version)}
@@ -144,7 +147,8 @@ class MLflowPromptRegistry:
 
     def delete_alias(self, name: str, alias: str) -> None:
         try:
-            mlflow.MlflowClient().delete_prompt_alias(name, alias)
+            with changing(name):
+                mlflow.MlflowClient().delete_prompt_alias(name, alias)
         except Exception as exc:
             self._logger.exception("prompt_alias_delete_failed", extra={"prompt_name": name})
             raise PromptRegistryError(f"Could not remove @{alias} from {name}") from exc
@@ -152,7 +156,8 @@ class MLflowPromptRegistry:
     def delete_prompt(self, name: str) -> None:
         """Remove the prompt itself; its versions must be deleted first."""
         try:
-            mlflow.MlflowClient().delete_prompt(name)
+            with changing(name):
+                mlflow.MlflowClient().delete_prompt(name)
         except Exception as exc:
             self._logger.exception("prompt_delete_failed", extra={"prompt_name": name})
             raise PromptRegistryError(f"Could not delete {name}") from exc
@@ -168,7 +173,8 @@ class MLflowPromptRegistry:
 
     def set_prompt_tag(self, name: str, key: str, value: str) -> None:
         try:
-            mlflow.MlflowClient().set_prompt_tag(name, key, value)
+            with changing(name):
+                mlflow.MlflowClient().set_prompt_tag(name, key, value)
         except Exception as exc:
             self._logger.exception("prompt_tag_failed", extra={"prompt_name": name})
             raise PromptRegistryError(f"Could not tag {name}") from exc

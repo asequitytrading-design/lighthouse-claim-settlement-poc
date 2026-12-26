@@ -35,6 +35,7 @@ from .config import Profile
 from .exceptions import ConfigurationError, PromptRegistryError, PromptRetireRefused, PromptVersionNotFound
 from .model_names import current_model_name
 from .release import ReleaseDecisionService
+from .prompt_index.changes import changing
 from .prompt_index.rows import (
     APPROVED,
     PENDING,
@@ -435,8 +436,9 @@ class PromptRegistryService:
         record = json.dumps(
             {"by": (user or "")[:200] or None, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
         )
-        for version in versions:
-            self.client.set_prompt_version_tag(name, version, RETIRED_TAG, record)
+        with changing(name):
+            for version in versions:
+                self.client.set_prompt_version_tag(name, version, RETIRED_TAG, record)
 
     def retire_versions(
         self,
