@@ -76,6 +76,7 @@ def test_client_files_are_shipped(path):
         "docker/demo-pg/01-lighthouse-database.sql",
         "tests/test_setup_local.py",
         "scripts/kit_sync_check.py",
+        "scripts/gitlab_pr_ready.py",
         "tests/test_agent_kits.py",
         ".claude/skills/review-pr/SKILL.md",
         "handover/copilot/AGENTS.md",

@@ -12,6 +12,7 @@ GitHub reverts (`Revert "..."`) and drafts pass. The label `typo` skips the back
 
 Reads the pull request from the environment (PR_TITLE, PR_BODY, PR_NUMBER, PR_DRAFT, PR_LABELS as a JSON list,
 CHANGED_FILES one per line); the workflow passes them as env values, never into the shell command.
+PR_NUMBER_MARK is `#` (GitHub, the default) or `!` (GitLab): the row says `done #<n>` or `done !<n>`.
 """
 
 from __future__ import annotations
@@ -64,6 +65,7 @@ def problems(
     changed: list[str],
     board_file: str = DEFAULT_BOARD,
     board_dir: str | None = None,
+    mark: str = "#",
 ) -> list[str]:
     if draft or title.startswith('Revert "'):
         return []
@@ -85,10 +87,10 @@ def problems(
         row = board_row(board, item)
         if row is None:
             found.append(f"item {item} has no row in {board_file}: plan it there first (a backlog-only pull request)")
-        elif len(row) < 4 or row[3] != f"done #{number}":
+        elif len(row) < 4 or row[3] != f"done {mark}{number}":
             status = row[3] if len(row) > 3 else "?"
             found.append(
-                f"the row of {item} in {board_file} says `{status}`; set it to `done #{number}` in this pull request"
+                f"the row of {item} in {board_file} says `{status}`; set it to `done {mark}{number}` in this pull request"
             )
     issue = summary_problem(body or "")
     if issue:
@@ -110,6 +112,7 @@ def main() -> int:
         [f for f in env.get("CHANGED_FILES", "").splitlines() if f],
         board_file,
         env.get("BOARD_DIR") or None,
+        env.get("PR_NUMBER_MARK") or "#",
     )
     for p in found:
         print(f"::error::{p}")
