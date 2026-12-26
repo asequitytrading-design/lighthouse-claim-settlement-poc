@@ -2088,6 +2088,35 @@ def test_a_register_file_is_imported_with_its_approvals_and_the_export_comes_bac
     )  # the next test starts empty
 
 
+def test_the_knowledge_index_says_which_embeddings_model_it_uses(pg):
+    """X-124 on Postgres: the named query counts the index's chunks per embeddings model; an empty index counts none."""
+    from sqlalchemy import text
+
+    from lighthouse_poc.platform.dialect import PostgresDialect
+    from lighthouse_poc.platform.model_dependents import ModelDependents
+    from lighthouse_poc.platform.queries import PlatformQueries
+
+    engine, names, migrator = pg
+    migrator.upgrade("head")
+    kn = f"{names.catalog}.{names.knowledge}"
+    queries = PlatformQueries("unused", "unused", PostgresDialect(), kn=kn)
+    service = ModelDependents(lambda sql: _rows(engine, sql), queries, lambda: ([], {}), lambda: None, LOG)
+    assert service.index_uses("embed-default") is False  # no index yet
+    with engine.begin() as c:
+        c.execute(
+            text(
+                f"INSERT INTO {kn}.document_chunk (chunk_id, doc_id, chunk_index, text, content_hash, "
+                "embedding_model_key) VALUES ('c1', 'd1', 0, 'synthetic text', 'h1', 'embed-default'), "
+                "('c2', 'd1', 1, 'synthetic text', 'h2', 'embed-default')"
+            )
+        )
+    assert service.index_uses("embed-default") is True
+    assert service.index_uses("embed-other") is False
+    assert _rows(engine, queries.knowledge_index_uses("embed-default"))[0]["chunks"] == 2
+    with engine.begin() as c:
+        c.execute(text(f"DELETE FROM {kn}.document_chunk"))  # the next test starts empty
+
+
 def test_a_register_import_that_stopped_before_its_switch_leaves_history_and_savers_as_they_were(pg):
     """X-134 on Postgres: a version written by a batch whose switch never ran (as on a warehouse after a failure) is
     neither current nor closed; the entry's history and the savers since the last decision do not count it."""

@@ -5,7 +5,7 @@ Five kinds of things use a model:
 - ``agent``: an agent that is not retired, with the model as its own model or judge, or with no model of its own while
   the app's default is this model (it follows the default; said so);
 - ``default``: the app's default model (an app setting), the profile's default app and judge models, the embeddings
-  model of the knowledge index;
+  model of the knowledge index (it stops retiring while the index holds chunks embedded with it, X-124);
 - ``configuration``: a saved evaluation configuration that is not archived, running or judging with the model;
 - ``published_prompt``: the published prompt version an agent runs, whose approval run used the model
   (``prompt_release.model_key``).
@@ -31,7 +31,12 @@ MODEL, JUDGE, FOLLOWS_DEFAULT, MODEL_AND_JUDGE = "model", "judge", "follows_defa
 DEFAULT_CHAT, DEFAULT_APP, DEFAULT_JUDGE, EMBEDDINGS = "default_chat", "default_app", "default_judge", "embeddings"
 
 # parts that may be missing from an answer
-AGENTS, CONFIGURATIONS, PUBLISHED_PROMPTS = "agents", "configurations", "published_prompts"
+AGENTS, CONFIGURATIONS, PUBLISHED_PROMPTS, KNOWLEDGE_INDEX = (
+    "agents",
+    "configurations",
+    "published_prompts",
+    "knowledge_index",
+)
 
 NOT_REPLACED = {
     JUDGE: "A judge is not replaced by an upgrade: another judge would change every score.",
@@ -40,6 +45,7 @@ NOT_REPLACED = {
     EMBEDDINGS: "An embeddings model is not replaced by an upgrade: another one needs a new index.",
 }
 BLOCKING_DEFAULTS = (DEFAULT_CHAT, DEFAULT_APP, DEFAULT_JUDGE)  # the defaults retiring has always refused
+# the embeddings model also refuses, but only while the knowledge index uses it (X-124): see ``default_dependents``
 
 
 @dataclass(frozen=True)
@@ -102,7 +108,9 @@ def _uses(key: str, model: str | None, judge: str | None) -> str | None:
     return MODEL if model == key else JUDGE if judge == key else None
 
 
-def default_dependents(key: str, defaults: Defaults) -> list[Dependent]:
+def default_dependents(key: str, defaults: Defaults, index_uses: bool = False) -> list[Dependent]:
+    """The defaults that are the model. ``index_uses``: the knowledge index holds chunks embedded with it, so its
+    embeddings row stops retiring (X-124); without an index (embeddings skipped) it is listed only."""
     named = {
         DEFAULT_CHAT: (defaults.chat, "App default model"),
         DEFAULT_APP: (defaults.app, "Default model of this environment"),
@@ -110,7 +118,13 @@ def default_dependents(key: str, defaults: Defaults) -> list[Dependent]:
         EMBEDDINGS: (defaults.embeddings, "Embeddings model of the knowledge index"),
     }
     return [
-        Dependent(DEFAULT, used_as, label, used_as, blocks_retire=used_as in BLOCKING_DEFAULTS)
+        Dependent(
+            DEFAULT,
+            used_as,
+            label,
+            used_as,
+            blocks_retire=used_as in BLOCKING_DEFAULTS or (used_as == EMBEDDINGS and index_uses),
+        )
         for used_as, (model, label) in named.items()
         if model == key
     ]
@@ -197,8 +211,13 @@ def release_dependents(rows: Iterable[dict], agents: dict[str, Any]) -> list[Dep
 def retire_refusal(key: str, rows: Iterable[Dependent]) -> str | None:
     """Why the model has to stay, or None: read from the rows the page lists (``blocks_retire``)."""
     blocking = [r for r in rows if r.blocks_retire]
-    if any(r.kind == DEFAULT for r in blocking):
+    if any(r.kind == DEFAULT and r.used_as != EMBEDDINGS for r in blocking):
         return f"{key} is a default model. Choose another default first."
+    if any(r.kind == DEFAULT for r in blocking):  # set in the environment's profile, not in the app (X-124)
+        return (
+            f"{key} is the embeddings model of the knowledge index, and knowledge search uses it. "
+            "An administrator changes it in the environment's settings, together with a new index."
+        )
     users = sorted({r.name for r in blocking if r.kind == AGENT})
     if users:
         more = f" and {len(users) - 3} more" if len(users) > 3 else ""
@@ -236,10 +255,20 @@ class ModelDependents:
             self.logger.warning("model_dependents_not_read", extra={"what": name, "error_type": type(exc).__name__})
             return None
 
+    def index_uses(self, key: str) -> bool | None:
+        """Whether the knowledge index holds chunks embedded with the model (X-124); None: it could not be read."""
+        chunks = self._read("knowledge_index_uses", key)
+        if chunks is None:
+            return None
+        return bool(chunks) and int(chunks[0].get("chunks") or 0) > 0
+
     def of(self, key: str) -> Found:
         found = Found(key)
         defaults = self._defaults()
-        found.rows += default_dependents(key, defaults)
+        index_uses = self.index_uses(key) if defaults.embeddings == key else False
+        if index_uses is None:
+            found.missing.append(KNOWLEDGE_INDEX)
+        found.rows += default_dependents(key, defaults, bool(index_uses))
         entries, info = self._agents()
         registry = info.get("source") == "registry"
         if registry:

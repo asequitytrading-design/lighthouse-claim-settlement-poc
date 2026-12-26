@@ -44,10 +44,20 @@ const MISSING: Record<string, string> = {
   published_prompts: "published prompts",
 };
 
-/** One sentence for the parts that could not be read, or null. */
+/** The knowledge index is not a list of dependents: the embeddings row is shown, only whether it stops retiring is
+ *  unknown (X-124). */
+const INDEX_UNREAD =
+  "The knowledge index could not be read, so it is not known whether knowledge search still uses this model. Please try again in a minute.";
+
+/** What could not be read, in words, or null. */
 export function missingText(missing: string[]): string | null {
-  if (!missing.length) return null;
-  const parts = missing.map((m) => MISSING[m] ?? m);
-  const list = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : parts[0];
-  return `The ${list} could not be read, so they are not listed. The list may be incomplete: please try again in a minute.`;
+  const lists = missing.filter((m) => m !== "knowledge_index");
+  const sentences: string[] = [];
+  if (lists.length) {
+    const parts = lists.map((m) => MISSING[m] ?? m);
+    const list = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : parts[0];
+    sentences.push(`The ${list} could not be read, so they are not listed. The list may be incomplete: please try again in a minute.`);
+  }
+  if (lists.length < missing.length) sentences.push(INDEX_UNREAD);
+  return sentences.length ? sentences.join(" ") : null;
 }

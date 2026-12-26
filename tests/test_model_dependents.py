@@ -18,6 +18,7 @@ from lighthouse_poc.platform.model_dependents import (
     CONFIGURATIONS,
     DEFAULT,
     FOLLOWS_DEFAULT,
+    KNOWLEDGE_INDEX,
     PUBLISHED_PROMPT,
     PUBLISHED_PROMPTS,
     Defaults,
@@ -78,14 +79,18 @@ RELEASES = [
 class Fake:
     """The named queries the service asks for, answered from lists (``fail``: names that raise)."""
 
-    def __init__(self, configs=CONFIGS, releases=RELEASES, fail=()):
+    def __init__(self, configs=CONFIGS, releases=RELEASES, fail=(), chunks=0):
         self.configs, self.releases, self.fail, self.asked = configs, releases, set(fail), []
+        self.chunks = chunks  # chunks of the knowledge index embedded with the model asked for
 
     def eval_config_dependents(self):
         return "configs"
 
     def model_releases(self, key):
         return f"releases:{key}"
+
+    def knowledge_index_uses(self, key):
+        return f"knowledge:{key}"
 
     def query(self, sql):
         self.asked.append(sql)
@@ -94,6 +99,8 @@ class Fake:
             raise RuntimeError("warehouse asleep")
         if name == "configs":
             return self.configs
+        if name == "knowledge":
+            return [{"chunks": self.chunks}]
         return [r for r in self.releases if r["agent_id"] in RELEASE_MODEL.get(sql.split(":")[1], ())]
 
 
@@ -210,7 +217,7 @@ def test_the_refusal_keeps_its_words():
 
 
 # ------------------------------------------------------------------ the route: scope, paging, refusal
-def _client(monkeypatch, agents=AGENTS_ALL, source="registry", configs=CONFIGS, fail=()):
+def _client(monkeypatch, agents=AGENTS_ALL, source="registry", configs=CONFIGS, fail=(), chunks=0):
     from test_access_enforcement import _app as app
     from test_model_admin import SimpleRegistry, _profile
 
@@ -229,6 +236,8 @@ def _client(monkeypatch, agents=AGENTS_ALL, source="registry", configs=CONFIGS, 
             return configs
         if "prompt_release" in sql:
             return next((rows for key, rows in by_model.items() if f"'{key}'" in sql), [])
+        if "document_chunk" in sql:  # the knowledge index (X-124): built with embed-default only
+            return [{"chunks": chunks if "'embed-default'" in sql else 0}]
         return []
 
     monkeypatch.setattr(services, "sql", SimpleNamespace(read=read, query=lambda sql, ttl=0: read(sql)))
@@ -303,7 +312,8 @@ def test_the_page_says_what_it_could_not_read(monkeypatch):
     body = _person(application, "ap-viewer").get(f"{PATH}/small/dependents").json()
     assert body["missing"] == [AGENTS, PUBLISHED_PROMPTS] and [r["kind"] for r in body["rows"]] == [CONFIGURATION]
     admin = _person(application, "platform-admin")
-    assert admin.post(f"{PATH}/alt-llama/retire", {}).status_code == 503  # never retired on a partial read
+    refused = admin.post(f"{PATH}/alt-llama/retire", {})  # never retired on a partial read
+    assert refused.status_code == 503 and refused.json()["detail"]["code"] == "model_retire_unreadable"
 
 
 def test_the_page_and_the_retire_refusal_agree(monkeypatch):
@@ -360,3 +370,78 @@ def test_unreadable_published_prompts_are_said_before_retiring(monkeypatch):
     assert admin.get(f"{PATH}/small/dependents").json()["missing"] == [PUBLISHED_PROMPTS]
     effects = admin.get(f"{PATH}/alt-llama/impact").json()["effects"]
     assert any("published prompts could not be read" in e for e in effects), effects
+
+
+# ------------------------------------------------------------------ X-124: the knowledge index's embeddings model
+def test_the_embeddings_model_stops_retiring_while_the_knowledge_index_uses_it():
+    found = service(Fake(chunks=12)).of("embed-default")
+    (row,) = found.rows
+    assert row.used_as == "embeddings" and row.blocks_retire and not row.replaceable and found.missing == []
+    refusal = retire_refusal("embed-default", found.rows)
+    assert "knowledge search uses it" in refusal and "administrator" in refusal and "new index" in refusal
+    assert "Choose another default" not in refusal  # set in the environment's profile, not in the app
+    assert why_not_retire("embed-default", DEFAULTS.keys(), AGENTS_ALL, "embed-default") == refusal
+
+
+def test_without_a_knowledge_index_the_embeddings_model_is_listed_but_may_be_retired():
+    found = service(Fake(chunks=0)).of("embed-default")
+    assert [r.used_as for r in found.rows] == ["embeddings"] and not found.rows[0].blocks_retire
+    assert retire_refusal("embed-default", found.rows) is None and found.missing == []
+    assert why_not_retire("embed-default", DEFAULTS.keys(), AGENTS_ALL, None) is None
+
+
+def test_another_embeddings_model_is_not_asked_about_and_may_be_retired():
+    fake = Fake(chunks=12)
+    found = service(fake).of("embed-other")
+    assert found.rows == [] and retire_refusal("embed-other", found.rows) is None
+    assert not [q for q in fake.asked if q.startswith("knowledge")]  # only the environment's embeddings model is read
+    assert why_not_retire("embed-other", DEFAULTS.keys(), AGENTS_ALL, "embed-default") is None
+
+
+def test_an_unreadable_knowledge_index_is_named_never_taken_for_no_index():
+    found = service(Fake(chunks=12, fail=("knowledge",))).of("embed-default")
+    assert KNOWLEDGE_INDEX in found.missing and not found.rows[0].blocks_retire
+
+
+def test_the_catalog_refuses_to_retire_the_embeddings_model_the_index_uses(monkeypatch):
+    admin = _person(_client(monkeypatch, chunks=12), "platform-admin")
+    refused = admin.post(f"{PATH}/embed-default/retire", {})
+    assert refused.status_code == 409 and "knowledge search uses it" in refused.json()["detail"]
+    impact = admin.get(f"{PATH}/embed-default/impact").json()
+    assert impact["blockers"] and "knowledge index" in impact["blockers"][0]
+    listed = admin.get(f"{PATH}/embed-default/dependents").json()
+    assert listed["blocks_retire"] == 1 and listed["rows"][0]["blocks_retire"]
+    note = {m["key"]: m["retire_note"] for m in admin.get(PATH).json()["models"]}
+    assert "knowledge search" in (note["embed-default"] or "")
+
+
+def test_the_catalog_lets_the_embeddings_model_go_without_a_knowledge_index(monkeypatch):
+    admin = _person(_client(monkeypatch, chunks=0), "platform-admin")
+    assert admin.get(f"{PATH}/embed-default/impact").json()["blockers"] == []
+    assert admin.get(f"{PATH}/embed-default/dependents").json()["blocks_retire"] == 0
+    assert {m["key"]: m["retire_note"] for m in admin.get(PATH).json()["models"]}["embed-default"] is None
+
+
+def test_the_catalog_does_not_retire_the_embeddings_model_when_the_index_cannot_be_read(monkeypatch):
+    admin = _person(_client(monkeypatch, chunks=12, fail=("document_chunk",)), "platform-admin")
+    refused = admin.post(f"{PATH}/embed-default/retire", {})
+    assert refused.status_code == 503 and "warehouse asleep" not in refused.text
+    assert refused.json()["detail"]["code"] == "model_retire_unreadable" and refused.json()["detail"]["retryable"]
+    assert admin.get(f"{PATH}/embed-default/impact").status_code == 503
+    assert admin.get(f"{PATH}/alt-llama/impact").json()["blockers"] == []  # other models are not held up
+
+
+@pytest.mark.parametrize("dialect", ["databricks", "postgres"])
+def test_the_knowledge_index_query_in_both_dialects(dialect):
+    from test_model_admin import _profile
+
+    from lighthouse_poc.platform.dialect import DatabricksDialect, PostgresDialect
+    from lighthouse_poc.platform.queries import PlatformQueries, queries_for
+
+    d = DatabricksDialect() if dialect == "databricks" else PostgresDialect()
+    sql = PlatformQueries("c.obs", "c.mkt", d, kn="c.kn").knowledge_index_uses("o'neil-embed")
+    assert sql.startswith("SELECT COUNT(*) AS chunks FROM c.kn.document_chunk WHERE")
+    assert d.literal("o'neil-embed") in sql
+    with pytest.raises(ValueError):
+        PlatformQueries("c.obs", "c.mkt", d).knowledge_index_uses("embed-default")  # no schema named: never guessed
+    assert queries_for(_profile()[0]).kn.endswith("ai_knowledge")

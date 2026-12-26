@@ -94,6 +94,7 @@ class PlatformQueries:
     obs: str  # <catalog>.<prefix>ai_observability
     mkt: str  # <catalog>.<prefix>ai_marketplace
     dialect: SqlDialect = field(default_factory=DatabricksDialect)
+    kn: str | None = None  # <catalog>.<prefix>ai_knowledge (the knowledge index, X-124)
 
     def _in(self, column: str, values: Iterable[str]) -> str:
         return f"{column} IN ({', '.join(self.dialect.string(v) for v in values)})"
@@ -457,6 +458,16 @@ class PlatformQueries:
             f"AND model_key = {self.dialect.literal(model_key)} ORDER BY prompt_name, agent_id"
         )
 
+    def knowledge_index_uses(self, model_key: str) -> str:
+        """How many chunks of the knowledge index were embedded with the model (X-124): while any are, knowledge search
+        needs it. No index (embeddings skipped): none."""
+        if self.kn is None:
+            raise ValueError("no knowledge schema named for these queries")
+        return (
+            f"SELECT COUNT(*) AS chunks FROM {self.kn}.document_chunk "
+            f"WHERE embedding_model_key = {self.dialect.literal(model_key)}"
+        )
+
     def archive_eval_config(self, config_id: str, archived_by: str | None, at: Any) -> str:
         lit = self.dialect.literal
         return (
@@ -515,4 +526,5 @@ def queries_for(profile) -> PlatformQueries:
         obs=f"{names.catalog}.{names.observability}",
         mkt=f"{names.catalog}.{names.marketplace}",
         dialect=dialect_for(profile),
+        kn=f"{names.catalog}.{names.knowledge}",
     )
