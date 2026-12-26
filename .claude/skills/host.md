@@ -15,7 +15,7 @@ The skills name an operation in **bold**; run the line of your host.
 | **fetch** | `git fetch origin pull/<n>/head:review-<n>` | `git fetch origin merge-requests/<n>/head:review-<n>` |
 | **describe** (replace the description) | `gh pr edit <n> --body-file <file>` | `glab mr update <n> --description-file <file>` |
 | **label** | `gh pr edit <n> --add-label <label>` | `glab mr update <n> --label <label>` |
-| **ready** | `gh pr ready <n>` | `glab mr update <n> --ready` |
+| **ready** | `gh pr ready <n>` | `glab mr update <n> --ready`, then **rerun-checks**: marking ready starts no pipeline, and `pr-ready` is red for a draft |
 | **checks** (of the last commit) | `gh pr checks <n> --watch` | `glab api projects/:id/merge_requests/<n>/pipelines`: the first entry, its `sha` the head, its `status` `success` |
 | **rerun-checks** (after editing a description or label) | starts by itself | `glab ci run --mr -b <branch>` |
 | **dev-checks** | `gh run list --branch dev --limit 1`, then `gh run watch <id>` | `glab ci list --ref dev -P 1`, then `glab ci status --branch dev --wait` |

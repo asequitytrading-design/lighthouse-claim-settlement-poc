@@ -1,0 +1,86 @@
+# The checks on GitLab (GL4, docs/spec-gitlab-move.md): the same as .github/workflows/, without a deploy job.
+# On GitHub this file does nothing. The runner has 1 CPU and 3 GB of memory.
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH =~ /^measure\//
+
+default:
+  interruptible: true
+
+# The full checks run on the runner for dev into main only (GL-D11). A merge request into dev is tested on a
+# teammate's machine (/review-pr); here it gets pr-ready, which runs no tests.
+.code:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "main"
+    - if: $CI_COMMIT_BRANCH =~ /^measure\//
+
+python:
+  extends: .code
+  timeout: 30 minutes  # measured 11; the runner is shared, so a stuck job is stopped
+  resource_group: python  # one at a time: two at once exhaust the runner's memory (measured, GL4)
+  image: python:3.12
+  services:
+    - name: pgvector/pgvector:0.8.0-pg16
+      alias: postgres
+  variables:
+    # a throw-away database, named like the catalog; CI-only password, no data kept
+    POSTGRES_DB: lighthouse
+    POSTGRES_USER: lighthouse
+    POSTGRES_PASSWORD: ci-only-throwaway
+    LIGHTHOUSE_TEST_PG_URL: postgresql+psycopg://lighthouse:ci-only-throwaway@postgres:5432/lighthouse
+  before_script:
+    - apt-get update -qq && apt-get install -qq -y --no-install-recommends nodejs > /dev/null  # one test runs a .mjs script
+    - python -m pip install -q 'uv>=0.9,<1' && uv pip install --system -e '.[dev,platform,jobs]'
+  script:
+    - ruff check . && ruff format --check .
+    # a test file stays on one worker: the Postgres platform tests share one schema
+    - python -m pytest -q -n auto --dist loadfile --durations=25
+    # what the runner has, and this container's peak in bytes (read in the same step: after_script starts afresh)
+    - nproc; grep -E 'MemTotal|MemAvailable' /proc/meminfo; cat /sys/fs/cgroup/memory.peak || true
+
+ui:
+  extends: .code
+  timeout: 15 minutes  # measured 4
+  resource_group: ui
+  image: node:22
+  cache:
+    key:
+      files: [apps/lighthouse_demo/web/package-lock.json]
+    paths: [.npm/]
+  script:
+    - cd apps/lighthouse_demo/web
+    - npm ci --cache "$CI_PROJECT_DIR/.npm" --prefer-offline
+    - npm run lint -- --quiet
+    - npm run format:check
+    - npm test
+    - npm run build
+    # the build regenerates src/generated from openapi.json: it must be committed as built
+    - test -z "$(git status --porcelain -- src/generated)"
+    # what the runner has, and this container's peak in bytes (read in the same step: after_script starts afresh)
+    - nproc; grep -E 'MemTotal|MemAvailable' /proc/meminfo; cat /sys/fs/cgroup/memory.peak || true
+
+pr-ready:
+  image: python:3.12
+  timeout: 5 minutes
+  variables:
+    GIT_DEPTH: "0"
+  rules:
+    # rehearsal/dev stands for dev while the refusals are tried out before the switch (GL4)
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME =~ /^(rehearsal\/)?dev$/
+  script:
+    - python3 scripts/gitlab_pr_ready.py
+
+main-from-dev:
+  image: python:3.12-slim
+  timeout: 5 minutes
+  variables:
+    GIT_STRATEGY: none
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "main"
+  script:
+    - |
+      if [ "$CI_MERGE_REQUEST_SOURCE_BRANCH_NAME" != "dev" ] || [ "$CI_MERGE_REQUEST_SOURCE_PROJECT_ID" != "$CI_PROJECT_ID" ]; then
+        echo "Merge requests into main come from this project's dev branch. Open yours into dev instead."
+        exit 1
+      fi
