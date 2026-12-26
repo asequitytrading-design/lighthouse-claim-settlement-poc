@@ -1954,12 +1954,14 @@ reads; what is left is round trips to MLflow and the warehouse for every row of 
 5. **A change made directly in MLflow shows within about five minutes.** The worker's schedule `prompts.index_check` (every
    `prompt_index.check_seconds`, 300) runs a **pass**: it starts when the last complete check is older than 0.8 × that interval and
    reads every listed prompt once (the marked ones first, then those never read, then the oldest), up to 40 a round, and it is
-   complete, and `checked_at` moves, only when every listed prompt was read after the pass started. Rounds go on in the same job until
-   the pass is complete or about two minutes have passed; an unfinished pass is continued by the next job, never started again (so
+   complete only when every listed prompt was read after the pass started, or could not be read and is *marked* (a prompt that
+   cannot be read never holds the index back: the pass completes, the round says `partial`, and PF13's pages read a marked prompt
+   live). `checked_at` is then the time the pass **started** (how old its oldest row can be) and moves at no other time. Rounds go on in the same job while the last round read something, until
+   the pass is complete or about two minutes have passed (a prompt that keeps failing is not listed again at once); an unfinished pass is continued by the next job, never started again (so
    100 or 500 prompts do complete; reviewed in #285). A marked prompt that MLflow does not list is read too (a change that failed half
    way leaves no mark behind forever). A prompt list that is opened while the last complete check is older asks for a check as a
    **job of the system** (`JobKind.system`, `JobService.enqueue_system`: no requester, so nothing in anyone's Activity and no finish
-   notice, and one at a time), because an embedded worker sleeps with the app.
+   notice, and one at a time; with access control off nobody has an identity, so there it shows like any job), because an embedded worker sleeps with the app.
 6. **Two readers at once end with the newer, and a removal is remembered.** A row carries the time its read *started* (by the
    database's clock) and is replaced only by a later one; a mark is cleared only by a read that started after it. A prompt's rows
    change in one request, and its versions are written only when the prompt's own row accepted the read. A removal (a prompt, or an
