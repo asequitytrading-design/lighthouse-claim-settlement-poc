@@ -81,5 +81,8 @@ def test_the_pipeline_keeps_up_with_github():
     jobs = [k for k in ("python", "ui", "pr-ready", "main-from-dev")]
     assert all("rules" in pipeline[j] or "rules" in pipeline[pipeline[j]["extends"]] for j in jobs)
     assert "deploy" not in pipeline
+    # GL-D11: the tests run on the runner for dev into main, never for a merge request into dev
+    into = [rule["if"] for rule in pipeline[".code"]["rules"] if "merge_request_event" in rule["if"]]
+    assert len(into) == 1 and 'TARGET_BRANCH_NAME == "main"' in into[0]
     # one heavy job of a kind at a time: the runner cannot hold two
     assert pipeline["python"]["resource_group"] == "python" and pipeline["ui"]["resource_group"] == "ui"

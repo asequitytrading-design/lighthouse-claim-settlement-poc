@@ -3,15 +3,17 @@
 workflow:
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH == "dev" || $CI_COMMIT_BRANCH == "main"
     - if: $CI_COMMIT_BRANCH =~ /^measure\//
 
 default:
   interruptible: true
 
+# The full checks run on the runner for dev into main only (GL-D11). A merge request into dev is tested on a
+# teammate's machine (/review-pr); here it gets pr-ready, which runs no tests.
 .code:
   rules:
-    - when: on_success
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "main"
+    - if: $CI_COMMIT_BRANCH =~ /^measure\//
 
 python:
   extends: .code
