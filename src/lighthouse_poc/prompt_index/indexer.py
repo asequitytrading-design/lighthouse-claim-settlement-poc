@@ -90,10 +90,7 @@ class PromptIndexer:
             raise
         if prompt is None:
             raise PromptGone(name)
-        with span("mlflow", "mlflow.prompt_versions"):
-            found = self.registry.versions(
-                name
-            )  # raises PromptRegistryError on a failed listing; [] when it is missing
+        found = self.registry.versions(name)  # raises PromptRegistryError on a failed listing; [] when it is missing
         rows = version_rows(found, name, champion_version(found, name, self.registry))
         summary = prompt_summary(name, rows)
         return PromptSnapshot(name, summary, dict(getattr(prompt, "tags", None) or {}), tuple(rows))
