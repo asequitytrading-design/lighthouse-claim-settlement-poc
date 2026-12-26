@@ -70,7 +70,7 @@ Any role reviews any teammate's pull request. The goal: everything that must be 
      answered and checked again);
    - `test` and `pr-ready` pass on the last commit; the pasted summary is all ✅ (step 2). On GitLab no tests run for
      a merge request into `dev`: the reviewer's own run of `check_before_pr.py` (step 5), all ✅ for the approved
-     commit, is in the review;
+     commit, is in the review. While the runner takes no jobs (GL7), `pr-ready` cannot run: that run stands in for it;
    - not behind `dev` with code changes, or merged with `dev` and checked again;
    - the board row says `done #<n>` (GitLab: `done !<n>`).
 
