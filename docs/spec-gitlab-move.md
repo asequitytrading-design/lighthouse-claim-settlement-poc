@@ -125,6 +125,19 @@ time of each, and whether memory is enough. If one job is too slow or runs out o
 that does not do it, the team that runs the server is asked for a bigger runner. The measuring needs project code on the temporary
 branch, so the Lead is asked first (GL-D1).
 
+**Measuring plan.** A copy of the files as one commit, without history and without the old zips, on a temporary branch `measure/…`
+(a push there starts the `python` and `ui` jobs; `pr-ready` needs a merge request). Three runs: cold, with the npm cache, and once
+more to see the spread. Noted for each job: queue time, duration, the time of the install steps and of the tests, the 25 slowest
+tests, peak memory, and the number of tests passed and skipped against GitHub's run of the same commit.
+
+| If | Then |
+|---|---|
+| a job runs out of memory (exit 137) | split it (Python: the Postgres tests and the rest; UI: lint and tests, then build), and measure again |
+| the whole pipeline takes more than 20 minutes | split the Python tests into parallel jobs; if the runner takes one job at a time, that does not help |
+| it still fails or stays too slow | ask the team that runs the server for a bigger runner |
+
+The branch is deleted afterwards. The pipeline records and job logs stay on the server.
+
 **Builds:** `.gitlab-ci.yml`, merged into `dev` on GitHub (where it does nothing), with the same checks as `.github/workflows/`:
 
 - `python`: ruff, then pytest with a `pgvector` Postgres service (`LIGHTHOUSE_TEST_PG_URL` names the service, not `127.0.0.1`);
