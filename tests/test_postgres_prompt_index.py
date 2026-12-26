@@ -380,3 +380,22 @@ def test_a_check_counts_prompts_changed_directly_in_mlflow_and_not_those_changed
     kit.index.mark(name)  # a change of ours that was not read back: its difference is expected, not drift
     kit.client.set_prompt_tag(name, "k", "v")
     assert every_time.check().corrected == 0 and kit.rows(name)[0]["tags"]["k"] == "v"
+
+
+def test_a_check_that_could_not_finish_fails_the_job_and_names_only_types(kit, monkeypatch):
+    from lighthouse_poc.config import load_profile
+    from lighthouse_poc.exceptions import LighthouseError
+    from lighthouse_poc.platform import ops_jobs
+    from lighthouse_poc.prompt_index import runtime
+
+    class Down:
+        def search_prompts(self, **kwargs):
+            raise ConnectionError("MLflow is down: secret detail")
+
+        search_experiments = get_prompt = search_prompts
+
+    down = PromptIndexer(kit.registry, Down(), kit.index, LOG)
+    monkeypatch.setattr(runtime, "build_indexer", lambda profile, logger: down)
+    with pytest.raises(LighthouseError) as raised:  # the job fails in Activity; the schedule records the error's type
+        ops_jobs.prompt_index_check(load_profile("local-postgres"), LOG)
+    assert "ConnectionError" in str(raised.value) and "secret detail" not in str(raised.value)

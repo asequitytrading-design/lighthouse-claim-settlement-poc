@@ -113,6 +113,13 @@ def prompt_index_check(profile: Any, logger: logging.Logger) -> dict[str, Any]:
     if indexer is None:
         return {"index": "off"}
     prompts, experiments = indexer.run()
+    if "failed" in (prompts.result, experiments.result):  # a check that could not read MLflow or write the index
+        from ..exceptions import LighthouseError
+
+        raise LighthouseError(
+            f"the prompt index check could not finish: prompts {prompts.result} ({prompts.error_type or 'ok'}), "
+            f"experiments {experiments.result} ({experiments.error_type or 'ok'})"
+        )
     return {
         "prompts": prompts.result,
         "prompts_read": prompts.read,

@@ -303,7 +303,7 @@ change the profile's default.
 
 The operational store for background jobs (Postgres: Lakebase now, Amazon RDS for PostgreSQL later) has its own
 revisions (`ops_0001` job tables, `ops_0002` `schedule_run` for the worker schedules, `ops_0003` the index that finds a
-prompt version's evaluations and a run's traces, `ops_0004` the access tables, ...) and PgQueuer's tables;
+prompt version's evaluations and a run's traces, `ops_0004` the access tables, `ops_0005` the prompt index, ...) and PgQueuer's tables;
 one command applies both, with or before the deploy (without `schedule_run` every schedule round fails its claim, so
 the gateway check and the usage collection never run), and is
 idempotent. Without a store (`ops_store.kind: none`) it reports SKIPPED. A Databricks deploy uses Lakebase for background jobs when the environment says `lakebase.ops_store: lakebase` (the app finds the endpoint's direct host from the project); the default is `none` (jobs in the app's memory).
@@ -321,6 +321,8 @@ lighthouse --profile databricks platform ops grant --principal <app service prin
 
 `ops grant` (run by the identity that ran `ops upgrade`) lets the app use the store's tables, also those a later
 upgrade adds; run it again for any other identity that runs the worker, such as the one running the hosting test below.
+
+**Index of prompts and experiments (PF12, ADR-063).** With an operational store the app keeps, in the same schema, an index of prompts, their versions and experiments (`prompt_index`, `prompt_version_index`, `experiment_index`, `index_state`; `ops_0005`, applied with `platform ops upgrade` before or with the deploy). MLflow stays the source; the index holds no prompt text. A prompt changed in Nebula is in the index at once; one changed directly in MLflow after the worker's next check (`prompts.index_check`, every `prompt_index.check_seconds`, 300, and when a prompt list is opened while the last complete check is older). Nothing needs switching: pages read MLflow as before until PF13 makes them read the index, so a workspace that never upgrades the store, or that sets `prompt_index.enabled: false`, loses nothing but the index. What to look at: the job *Prompt index check* in Activity (counts only: `prompts_read`, `prompts_removed`, `prompts_due`, `prompts_corrected`, `experiments_read`) and, in the log, `prompt_index_checked` (differences found) and `prompt_index_check_failed` (the error's type only). A check that fails removes nothing; the index is rebuilt by the next complete one. Empty the index by `platform ops downgrade --to ops_0004` and `platform ops upgrade`: the next check fills it again.
 
 **Access tables on the operational store (PF8, ADR-047).** By default people, bindings, group mappings, sessions and the audit stay in the platform store (`access.store: platform`). They can move to the operational Postgres (Lakebase), which makes the access part of a request one round trip to Postgres and not to the SQL warehouse. Do it with the Lead's OK, one workspace at a time, in this order:
 

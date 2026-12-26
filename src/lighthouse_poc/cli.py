@@ -1046,6 +1046,42 @@ def cmd_access_store_status(ctx: Context, args) -> int:
     return 0
 
 
+def cmd_platform_index(ctx: Context, args) -> int:
+    """The index of prompts and experiments in the operational store (PF12, ADR-063): ``check`` runs the check until
+    every prompt was read (a full pass can take several rounds), ``status`` says whether the index equals MLflow."""
+    from .prompt_index.runtime import build_indexer
+
+    indexer = build_indexer(ctx.profile, ctx.logger)
+    if indexer is None:
+        print("prompt index: off (no operational store, or prompt_index.enabled is false)", file=ctx.out)
+        return 0
+    if args.index_command == "check":
+        read = removed = corrected = rounds = 0
+        while rounds < 200:  # a pass is a few rounds; the limit only ends a broken run
+            rounds += 1
+            prompts, experiments = indexer.run()
+            read, removed, corrected = read + prompts.read, removed + prompts.removed, corrected + prompts.corrected
+            if prompts.result != "partial":
+                break
+        print(
+            f"prompt index: {prompts.result}; {read} prompts read, {removed} removed, {corrected} differed from MLflow; "
+            f"experiments {experiments.result} ({experiments.read})",
+            file=ctx.out,
+        )
+        return 0 if prompts.result == "ok" and experiments.result == "ok" else 1
+    index = indexer.index
+    listed, indexed, marks = set(indexer.complete_names()), {r["name"] for r in index.prompts()}, index.state()["marks"]
+    state = index.state()["checks"].get("prompts") or {}
+    same = listed == indexed and not marks
+    print(
+        f"prompt index: {'equal to MLflow' if same else 'differs from MLflow'} "
+        f"({len(indexed)} indexed, {len(listed)} in MLflow, {len(marks)} marked); last complete check "
+        f"{state.get('checked_at') or 'never'}, result {state.get('result') or '-'}",
+        file=ctx.out,
+    )
+    return 0 if same else 1
+
+
 def cmd_platform_releases(ctx: Context, args) -> int:
     """prompt_release (revision 0020, ADR-038): every agent that is not retired gets its published prompt as its
     current release. Re-runnable; publishing in the app does the same for the agents of one prompt."""
@@ -1808,6 +1844,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--email", required=True, help="E-mail of a developer or org admin who has signed in to the app"
     )
     assign.set_defaults(handler=cmd_platform_prompts)
+    index = platform_commands.add_parser("index", help="Index of prompts and experiments (PF12, ADR-063)")
+    index_actions = index.add_subparsers(dest="index_command", required=True, metavar="action")
+    index_actions.add_parser(
+        "check", help="Read MLflow until the index equals it (every prompt and experiment)"
+    ).set_defaults(handler=cmd_platform_index)
+    index_actions.add_parser("status", help="Whether the index equals MLflow; exit 1 when it differs").set_defaults(
+        handler=cmd_platform_index
+    )
     releases = platform_commands.add_parser("releases", help="Prompts released to agents (prompt_release, ADR-038)")
     releases.add_subparsers(dest="releases_command", required=True, metavar="action").add_parser(
         "sync", help="Give every agent that is not retired its published prompt as its current release"
