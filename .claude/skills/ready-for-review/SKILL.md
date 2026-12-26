@@ -5,6 +5,8 @@ description: Make the current item's pull request ready for a teammate's review 
 
 # Ready for review
 
+The operations in **bold** are commands of GitHub or GitLab: `.claude/skills/host.md`.
+
 ## Steps
 
 1. **Role and item** as in `/build-item` (branch → item; row in the role's name). Stop on `dev` or `main`.
@@ -41,9 +43,9 @@ description: Make the current item's pull request ready for a teammate's review 
      (step 4) and what was not tested.
    - The rules checklist outcome from `/build-item` (done / does not apply).
    - Tick the template's checklist truthfully.
-   `gh pr edit <n> --body-file <file>`.
-8. **Ready.** `gh pr ready <n>`. Wait for CI (`gh pr checks <n> --watch`); both `test` and `pr-ready` must pass on
-   the last commit.
+   **describe**. On GitLab keep *How it was tested* at the top: a long description is cut short in the pipeline.
+8. **Ready.** **ready**. Wait for the **checks**; on GitHub `test` and `pr-ready`, on GitLab the whole pipeline, must pass on
+   the last commit (after editing a description on GitLab: **rerun-checks**).
 9. **Ask for a review.** Tell the developer to ask a teammate to run `/review-pr <n>`. Merging is the Lead's,
    after the teammate's review has no open findings: never merge it yourself, never use `--admin`. The `dev`
    ruleset needs `test`, `pr-ready` and the code owner's approval anyway (X-67).

@@ -1926,3 +1926,23 @@ far as the job list allows.
   rollback. The upgrade is `done` when every item is switched or rejected; if closing it fails after the agents changed, the
   switch stands and the next read closes it. A decision and a switch read the published version afresh (the page's 30 s cache is only for the page that polls). A rollback gives an agent that followed the app's default the old model as its own once the default is no longer the old model. On a SQL warehouse the agents' statements run one after the other and the item's record last, so a switch that stops halfway can leave agents on the replacement while the item is still approved; the runbook says to set them back by hand before switching again (Postgres: one transaction).
 
+
+## ADR-064: The repository moves to a private GitLab project; review stays a team rule (GL, 2026-12-26)
+
+**Context.** The code was public, and colleagues should be able to join. The company's server runs the free edition of GitLab.
+The decisions are GL-D1 to GL-D9 of `docs/spec-gitlab-move.md`; this records the lasting ones.
+
+**Decision.**
+- One switch after preparation: one repository accepts changes at any time. The history of `dev` and `main` moves as it is.
+  The licence file was removed before the move (X-147).
+- Old numbers stay `#<n>` (GitHub), new ones are `!<n>` (GitLab).
+- The team skills work on both hosts: they look at the remote and take the command from `.claude/skills/host.md`. The GitHub
+  workflows stay beside `.gitlab-ci.yml`, and the client's Copilot kit stays GitHub's.
+- **What the server enforces:** nobody pushes to `dev` or `main`; merging is for Maintainers and Owners; a merge waits for a
+  green pipeline and for every thread to be resolved (set on switch day, GL7).
+- **What is only agreed:** a teammate approves the last commit and the check summary is all green; only the Lead merges. The
+  skills refuse to merge otherwise. An Owner can still press *Merge*, so the owners agree not to.
+- A hand-over zip is given out from the project's package registry with a token that reads packages only.
+
+**Consequences.** The guarantee that a change was reviewed rests on the team, not the server; an approval does not expire when
+commits are added, so a review names the commit it covers. Pull request discussions do not move with Git.
