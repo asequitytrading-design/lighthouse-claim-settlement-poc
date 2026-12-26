@@ -99,6 +99,11 @@ is refused; the receiver downloads the test zip on their own machine and the SHA
 **Done when:** the receiver has downloaded a test zip without an account. If their network blocks it, GL-D8 is built here instead. The
 first real release is a condition of GL8.
 
+**Result (2026-12-26):** built and proven with a harmless test zip. The receiver downloaded it on their own machine with no account
+and the SHA-256 was the same. The token downloaded the package and was refused for Git access, repository files and uploading; after it
+was withdrawn it was refused for the download too. The receiver gets two commands: send them as separate messages, because pasted
+as one line they do not work. GL-D8 is not needed.
+
 ### GL3: the full history checked
 
 **Builds:** a scan of every commit of `dev` and `main` with a secret scanner and with the terms the hand-over build refuses (`--deny`), and a
