@@ -29,8 +29,8 @@ steps in `docs/developer-onboarding.md`. Reused as they are: `scripts/check_befo
 | GL-D4 | **Old numbers stay `#<n>` (GitHub), new ones are `!<n>` (GitLab).** | GitLab counts from 1 again; `done #12` and `done !12` are different changes. |
 | GL-D5 | **GitHub files stay beside the GitLab ones, and the Copilot kit stays on GitHub.** | The kit is for a repository on GitHub, and the project may live on GitHub again later. |
 | GL-D6 | **A review is a rule of the team, not of the server (assumed until GL1 has seen the edition).** Only the Lead may merge into `dev` and `main`, nobody pushes to them, and a merge waits for a green pipeline. | The free edition cannot require approvals or a code owner. |
-| GL-D7 | **Zips are given out from the project's package registry with a token that reads packages only,** has an end date and can be withdrawn. No separate repository. | No account is needed, and the token does not open the code. |
-| GL-D8 | **Way back for GL-D7:** where the receiver cannot reach GitLab, a public GitHub repository with an **encrypted** zip only; the password goes another way. | A plain zip in public would give the source to everyone again. |
+| GL-D7 | **For now zips are given out from a small public GitHub repository, `dist`, that holds encrypted zips only** (with checksum and how to open them, nothing about the product or its receiver). The password goes another way, a new one per release. | No account is needed, as today, and it needs nothing from GitLab, so the POC repository can be closed first. A plain zip in public would give the source to everyone again. |
+| GL-D8 | **Later, with the receiver's written consent, zips come from the GitLab project's package registry** with a token that reads packages only, has an end date and can be withdrawn. `dist` is then deleted. | The receiver's network reaches the server (seen on 2026-12-26); a token needs no sign-in and does not open the code. |
 | GL-D9 | **The POC repository becomes private as soon as a zip download works (GL8), and is archived after the switch (GL9).** | Closing it does not have to wait for the switch. Copies taken before cannot be called back. |
 
 ## Rules for every item
@@ -49,7 +49,7 @@ Sizes: S up to 1 developer day, M 2-3 developer days. *After* names every prereq
 |---|---|---|---|---|
 | X-145 | This spec and the Work board rows | Lead | S | – |
 | GL1 | Access to GitLab from the Lead's machine, and what the server offers | Lead | S | X-145 |
-| GL2 | A zip downloaded without an account | Lead | S | GL1 |
+| GL2 | `dist`: an encrypted zip downloaded without an account | Lead | S | X-145 |
 | GL3 | The full history checked for secrets, client data and people | Lead | S | X-145 |
 | GL4 | The checks run on GitLab | Lead | M | GL1 |
 | GL5 | Team skills and rules for GitLab | Lead | M | GL4 |
@@ -57,6 +57,7 @@ Sizes: S up to 1 developer day, M 2-3 developer days. *After* names every prereq
 | GL7 | Switch day | Lead | S | GL3, GL4, GL5, GL6 |
 | GL8 | The POC repository becomes private | Lead | S | GL2 |
 | GL9 | The POC repository is archived | Lead | S | GL7, GL8 |
+| GL10 | Zips from GitLab with a token, `dist` deleted | Lead | S | GL7 (and the receiver's written consent) |
 
 **Way back:** GitHub is complete until GL7 is proven. If switch day fails, the team goes on there and the GitLab project is emptied.
 
@@ -78,18 +79,19 @@ clone the old one.
 
 **Done when:** every point above has an answer or is on the list, and GL-D6 is confirmed or changed here.
 
-### GL2: a zip downloaded without an account
+### GL2: `dist`, an encrypted zip downloaded without an account
 
-**Builds:** a harmless test zip in the project's package registry (generic package), a deploy token with the scope
-`read_package_registry` and an end date, and one command for the receiver (PowerShell and `curl`) that downloads the file and
-compares its SHA-256. The command is documented with placeholders in the Lead's release steps.
+**Builds:** first find out what the receiver's machine can open without installing anything: `openssl` comes with Git for Windows; Windows' own zip
+window may not open strongly encrypted zips. Then `scripts/encrypt_release.py` (never shipped): takes a hand-over zip, encrypts it
+(AES-256, key derived from the password with many rounds), writes the SHA-256 of both files, opens the result again and compares
+it. The password is asked for or made by the script and never written to a file or a log. The public repository `dist`: a neutral
+name and README, the encrypted file as a release, the commands to download, check and open it. The release rules in
+`docs/rules/engineering.md` get this step.
 
-**Tests:** the token opens the package and is refused for the code (`git clone`, repository files) and for uploading; a withdrawn token
-is refused; the receiver runs the command on their own machine. First of all: does the server's sign-in page open in their browser?
-(Nobody signs in; this only shows that the network lets them reach it.)
+**Tests:** encrypt and open gives the same bytes; a wrong password and a changed file are refused with a clear message; the script refuses to put a
+plain zip into the output folder; the password is in no output but the one line for the person.
 
-**Done when:** the receiver has downloaded the test zip without an account. If their network does not reach the server: the same proof
-with the encrypted zip of GL-D8, opened on their machine.
+**Done when:** the receiver has downloaded and opened a harmless test file on their machine, then a real release.
 
 ### GL3: the full history checked
 
@@ -174,3 +176,13 @@ and the ones used nowhere else are withdrawn.
 **Tests:** a push is refused; the pull requests can still be read by the team.
 
 **Done when:** GitLab has been the only place of work for one week.
+
+### GL10: zips from GitLab with a token
+
+**Builds:** the zip in the project's package registry (generic package), a deploy token with the scope `read_package_registry` and an end date, one
+command for the receiver that downloads the file and compares its SHA-256. Then `dist` is deleted. Dropped when the receiver takes
+the code into their own repository first.
+
+**Tests:** the token opens the package and is refused for the code (`git clone`, repository files) and for uploading; a withdrawn token is refused.
+
+**Done when:** the receiver has downloaded a release this way without an account.
