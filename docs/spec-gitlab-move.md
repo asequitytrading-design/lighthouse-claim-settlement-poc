@@ -31,7 +31,7 @@ steps in `docs/developer-onboarding.md`. Reused as they are: `scripts/check_befo
 | GL-D6 | **A review is a rule of the team, not of the server.** Only the Lead merges into `dev` and `main`, nobody pushes to them, and a merge waits for a green pipeline and for every thread to be resolved. An Owner can still press *Merge*, so the owners agree not to. | GL1: the free edition cannot require approvals or a code owner, and everyone who is Maintainer or Owner can merge. |
 | GL-D7 | **One repository: zips are given out from the GitLab project's package registry** with a token that reads packages only, has an end date and can be withdrawn. No separate repository. | Simple, no account is needed, and the token does not open the code. The receiver's browser reaches the server (seen on 2026-12-26); the download itself is proven in GL2. |
 | GL-D8 | **Only if the receiver's network blocks that download:** the zip encrypted with OpenSSL (AES-256) in a public place, the password sent another way. | Opening such a file works on the receiver's machine (tried on 2026-12-26). A plain zip in public would give the source to everyone. |
-| GL-D9 | **The POC repository becomes private as soon as a zip download works (GL8), and is archived after the switch (GL9).** | Closing it does not have to wait for the switch. Copies taken before cannot be called back. |
+| GL-D9 | **The POC repository becomes private as soon as the receiver has a real release the new way (GL8), and is archived after the switch (GL9).** | Closing it does not have to wait for the switch. Copies taken before cannot be called back. |
 
 ## Rules for every item
 
@@ -96,8 +96,8 @@ the token is as short-lived as the release needs. The release rules in `docs/rul
 **Tests:** the token opens the package and is refused for the code (`git clone`, repository files) and for uploading; a withdrawn token
 is refused; the receiver downloads the test zip on their own machine and the SHA-256 is the same.
 
-**Done when:** the receiver has downloaded a test zip, then a real release, without an account. If their network blocks it, GL-D8 is built
-here instead.
+**Done when:** the receiver has downloaded a test zip without an account. If their network blocks it, GL-D8 is built here instead. The
+first real release is a condition of GL8.
 
 ### GL3: the full history checked
 
@@ -173,7 +173,8 @@ cannot merge; a red pipeline and an open thread each block a merge; `python3 scr
 
 ### GL8: the POC repository becomes private
 
-**Builds:** nothing in code. Before: the team members are collaborators, and the receiver of the zips no longer needs the repository. Then the
+**Builds:** nothing in code. Before: the receiver has downloaded a real release the new way (given out only on the Lead's go-ahead), the
+team members are collaborators, and the receiver of the zips no longer needs the repository. Then the
 visibility changes. On GitHub's free plan a private repository may lose the enforced branch rules and has limited CI minutes:
 until GL7 the team keeps the rules by agreement, and the Lead checks both on the day.
 
