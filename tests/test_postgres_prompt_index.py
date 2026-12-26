@@ -330,8 +330,6 @@ def test_a_change_still_succeeds_when_the_index_cannot_be_written(kit, monkeypat
     monkeypatch.setattr(kit.index, "replace_prompt", down)
     kit.registry.register(name, "a {{b}} {{c}}", "second")  # no error, MLflow has it
     assert len(list(kit.client.search_prompt_versions(name))) == 2
-        list(kit.client.search_prompt_versions(name))
-    ) == 2
     assert kit.rows(name)[0]["versions"] == 1  # the index is behind until the next check
 
 
