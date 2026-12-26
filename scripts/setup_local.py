@@ -442,6 +442,10 @@ def ensure_experiments(env: dict) -> None:
         say("ok", lighthouse("platform", "releases", "sync", env=env))
     except SetupFailed as exc:  # releases are written again on every publish
         say("warn", f"prompt releases not written: {str(exc).splitlines()[-1]}")
+    try:  # the index of prompts and experiments equals MLflow once they exist (PF12)
+        say("ok", lighthouse("platform", "index", "check", env=env))
+    except SetupFailed as exc:  # the worker's check repairs it
+        say("warn", f"prompt index not complete: {str(exc).splitlines()[-1]}")
 
 
 def ensure_ui(skip: bool) -> None:
@@ -506,6 +510,16 @@ def readiness(env: dict) -> int:
         check(True, ops, "")
     except SetupFailed as exc:
         check(False, "", f"{str(exc).splitlines()[-1]} (python3 scripts/setup_local.py migrates it)")
+    try:  # PF12: the index of prompts and experiments (exit 1 when it differs; the worker's check repairs it)
+        index = lighthouse("platform", "index", "status", env=env)
+        check(True, index, "", required=False)
+    except SetupFailed as exc:
+        check(
+            False,
+            "",
+            f"{str(exc).splitlines()[-1]} (the worker's check repairs it; setup_local.py runs one)",
+            required=False,
+        )
     if env.get("LIGHTHOUSE_ACCESS_STORE", "platform").lower() == "ops":  # PF8: people, bindings, sessions and audit
         try:
             status = lighthouse("access", "store", "status", env=env)

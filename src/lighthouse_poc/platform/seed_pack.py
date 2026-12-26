@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Protocol
 
 from ..exceptions import ConfigurationError
+from ..prompt_index.changes import changing, changing_experiment
 from .dialect import DatabricksDialect, SqlDialect
 from .naming import PlatformNames
 
@@ -361,13 +362,16 @@ class MlflowWorkspace:
             kwargs["model_config"] = version["model_config"]
         if version.get("response_format"):
             kwargs["response_format"] = version["response_format"]
-        return str(self.mlflow.genai.register_prompt(**kwargs).version)
+        with changing(name):
+            return str(self.mlflow.genai.register_prompt(**kwargs).version)
 
     def set_alias(self, name: str, alias: str, version: str) -> None:
-        self.mlflow.genai.set_prompt_alias(name=name, alias=alias, version=int(version))
+        with changing(name):
+            self.mlflow.genai.set_prompt_alias(name=name, alias=alias, version=int(version))
 
     def delete_prompt_version(self, name: str, version: str) -> None:
-        self.client.delete_prompt_version(name, str(version))
+        with changing(name):
+            self.client.delete_prompt_version(name, str(version))
 
     def get_run(self, run_id: str) -> dict | None:
         try:
@@ -429,7 +433,10 @@ class MlflowWorkspace:
 
     def experiment_id(self, name: str) -> str:
         found = self.mlflow.get_experiment_by_name(name)
-        return found.experiment_id if found else self.mlflow.create_experiment(name)
+        if found:
+            return found.experiment_id
+        with changing_experiment():
+            return self.mlflow.create_experiment(name)
 
 
 def _jsonable(value: Any) -> Any:

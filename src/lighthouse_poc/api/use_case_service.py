@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 from typing import Callable
 from .part import Part
+from ..prompt_index.changes import changing_experiment
 
 
 class UseCaseService(Part):
@@ -221,7 +222,10 @@ class UseCaseService(Part):
 
         name = self.profile.experiment
         found = mlflow.get_experiment_by_name(name)
-        return found.experiment_id if found else mlflow.create_experiment(name)
+        if found:
+            return found.experiment_id
+        with changing_experiment():
+            return mlflow.create_experiment(name)
 
     def datasets(self) -> list[dict]:
         """Every dataset an evaluation can use: each use case's golden set + UC datasets."""

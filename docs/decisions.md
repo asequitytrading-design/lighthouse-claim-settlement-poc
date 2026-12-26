@@ -1926,6 +1926,67 @@ far as the job list allows.
   rollback. The upgrade is `done` when every item is switched or rejected; if closing it fails after the agents changed, the
   switch stands and the next read closes it. A decision and a switch read the published version afresh (the page's 30 s cache is only for the page that polls). A rollback gives an agent that followed the app's default the old model as its own once the default is no longer the old model. On a SQL warehouse the agents' statements run one after the other and the item's record last, so a switch that stops halfway can leave agents on the replacement while the item is still approved; the runbook says to set them back by hand before switching again (Postgres: one transaction).
 
+## ADR-063: An index of prompts, versions and experiments in Postgres; a listing page reads Postgres only (PF12, 2026-12-26)
+
+> **Status:** PF12 (the index and its upkeep) built locally (#285). The pages that read it are PF13; ownership and sharing are
+> PF14. Nothing here ran on Databricks. Measured on the client's workspace (release v11, `docs/spec-performance.md` part B):
+> the prompt list takes 0.65 s warm and 7.59 s the first time after a start.
+
+**Context.** A listing page draws a list; MLflow answers one prompt at a time. The Prompt Registry makes one call for the
+names and at least two per prompt (its versions, its aliases), kept five minutes in the process, so it is slow again after every
+restart (and the warehouse adds one query per prompt with a version waiting). PF1 to PF8 took out the repeated work and the access
+reads; what is left is round trips to MLflow and the warehouse for every row of a list.
+
+**Decision** (PD-8 to PD-13 of the spec).
+1. **A listing page reads Postgres only**: no MLflow and no warehouse call, a fixed number of queries however many rows. PF12
+   builds the index; PF13 and PF15 make the pages read it.
+2. **MLflow stays the source of truth** for prompts and experiments. The tables (`prompt_index`, `prompt_version_index`,
+   `experiment_index`, `index_state`; ops revision `ops_0005`, in the operational store like ADR-047's access tables) are an index
+   for drawing pages. Agents, evaluation, approval, publishing and retiring still read MLflow and fail closed. A page may be a few
+   minutes old; a decision may not.
+3. **No prompt text in the index** (a test reads every column of every table for a marker in a template): a version row has its
+   status, aliases, tags, change note, author, review record, retirement, the *names* of its variables, whether it is a chat
+   prompt and when it was made. The text comes live from MLflow when a prompt is opened.
+4. **A change made in Nebula is in the index at once.** Every place that writes a prompt or an experiment in MLflow is inside
+   `prompt_index.changes.changing` (or `changing_experiment`): mark the prompt, write to MLflow, read that prompt again, clear the
+   mark. A test parses the sources and fails on a write outside the helper, so a new caller cannot forget it. If the index cannot be
+   written, the change itself still succeeds; the mark stays and the check repairs it.
+5. **A change made directly in MLflow shows within about five minutes.** The worker's schedule `prompts.index_check` (every
+   `prompt_index.check_seconds`, 300) runs a **pass**: it starts when the last complete check is older than 0.8 × that interval and
+   reads every listed prompt once (the marked ones first, then those never read, then the oldest), up to 40 a round, and it is
+   complete only when every listed prompt was read after the pass started, or could not be read and is *marked* (a prompt that
+   cannot be read never holds the index back: the pass completes, the round says `partial`, and PF13's pages read a marked prompt
+   live). `checked_at` is then the time the pass **started** (how old its oldest row can be) and moves at no other time. Rounds go on in the same job while the last round read something, until
+   the pass is complete or about two minutes have passed (a prompt that keeps failing is not listed again at once); an unfinished pass is continued by the next job, never started again (so
+   100 or 500 prompts do complete; reviewed in #285). A marked prompt that MLflow does not list is read too (a change that failed half
+   way leaves no mark behind forever). A prompt list that is opened while the last complete check is older asks for a check as a
+   **job of the system** (`JobKind.system`, `JobService.enqueue_system`: no requester, so nothing in anyone's Activity and no finish
+   notice, and one at a time; with access control off nobody has an identity, so there it shows like any job), because an embedded worker sleeps with the app.
+6. **Two readers at once end with the newer, and a removal is remembered.** A row carries the time its read *started* (by the
+   database's clock) and is replaced only by a later one; a mark is cleared only by a read that started after it. A prompt's rows
+   change in one request, and its versions are written only when the prompt's own row accepted the read. A removal (a prompt, or an
+   experiment after a complete listing) is kept with its time in `index_state` (`gone`, `gone_experiment`, for a day), so an older
+   read that is still on its way cannot bring back what was deleted.
+7. **The index never stores a failed read as an answer.** The reading for the index is strict (`versions(..., strict=True)`): when
+   a version's details or aliases cannot be read the read fails, the row and the mark stay, and the round is not complete (a page
+   may show a prompt without aliases; the index may not say "not published" for a read that failed).
+   **A prompt leaves the index in two cases only:** Nebula deleted it and MLflow now says it is gone, or a **complete** listing
+   without an error does not name it. A listing that fails or stops half way removes nothing (the existing `prompt_names` hides a
+   failed listing; the check does not use it).
+8. **What the check reports:** (`platform index status` compares what MLflow says for every prompt, its digest, not only the names); `index_state` keeps, per kind, the last complete check, its result (`ok`, `partial` for a round that
+   left prompts due, `failed`) and the error's *type*; a prompt changed directly in MLflow is counted (`corrected`) and logged. Where
+   no operational store is configured, or `prompt_index.enabled` is false, nothing is written and pages read MLflow as before.
+9. **One connection for the stores on the operational Postgres** (`platform/ops_sql.py`, from the PF8 access store): reads in
+   autocommit and replaced once when a connection is gone, writes on an engine that tests the connection first.
+
+**Consequences.** Pages that read the index (PF13) can be as old as the last check; each says so, with *Refresh*. A prompt created
+directly in MLflow shows only after a check. The index adds writes to Postgres for every prompt change (a handful of statements, in
+one request) and a read of the changed prompt from MLflow. `ops downgrade --to ops_0003` (the PF8 recovery) also drops these tables;
+the next check fills them again.
+
+**Not built.** The spec says to read only prompts that MLflow reports as changed. The local MLflow server does not report a prompt's
+last-updated time, and whether Unity Catalog moves it on an alias or a tag change is not known, so every due prompt is read; this
+costs calls in the background, not on a page. To be revisited with the PF9 numbers.
 
 ## ADR-064: The repository moves to a private GitLab project; review stays a team rule (GL, 2026-12-26)
 

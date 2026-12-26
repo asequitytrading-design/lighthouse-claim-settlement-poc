@@ -51,6 +51,10 @@ class JobKind:
     # an act the person was already allowed to do and that is already written (an approval's evidence, ADR-016): the
     # worker then runs it as the system, so a suspension or role change in between cannot lose the record.
     recheck: bool = True
+    # A job of the system, not of a person (PF12 review): asked with ``JobService.enqueue_system``, it has no requester,
+    # so it is nobody's in Activity and raises no finish notice, and a person who opens a list may cause it without
+    # owning it. Only such a kind may be asked that way; a person's request for it is still checked by permission.
+    system: bool = False
     # Who may read the result besides the person who asked. None: everyone who may see the job (``job.view.all`` in
     # its organization). A kind whose result says more than its status (the doctor's findings, what the app runs as)
     # names the permission to start it, so an auditor sees that it ran and how it ended, not what it found.

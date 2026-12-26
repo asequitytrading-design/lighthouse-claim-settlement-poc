@@ -30,39 +30,28 @@ from dataclasses import asdict
 from typing import Any, Callable
 
 from .access.sod import AUTHOR_TAG
-from .approval import APPROVE, PUBLISHED_ALIAS, REJECT, RETIRED_TAG, TAG, ApprovalService, record_decision
+from .approval import APPROVE, PUBLISHED_ALIAS, RETIRED_TAG, ApprovalService, record_decision
 from .config import Profile
 from .exceptions import ConfigurationError, PromptRegistryError, PromptRetireRefused, PromptVersionNotFound
 from .model_names import current_model_name
 from .release import ReleaseDecisionService
-from .prompts import PromptResolver, ResolvedPrompt, chat_template, from_prompt_version
+from .prompt_index.changes import changing
+from .prompt_index.rows import (
+    APPROVED,
+    PENDING,
+    RETIRED,
+    champion_version,
+    millis,
+    prompt_summary,
+    record_of,
+    short_name,
+    version_rows,
+)
+from .prompts import PromptResolver, ResolvedPrompt, chat_template
 
-PUBLISHED, APPROVED, REJECTED, PENDING, RETIRED = "published", "approved", "rejected", "pending review", "retired"
 DELETED_TAG = "lighthouse_deleted_v"  # prompt tag per deleted version: who and when (the history stays)
-
-
-def _record(value: str | None) -> dict | None:
-    """A {by, at} tag value (retired, deleted); a value that is not JSON still counts as set."""
-    if value is None:
-        return None
-    try:
-        record = json.loads(value)
-    except ValueError:
-        return {"by": None, "at": None}
-    return record if isinstance(record, dict) else {"by": None, "at": None}
-
-
-def _millis(timestamp) -> int | None:
-    """Epoch milliseconds (MLflow server) or protobuf Timestamp (Unity Catalog) -> ms."""
-    if timestamp in (None, 0):
-        return None
-    if hasattr(timestamp, "seconds"):
-        return int(timestamp.seconds * 1000 + getattr(timestamp, "nanos", 0) / 1e6) or None
-    return int(timestamp)
-
-
-def short_name(name: str) -> str:
-    return name.rsplit(".", 1)[-1]
+_record = record_of  # the shared functions of the prompt index (PF12) are the one place that derives these rows
+_millis = millis
 
 
 PROMPT_READS = 4  # prompts read at the same time for a list
@@ -172,47 +161,7 @@ class PromptRegistryService:
 
     def _versions(self, name: str) -> list[dict]:
         found = self.registry.versions(name)
-        champion = next((str(v.version) for v in found if PUBLISHED_ALIAS in (getattr(v, "aliases", None) or [])), None)
-        if champion is None:  # not published, or a registry whose list carries no aliases
-            champion = self.champion(name) if found and not getattr(self.registry, "lists_aliases", False) else None
-        rows = []
-        for v in found:
-            version = str(v.version)
-            tags = dict(getattr(v, "tags", None) or {})
-            review = {k[len(TAG) :]: val for k, val in tags.items() if k.startswith(TAG)}
-            decision = review.get("decision")
-            retired = _record(tags.get(RETIRED_TAG))
-            status = (
-                RETIRED
-                if retired is not None
-                else PUBLISHED
-                if version == champion
-                else APPROVED
-                if decision == APPROVE
-                else REJECTED
-                if decision == REJECT
-                else PENDING
-            )
-            aliases = set(getattr(v, "aliases", None) or []) | ({PUBLISHED_ALIAS} if version == champion else set())
-            resolved = from_prompt_version(v, name, version)
-            rows.append(
-                {
-                    "version": version,
-                    "status": status,
-                    "aliases": sorted(aliases),
-                    "created_ms": _millis(getattr(v, "creation_timestamp", None)),
-                    "commit_message": getattr(v, "commit_message", None),
-                    "template": resolved.text,
-                    "is_chat": resolved.is_chat,
-                    "variables": sorted(resolved.variables),
-                    "tags": {k: val for k, val in tags.items() if not k.startswith(("mlflow.", TAG))},
-                    "review": review or None,
-                    "retired": retired,
-                }
-            )
-        if rows:
-            rows[0]["latest"] = True
-        return rows
+        return version_rows(found, name, champion_version(found, name, self.registry))
 
     def list_prompts(self) -> list[dict]:
         """An expired list is shown once more while it is read again in the background (X-111). After a change
@@ -249,25 +198,9 @@ class PromptRegistryService:
             if error is not None:
                 listed.append({"name": name, "short_name": short_name(name), "error": error})
                 continue
-            published = next((v for v in versions if v["status"] == PUBLISHED), None)
-            approved = [v["version"] for v in versions if v["status"] in (PUBLISHED, APPROVED)]
-            listed.append(
-                {
-                    "name": name,
-                    "short_name": short_name(name),
-                    "versions": len(versions),
-                    "latest_version": versions[0]["version"] if versions else None,
-                    "updated_ms": versions[0]["created_ms"] if versions else None,
-                    "published_version": published["version"] if published else None,
-                    "approved_versions": approved,
-                    "pending_versions": [v["version"] for v in versions if v["status"] == PENDING],
-                    "retired": bool(versions) and all(v["status"] == RETIRED for v in versions),
-                    "retired_info": versions[0]["retired"]
-                    if versions and all(v["status"] == RETIRED for v in versions)
-                    else None,
-                    "configured": name == self.profile.prompt_name,
-                }
-            )
+            summary = prompt_summary(name, versions)
+            summary.pop("created_by")  # the index keeps it; the list never showed it
+            listed.append({**summary, "configured": name == self.profile.prompt_name})
         return listed
 
     def _versions_of(self, names: list[str]) -> list[tuple[str, list[dict], str | None]]:
@@ -503,8 +436,9 @@ class PromptRegistryService:
         record = json.dumps(
             {"by": (user or "")[:200] or None, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
         )
-        for version in versions:
-            self.client.set_prompt_version_tag(name, version, RETIRED_TAG, record)
+        with changing(name):
+            for version in versions:
+                self.client.set_prompt_version_tag(name, version, RETIRED_TAG, record)
 
     def retire_versions(
         self,
