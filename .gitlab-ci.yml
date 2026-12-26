@@ -32,8 +32,8 @@ python:
     - ruff check . && ruff format --check .
     # a test file stays on one worker: the Postgres platform tests share one schema
     - python -m pytest -q -n auto --dist loadfile --durations=25
-  after_script:
-    - cat /sys/fs/cgroup/memory.peak 2>/dev/null || true  # peak memory of this container, in bytes
+    # what the runner has, and this container's peak in bytes (read in the same step: after_script starts afresh)
+    - nproc; grep -E 'MemTotal|MemAvailable' /proc/meminfo; cat /sys/fs/cgroup/memory.peak || true
 
 ui:
   extends: .code
@@ -51,8 +51,8 @@ ui:
     - npm run build
     # the build regenerates src/generated from openapi.json: it must be committed as built
     - test -z "$(git status --porcelain -- src/generated)"
-  after_script:
-    - cat /sys/fs/cgroup/memory.peak 2>/dev/null || true
+    # what the runner has, and this container's peak in bytes (read in the same step: after_script starts afresh)
+    - nproc; grep -E 'MemTotal|MemAvailable' /proc/meminfo; cat /sys/fs/cgroup/memory.peak || true
 
 pr-ready:
   image: python:3.12
