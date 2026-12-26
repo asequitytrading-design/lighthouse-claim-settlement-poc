@@ -96,3 +96,23 @@ def test_nothing_is_asked_without_an_index_or_a_schedule_and_a_failure_never_rea
 def _restore():
     yield
     changes.install(None)
+
+
+def test_the_real_kind_is_asked_as_the_system_through_a_real_job_service():
+    """With ``system=True`` taken off the kind, ``enqueue_system`` refuses and the list swallows it: this test notices."""
+    import logging
+
+    import lighthouse_poc.platform.ops_jobs  # noqa: F401 - registers the kinds
+    from lighthouse_poc.jobs import REGISTRY, InMemoryJobQueue, InMemoryJobStore, JobService
+
+    queue, store = InMemoryJobQueue(), InMemoryJobStore()
+    fake = SimpleNamespace(
+        profile=load_profile("local-postgres"),
+        logger=LOG,
+        job_service=JobService(store, queue, REGISTRY, logger=logging.getLogger("test.jobs")),
+    )
+    _install(_Index(None))
+    AppServices.ask_prompt_index_check(fake)
+    assert [e.entrypoint for e in queue.entries] == ["prompts.index_check"]
+    job = next(iter(store.jobs.values()))
+    assert (job.principal_id, job.org_id) == (None, None)

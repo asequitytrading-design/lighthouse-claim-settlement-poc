@@ -179,15 +179,17 @@ class PostgresPromptIndex:
         if statements:
             self._execute(";\n".join(statements))
 
-    def record_check(self, kind: str, result: str, error_type: str | None = None) -> None:
-        """``checked_at`` is the last *complete* check: it moves only with ``ok``; a failure or a round that did not
-        finish keeps the time of the last good one and says what happened since."""
-        ok = result == "ok"
+    def record_check(
+        self, kind: str, result: str, error_type: str | None = None, complete_at: datetime | None = None
+    ) -> None:
+        """``checked_at`` is the start of the last *complete* pass and moves only with ``complete_at``: a failure, a round
+        outside a pass or one that did not finish keeps it and says what happened since."""
+        moved = complete_at is not None
         self._execute(
             f"INSERT INTO {self.s}.index_state (kind, key, checked_at, result, error_type) VALUES "
-            f"({_t(kind)}, '', {'clock_timestamp()' if ok else 'NULL'}, {_t(result)}, {_t(error_type)}) "
+            f"({_t(kind)}, '', {_at(complete_at) if moved else 'NULL'}, {_t(result)}, {_t(error_type)}) "
             "ON CONFLICT (kind, key) DO UPDATE SET result = EXCLUDED.result, error_type = EXCLUDED.error_type, "
-            f"checked_at = {'EXCLUDED.checked_at' if ok else self.s + '.index_state.checked_at'}"
+            f"checked_at = {'EXCLUDED.checked_at' if moved else self.s + '.index_state.checked_at'}"
         )
 
     # ------------------------------------------------------------------ reads

@@ -77,8 +77,12 @@ class PromptIndex(Protocol):
         """Replace the experiments read at ``started``; with ``complete`` those not in ``rows`` are removed, and the
         removal is remembered with its time like a prompt's."""
 
-    def record_check(self, kind: str, result: str, error_type: str | None = None) -> None:
-        """The last complete check of ``prompts`` or ``experiments``: ``ok`` or ``failed`` (the error's type only)."""
+    def record_check(
+        self, kind: str, result: str, error_type: str | None = None, complete_at: datetime | None = None
+    ) -> None:
+        """What the last round of ``prompts`` or ``experiments`` said (``ok``, ``partial``, ``failed``; the error's type
+        only). ``checked_at`` moves only with ``complete_at``: the time a complete pass *started*, which is how old its
+        oldest row can be. A round outside a pass, or one that failed, never moves it."""
 
     # ------------------------------------------------------------------ reads
     def read_times(self) -> dict[str, datetime]:
@@ -127,7 +131,9 @@ class NullPromptIndex:
 
     def replace_experiments(self, rows: list[ExperimentRow], started: datetime, complete: bool) -> None: ...
 
-    def record_check(self, kind: str, result: str, error_type: str | None = None) -> None: ...
+    def record_check(
+        self, kind: str, result: str, error_type: str | None = None, complete_at: datetime | None = None
+    ) -> None: ...
 
     def read_times(self) -> dict[str, datetime]:
         return {}

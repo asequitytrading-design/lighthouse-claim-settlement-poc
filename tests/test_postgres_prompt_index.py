@@ -549,3 +549,91 @@ def test_s2_status_compares_what_mlflow_says_and_not_only_names_and_marks(kit):
     other = kit.name("x")
     mlflow.genai.register_prompt(name=other, template="t {{a}}", commit_message="c")
     assert kit.indexer.compare()["missing"] == [other]
+
+
+# ---------------------------------------------------------------- second review of PR #285
+def _direct(kit, count, tag=""):
+    names = [kit.name(f"{tag}{i:02d}") for i in range(count)]
+    for n in names:  # directly in MLflow: the index has never read them
+        mlflow.genai.register_prompt(name=n, template="t {{a}}", commit_message="c")
+    return names
+
+
+def test_r2_one_prompt_that_cannot_be_read_does_not_make_a_run_list_again_and_again(kit):
+    names = _direct(kit, 10)
+    bad = names[3]
+    real, listings = kit.indexer.snapshot, []
+
+    def snapshot(name):
+        if name == bad:
+            raise TimeoutError("this prompt cannot be read")
+        return real(name)
+
+    kit.indexer.snapshot = snapshot
+    complete = kit.indexer.complete_names
+    kit.indexer.complete_names = lambda: listings.append(1) or complete()
+    prompts, _ = kit.indexer.run(budget_seconds=30.0)
+    assert prompts.result == "partial" and len(listings) <= 4  # a fixed small number of listings, not thousands
+    assert len(kit.index.prompts()) == 9 and bad in kit.index.marks()  # the others are read, this one is marked
+    # the pass is complete although one prompt is not: pages can use the index and read that one live
+    assert kit.index.pass_started() is None and kit.index.state()["checks"]["prompts"]["checked_at"] is not None
+
+
+def test_r2_checked_at_is_when_the_pass_started_and_a_round_outside_a_pass_never_moves_it(kit):
+    from datetime import timedelta
+
+    _direct(kit, 5)
+    clocked = Clocked(kit.query, kit.index._execute, kit.schema, kit.index.now())
+    start = clocked.at
+    indexer = PromptIndexer(
+        kit.registry,
+        kit.client,
+        clocked,
+        LOG,
+        prompt_filter=f"name LIKE '{kit.prefix}%'",
+        stale_seconds=240.0,
+        per_round=2,
+    )
+    assert indexer.check().result == "partial"  # 2 of 5 read
+    clocked.at += timedelta(days=3)  # the machine slept; the pass is continued, not thrown away
+    for _ in range(10):  # a pass of 5 prompts takes 3 rounds
+        if indexer.check().result != "partial":
+            break
+        clocked.at += timedelta(seconds=1)
+    else:
+        raise AssertionError("the pass did not complete")
+    assert clocked.state()["checks"]["prompts"]["checked_at"] == start  # the oldest row is as old as the pass
+    clocked.at += timedelta(seconds=300)  # the next pass, on time and complete
+    for _ in range(10):  # a pass of 5 prompts takes 3 rounds
+        if indexer.check().result != "partial":
+            break
+        clocked.at += timedelta(seconds=1)
+    else:
+        raise AssertionError("the pass did not complete")
+    shown = clocked.state()["checks"]["prompts"]["checked_at"]
+    assert shown > start
+    clocked.at += timedelta(seconds=10)  # well inside the interval: no new pass
+    # outside a pass: a marked prompt that cannot be read, then one that can; the time stays
+    name = kit.client.search_prompts(filter_string=f"name LIKE '{kit.prefix}%'")[0].name
+    clocked.mark(name)
+    real = indexer.snapshot
+    indexer.snapshot = lambda n: (_ for _ in ()).throw(TimeoutError("down"))
+    assert indexer.check().result == "partial"
+    indexer.snapshot = real
+    assert indexer.check().result == "ok" and clocked.pass_started() is None
+    assert clocked.state()["checks"]["prompts"]["checked_at"] == shown
+
+
+def test_r2_a_prompt_the_profile_names_but_nobody_registered_is_not_a_difference(kit):
+    name = kit.name()
+    kit.registry.register(name, "a {{b}}", "first")
+    indexer = PromptIndexer(
+        kit.registry,
+        kit.client,
+        kit.index,
+        LOG,
+        prompt_filter=f"name LIKE '{kit.prefix}%'",
+        configured=f"{kit.prefix}nope",
+    )
+    assert not any(indexer.compare().values())
+    assert indexer.check().result == "ok" and indexer.check().read == 0  # and it is not read again every round

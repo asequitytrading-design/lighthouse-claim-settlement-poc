@@ -79,9 +79,18 @@ class PromptIndexer:
             token = getattr(page, "token", None)
             if not token:
                 break
-        if self._configured and self._configured not in names:
+        if self._configured and self._configured not in names and self._exists(self._configured):
             names.append(self._configured)  # the profile's own prompt counts even where the search does not list it
         return sorted(set(names))
+
+    def _exists(self, name: str) -> bool:
+        """Whether MLflow has the prompt (a prompt the profile names but nobody registered yet is not a prompt)."""
+        try:
+            return self.client.get_prompt(name) is not None
+        except Exception as exc:
+            if _gone(exc):
+                return False
+            raise
 
     def snapshot(self, name: str) -> PromptSnapshot:
         """The prompt as MLflow answers now. Raises ``PromptGone`` when it does not exist, any other error as it is."""
@@ -148,33 +157,51 @@ class PromptIndexer:
         drift: list[str] = []
         listed = set(names)
 
-        def is_due(name: str) -> bool:
-            if name in marks or name not in read_at:
-                return True
-            return pass_at is not None and read_at[name] < pass_at
+        def unread(name: str) -> bool:  # a marked prompt is retried on its own: it never holds the pass back
+            if name in marks:
+                return False
+            return name not in read_at or (pass_at is not None and read_at[name] < pass_at)
 
-        def rank(name: str) -> tuple:  # a marked prompt first, then one never read, then the oldest read
+        def rank(name: str) -> tuple:  # never read first, then the oldest read
             when = read_at.get(name)
-            return (name not in marks, when is not None, when.timestamp() if when else 0.0)
+            return (when is not None, when.timestamp() if when else 0.0)
 
         # a marked prompt that is not listed is read too: it may never have been created (a change that failed half way)
-        due = sorted((n for n in listed | set(marks) if is_due(n)), key=rank)
-        todo, rest = due[: self._per_round], due[self._per_round :]
-        ok = sum(self._read_many(todo, known, drift, marks))
+        retry = sorted(marks, key=lambda n: (marks[n].timestamp(), n))
+        pass_due = sorted((n for n in listed if unread(n)), key=rank)
+        share = min(len(retry), max(1, self._per_round // 2))  # marked ones never starve the pass, nor it them
+        take = pass_due[: self._per_round - share]
+        todo = retry[: self._per_round - len(take)] + take
+        left_pass = pass_due[len(take) :]
+        unretried = len(retry) - (len(todo) - len(take))
+        results = self._read_many(todo, known, drift, marks)
+        ok = sum(results)
+        for name, good in zip(todo, results):
+            if not good and name not in marks:
+                self._mark_unread(name)  # a prompt that cannot be read is marked: pages must not trust its row
         removed = 0
         for name in set(read_at) - listed:  # only after a complete listing
             self.index.remove_prompt(name, started)
             self.index.clear_mark(name, started)
             removed += 1
         failed = len(todo) - ok
-        result = "ok" if not rest and not failed else "partial"
-        if result == "ok" and pass_at is not None:
-            self.index.end_pass()
-        if pass_at is not None or result != "ok" or state.get("result") != "ok":
-            self.index.record_check(kind, result, None)  # outside a pass a good round leaves the time of the last pass
+        complete = pass_at is not None and not left_pass
+        result = "ok" if not left_pass and not unretried and not failed else "partial"
+        if complete:
+            self.index.end_pass()  # the pass is complete: one that could not be read is marked, not waited for
+        if complete or state.get("result") != result:
+            self.index.record_check(kind, result, None, complete_at=pass_at if complete else None)
         if drift:
             self.logger.info("prompt_index_checked", extra={"count": len(todo), "corrected": len(drift)})
-        return CheckReport(kind, result, read=ok, removed=removed, due=len(rest) + failed, corrected=len(drift))
+        return CheckReport(
+            kind, result, read=ok, removed=removed, due=len(left_pass) + unretried + failed, corrected=len(drift)
+        )
+
+    def _mark_unread(self, name: str) -> None:
+        try:
+            self.index.mark(name)
+        except Exception as exc:
+            self.logger.warning("prompt_index_mark_failed", extra={"error_type": type(exc).__name__})
 
     def compare(self) -> dict[str, list[str]]:
         """What differs between MLflow and the index, by name, reading MLflow for every prompt (a diagnostic, not a round
@@ -231,7 +258,7 @@ class PromptIndexer:
             self.index.record_check(kind, "failed", type(exc).__name__)
             self.logger.warning("prompt_index_check_failed", extra={"error_type": type(exc).__name__})
             return CheckReport(kind, "failed", error_type=type(exc).__name__)
-        self.index.record_check(kind, "ok", None)
+        self.index.record_check(kind, "ok", None, complete_at=started)
         return CheckReport(kind, "ok", read=len(rows))
 
     def settle_experiment(self, experiment_id: str | None) -> None:
@@ -251,14 +278,15 @@ class PromptIndexer:
         """What the schedule and the on-demand job run: rounds of prompts until the pass is complete (or the budget is
         used up: the next run continues it), then experiments. The prompts report adds up the rounds."""
         deadline = time.monotonic() + budget_seconds
-        total = self.check()
-        while total.result == "partial" and total.read > 0 and time.monotonic() < deadline:
-            more = self.check()
+        last = total = self.check()
+        # on while the *last* round read something: a prompt that keeps failing is not read again at once
+        while last.result == "partial" and last.read > 0 and time.monotonic() < deadline:
+            last = self.check()
             total = replace(
-                more,
-                read=total.read + more.read,
-                removed=total.removed + more.removed,
-                corrected=total.corrected + more.corrected,
+                last,
+                read=total.read + last.read,
+                removed=total.removed + last.removed,
+                corrected=total.corrected + last.corrected,
             )
         return [total, self.check_experiments()]
 
