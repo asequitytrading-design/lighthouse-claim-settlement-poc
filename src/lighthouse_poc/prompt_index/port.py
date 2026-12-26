@@ -56,15 +56,26 @@ class PromptIndex(Protocol):
 
     def marks(self) -> dict[str, datetime]: ...
 
+    # ------------------------------------------------------------------ the pass of a check
+    def pass_started(self) -> datetime | None:
+        """When the unfinished pass of the prompt check started (None: no pass is open)."""
+
+    def start_pass(self, started: datetime) -> None: ...
+
+    def end_pass(self) -> None: ...
+
     # ------------------------------------------------------------------ writes
     def replace_prompt(self, snapshot: PromptSnapshot, started: datetime) -> None:
-        """Replace the prompt's rows with a read that started at ``started``; rows a later read wrote stay."""
+        """Replace the prompt's rows with a read that started at ``started``. A read is refused (nothing of it is written,
+        not its versions either) when a later read wrote the prompt, or when it was removed after this read started."""
 
     def remove_prompt(self, name: str, started: datetime) -> None:
-        """The prompt is gone from MLflow: remove it, unless a later read wrote it again."""
+        """The prompt is gone from MLflow: remove it, unless a later read wrote it again, and remember the removal with
+        its time, so that an older read that is still on its way cannot bring it back."""
 
     def replace_experiments(self, rows: list[ExperimentRow], started: datetime, complete: bool) -> None:
-        """Replace the experiments read at ``started``; with ``complete`` those not in ``rows`` are removed."""
+        """Replace the experiments read at ``started``; with ``complete`` those not in ``rows`` are removed, and the
+        removal is remembered with its time like a prompt's."""
 
     def record_check(self, kind: str, result: str, error_type: str | None = None) -> None:
         """The last complete check of ``prompts`` or ``experiments``: ``ok`` or ``failed`` (the error's type only)."""
@@ -102,6 +113,13 @@ class NullPromptIndex:
 
     def marks(self) -> dict[str, datetime]:
         return {}
+
+    def pass_started(self) -> datetime | None:
+        return None
+
+    def start_pass(self, started: datetime) -> None: ...
+
+    def end_pass(self) -> None: ...
 
     def replace_prompt(self, snapshot: PromptSnapshot, started: datetime) -> None: ...
 

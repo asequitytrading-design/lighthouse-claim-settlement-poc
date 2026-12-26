@@ -399,3 +399,118 @@ def test_a_check_that_could_not_finish_fails_the_job_and_names_only_types(kit, m
     with pytest.raises(LighthouseError) as raised:  # the job fails in Activity; the schedule records the error's type
         ops_jobs.prompt_index_check(load_profile("local-postgres"), LOG)
     assert "ConnectionError" in str(raised.value) and "secret detail" not in str(raised.value)
+
+
+# ---------------------------------------------------------------- review fixes of PR #285 (M1-M3, S1)
+class Clocked(PostgresPromptIndex):
+    """The real index with a clock the test moves: a test never waits for time to pass."""
+
+    def __init__(self, query, execute, schema, start):
+        super().__init__(query, execute, schema)
+        self.at = start
+
+    def now(self):
+        return self.at
+
+
+def test_m1_more_prompts_than_one_round_reads_still_end_in_a_complete_check(kit):
+    from datetime import timedelta
+
+    names = [kit.name(f"{i:03d}") for i in range(100)]
+    for n in names:  # directly in MLflow: the index has never read them
+        mlflow.genai.register_prompt(name=n, template="t {{a}}", commit_message="c")
+    clocked = Clocked(kit.query, kit.index._execute, kit.schema, kit.index.now())
+    indexer = PromptIndexer(
+        kit.registry, kit.client, clocked, LOG, prompt_filter=f"name LIKE '{kit.prefix}%'", stale_seconds=240.0
+    )
+    results = []
+    for _ in range(3):  # the schedule's rounds, 300 s apart on the test's clock
+        results.append(indexer.check())
+        clocked.at += timedelta(seconds=300)
+    assert [r.result for r in results] == ["partial", "partial", "ok"]
+    assert [r.read for r in results] == [40, 40, 20]
+    assert len(clocked.prompts()) == 100 and clocked.pass_started() is None
+    assert clocked.state()["checks"]["prompts"]["checked_at"] is not None  # the Index age can be met
+    # the next pass starts when the last complete check is old enough, and reads everything again over its rounds
+    assert indexer.check().result == "partial" and clocked.pass_started() is not None
+
+
+def test_m1_one_run_goes_on_with_the_pass_until_it_is_complete(kit):
+    for i in range(7):
+        mlflow.genai.register_prompt(name=kit.name(str(i)), template="t {{a}}", commit_message="c")
+    small = PromptIndexer(
+        kit.registry, kit.client, kit.index, LOG, prompt_filter=f"name LIKE '{kit.prefix}%'", per_round=3
+    )
+    prompts, experiments = small.run()
+    assert (prompts.result, prompts.read, experiments.result) == ("ok", 7, "ok")
+    assert kit.index.state()["checks"]["prompts"]["result"] == "ok"
+
+
+def test_m2_an_alias_that_could_not_be_read_keeps_the_row_and_the_mark_and_the_round_is_not_ok(kit, monkeypatch):
+    name = kit.name()
+    kit.registry.register(name, "a {{b}}", "first")
+    with changing(name):
+        kit.client.set_prompt_alias(name, "champion", 1)
+    assert kit.rows(name)[0]["published_version"] == "1"
+
+    def unreadable(*args, **kwargs):
+        raise TimeoutError("MLflow did not answer")
+
+    with changing(name):
+        kit.client.set_prompt_tag(name, "k", "v")
+        monkeypatch.setattr(kit.registry, "_alias_map", lambda client, prompt: None)  # the one-call alias read failed
+        monkeypatch.setattr(mlflow.MlflowClient, "get_prompt_version", unreadable)
+    assert kit.rows(name)[0]["published_version"] == "1"  # not stored as "not published"
+    assert name in kit.index.marks()
+    report = kit.indexer.check()
+    assert report.result == "partial" and name in kit.index.marks() and kit.rows(name)[0]["published_version"] == "1"
+    monkeypatch.undo()
+    assert kit.indexer.check().result == "ok" and kit.index.marks() == {}
+    assert kit.rows(name)[0]["tags"]["k"] == "v"
+
+
+def test_m3_an_older_read_does_not_bring_back_a_deleted_version(kit):
+    name = kit.name()
+    kit.registry.register(name, "a {{b}}", "first")
+    kit.registry.register(name, "a {{b}} {{c}}", "second")
+    started = kit.index.now()
+    old = kit.indexer.snapshot(name)  # a slow reader that has seen versions 1 and 2
+    kit.registry.delete_version(name, "2")
+    kit.index.replace_prompt(old, started)  # it finishes after the deletion was read
+    assert [v["version"] for v in kit.index.prompt_versions(name)] == ["1"] and kit.rows(name)[0]["versions"] == 1
+
+
+def test_m3_an_older_read_does_not_bring_back_a_deleted_prompt(kit):
+    name = kit.name()
+    kit.registry.register(name, "a {{b}}", "first")
+    started = kit.index.now()
+    old = kit.indexer.snapshot(name)
+    kit.registry.delete_version(name, "1")
+    kit.client.delete_prompt(name) if kit.rows(name) else None
+    kit.indexer.settle(name)
+    assert kit.rows(name) == []
+    kit.index.replace_prompt(old, started)
+    assert kit.rows(name) == [] and kit.index.prompt_versions(name) == []
+    kit.registry.register(name, "a {{b}}", "again")  # a prompt made again later is accepted
+    assert kit.rows(name) and [v["version"] for v in kit.index.prompt_versions(name)]
+
+
+def test_m3_an_older_read_does_not_bring_back_a_deleted_experiment(kit):
+    exp_name = f"{kit.prefix}exp"
+    kit.client.create_experiment(exp_name)
+    assert kit.indexer.check_experiments().result == "ok"
+    old = [r for r in kit.indexer.experiment_rows() if r.name == exp_name]
+    assert old
+    started = kit.index.now()
+    kit.client.delete_experiment(old[0].experiment_id)
+    kit.indexer.check_experiments()  # a complete listing no longer names it
+    assert all(r["name"] != exp_name for r in kit.index.experiments())
+    kit.index.replace_experiments(old, started, complete=False)
+    assert all(r["name"] != exp_name for r in kit.index.experiments())
+
+
+def test_s1_a_mark_for_a_prompt_that_was_never_created_is_cleared_by_the_check(kit):
+    name = kit.name()
+    kit.index.mark(name)  # the change failed after the mark, the prompt is not in MLflow and not listed
+    report = kit.indexer.check()
+    assert kit.index.marks() == {} and kit.rows(name) == [] and report.result == "ok"

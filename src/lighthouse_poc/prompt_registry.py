@@ -50,11 +50,15 @@ class MLflowPromptRegistry:
         versions = self.versions(name)
         return self.load(name, str(versions[0].version)) if versions else None
 
-    def versions(self, name: str) -> list:
+    def versions(self, name: str, strict: bool = False) -> list:
         """All registered versions, newest first; empty when the prompt does not exist.
 
         Entries are MLflow PromptVersion objects (version, commit_message, aliases,
         creation_timestamp, tags). Alias data depends on the backend returning it.
+
+        ``strict`` is for the prompt index (PF12): a version whose details or aliases could not be read raises
+        ``PromptRegistryError`` instead of being returned without them (a page may show a version without its
+        aliases; the index must not store "not published" for a read that failed).
         """
         try:
             client = mlflow.MlflowClient()
@@ -72,9 +76,9 @@ class MLflowPromptRegistry:
                 return []
             self._logger.exception("prompt_versions_lookup_failed", extra={"prompt_name": name})
             raise PromptRegistryError(f"Could not list versions of {name}") from exc
-        return sorted(self._completed(client, name, versions), key=lambda v: int(v.version), reverse=True)
+        return sorted(self._completed(client, name, versions, strict), key=lambda v: int(v.version), reverse=True)
 
-    def _completed(self, client, name: str, versions: list) -> list:
+    def _completed(self, client, name: str, versions: list, strict: bool = False) -> list:
         """The search results with what they lack, in as few calls as possible (X-111).
 
         A search answers a version's template and tags but, on the MLflow server, no aliases: those come from one
@@ -89,13 +93,13 @@ class MLflowPromptRegistry:
         else:
             aliases = self._alias_map(client, name)
             if aliases is None:
-                return self._with_details(client, name, versions)
+                return self._with_details(client, name, versions, strict)
         completed = []
         for version in versions:
             if aliases is not None:
                 version.aliases = aliases.get(str(version.version), [])
             if not getattr(version, "template", None) or not getattr(version, "tags", None):
-                found = self._with_details(client, name, [version])[0]
+                found = self._with_details(client, name, [version], strict)[0]
                 if aliases is not None and not getattr(found, "aliases", None):
                     found.aliases = version.aliases
                 version = found
@@ -114,8 +118,9 @@ class MLflowPromptRegistry:
             self._logger.info("prompt_alias_map_unread", extra={"prompt_name": name, "error_type": type(exc).__name__})
             return None
 
-    def _with_details(self, client, name: str, versions: list) -> list:
-        """search_prompt_versions omits aliases (MLflow server); fetch each version fully."""
+    def _with_details(self, client, name: str, versions: list, strict: bool = False) -> list:
+        """search_prompt_versions omits aliases (MLflow server); fetch each version fully. Not strict: a version that
+        cannot be fetched keeps its search entry (aliases are a display detail); strict: the failure is raised."""
         getter = getattr(client, "get_prompt_version", None)
         if getter is None:
             return versions
@@ -123,7 +128,9 @@ class MLflowPromptRegistry:
         for version in versions:
             try:
                 detailed.append(getter(name, version.version))
-            except Exception:  # keep the search entry; aliases are a display detail
+            except Exception as exc:  # keep the search entry; aliases are a display detail
+                if strict:
+                    raise PromptRegistryError(f"Could not read version {version.version} of {name}") from exc
                 self._logger.warning(
                     "prompt_version_details_failed",
                     exc_info=True,

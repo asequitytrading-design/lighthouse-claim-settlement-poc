@@ -3,8 +3,9 @@
 MLflow is the source of truth; this reads it and writes rows. Three ways a prompt gets read:
 
 - ``settle(name)`` right after Nebula changed it (``changes.changing``): the change shows in the index at once;
-- ``check()`` every few minutes: the marked prompts first (a change that was not read back), then those never read, then
-  the oldest read, a few per round; with many prompts a full pass takes several rounds;
+- ``check()`` every few minutes: a pass reads every listed prompt once, the marked ones first (a change that was not read
+  back), then those never read, then the oldest read, a few per round; with many prompts a pass takes several rounds, and
+  it is complete (``checked_at`` moves) when every prompt was read after the pass started;
 - a prompt that is gone from MLflow leaves the index in two cases only: Nebula deleted it and MLflow now says so
   (``settle``), or a **complete** listing without an error does not name it (``check``). A listing that failed, or stopped
   half way, never empties a page.
@@ -16,9 +17,10 @@ stays, and the next check repairs it.
 from __future__ import annotations
 
 import logging
+import time
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from .port import ExperimentRow, PromptIndex, PromptSnapshot
@@ -26,7 +28,8 @@ from .rows import champion_version, prompt_summary, version_rows
 
 PROMPTS_PER_ROUND = 40  # prompts read in one round of a check
 READ_AT_ONCE = 4  # prompts read at the same time inside a round
-STALE_SECONDS = 300.0  # a prompt read longer ago than this is due again
+STALE_SECONDS = 300.0  # a new pass starts when the last complete check is older than this
+RUN_BUDGET_SECONDS = 120.0  # rounds one run goes on with before it leaves the rest of the pass to the next run
 
 
 class PromptGone(Exception):
@@ -90,7 +93,7 @@ class PromptIndexer:
             raise
         if prompt is None:
             raise PromptGone(name)
-        found = self.registry.versions(name)  # raises PromptRegistryError on a failed listing; [] when it is missing
+        found = self.registry.versions(name, strict=True)  # raises when a listing, a detail or an alias read failed
         rows = version_rows(found, name, champion_version(found, name, self.registry))
         summary = prompt_summary(name, rows)
         return PromptSnapshot(name, summary, dict(getattr(prompt, "tags", None) or {}), tuple(rows))
@@ -121,11 +124,22 @@ class PromptIndexer:
 
     # ------------------------------------------------------------------ the check
     def check(self) -> CheckReport:
-        """One round of the check of prompts (``check_experiments`` is the other kind)."""
+        """One round of the check of prompts (``check_experiments`` is the other kind).
+
+        A **pass** reads every listed prompt once: it starts when the last complete check is older than ``stale_seconds``,
+        and it is complete when every listed prompt was read after the pass started, over as many rounds as it needs.
+        An unfinished pass is continued by the next round (and ``run`` goes on at once); a round never starts over.
+        Outside a pass only what is marked or never read is due."""
         kind = "prompts"
         try:
             started = self.index.now()
             names = self.complete_names()
+            state = self.index.state()["checks"].get(kind) or {}
+            pass_at = self.index.pass_started()
+            last = state.get("checked_at")
+            if pass_at is None and (last is None or last.timestamp() <= started.timestamp() - self._stale):
+                pass_at = started
+                self.index.start_pass(started)
         except Exception as exc:  # no listing: nothing is removed, nothing is read
             self.index.record_check(kind, "failed", type(exc).__name__)
             self.logger.warning("prompt_index_check_failed", extra={"error_type": type(exc).__name__})
@@ -133,18 +147,20 @@ class PromptIndexer:
         read_at, marks, known = self.index.read_times(), self.index.marks(), self.index.digests()
         drift: list[str] = []
         listed = set(names)
-        # a marked prompt first, then one never read, then the oldest read; only those past their age
-        stale_before = started.timestamp() - self._stale
 
-        def rank(name: str) -> tuple:
+        def is_due(name: str) -> bool:
+            if name in marks or name not in read_at:
+                return True
+            return pass_at is not None and read_at[name] < pass_at
+
+        def rank(name: str) -> tuple:  # a marked prompt first, then one never read, then the oldest read
             when = read_at.get(name)
             return (name not in marks, when is not None, when.timestamp() if when else 0.0)
 
-        due = sorted(
-            (n for n in names if n in marks or n not in read_at or read_at[n].timestamp() <= stale_before), key=rank
-        )
+        # a marked prompt that is not listed is read too: it may never have been created (a change that failed half way)
+        due = sorted((n for n in listed | set(marks) if is_due(n)), key=rank)
         todo, rest = due[: self._per_round], due[self._per_round :]
-        ok = sum(self._read_many([n for n in todo], known, drift, marks))
+        ok = sum(self._read_many(todo, known, drift, marks))
         removed = 0
         for name in set(read_at) - listed:  # only after a complete listing
             self.index.remove_prompt(name, started)
@@ -152,7 +168,10 @@ class PromptIndexer:
             removed += 1
         failed = len(todo) - ok
         result = "ok" if not rest and not failed else "partial"
-        self.index.record_check(kind, result, None)
+        if result == "ok" and pass_at is not None:
+            self.index.end_pass()
+        if pass_at is not None or result != "ok" or state.get("result") != "ok":
+            self.index.record_check(kind, result, None)  # outside a pass a good round leaves the time of the last pass
         if drift:
             self.logger.info("prompt_index_checked", extra={"count": len(todo), "corrected": len(drift)})
         return CheckReport(kind, result, read=ok, removed=removed, due=len(rest) + failed, corrected=len(drift))
@@ -206,9 +225,20 @@ class PromptIndexer:
         except Exception as exc:
             self.logger.warning("prompt_index_read_failed", extra={"error_type": type(exc).__name__})
 
-    def run(self) -> list[CheckReport]:
-        """What the schedule and the on-demand job run: prompts, then experiments."""
-        return [self.check(), self.check_experiments()]
+    def run(self, budget_seconds: float = RUN_BUDGET_SECONDS) -> list[CheckReport]:
+        """What the schedule and the on-demand job run: rounds of prompts until the pass is complete (or the budget is
+        used up: the next run continues it), then experiments. The prompts report adds up the rounds."""
+        deadline = time.monotonic() + budget_seconds
+        total = self.check()
+        while total.result == "partial" and total.read > 0 and time.monotonic() < deadline:
+            more = self.check()
+            total = replace(
+                more,
+                read=total.read + more.read,
+                removed=total.removed + more.removed,
+                corrected=total.corrected + more.corrected,
+            )
+        return [total, self.check_experiments()]
 
 
 def prompt_filter_for(profile: Any) -> str | None:

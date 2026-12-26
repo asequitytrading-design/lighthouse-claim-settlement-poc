@@ -6,6 +6,9 @@ Three rules the SQL keeps (ADR-063):
   clock): two readers at once end with the newer one, whichever writes last.
 - **A prompt's rows change together:** the prompt row, its versions and the removal of versions MLflow no longer has go in
   one request (one implicit transaction), so a page never reads half a prompt.
+- **A removal is remembered** (``index_state`` kind ``gone``, ``gone_experiment``: the name and the time): a read that started
+  before it is refused, so an old read that is still on its way never brings a deleted prompt, version or experiment back;
+  and a prompt's versions are written only when the prompt's own row accepted that read.
 - **No prompt text:** a version row has no template column; ``variables`` are names.
 """
 
@@ -22,11 +25,13 @@ _D = PostgresDialect()
 
 
 def _t(value: Any) -> str:
-    return "NULL" if value is None else _D.string(str(value))
+    return "NULL::text" if value is None else _D.string(str(value))
 
 
 def _json(value: Any) -> str:
-    return "NULL" if value is None else _D.string(json.dumps(value, sort_keys=True, ensure_ascii=False)) + "::jsonb"
+    return (
+        "NULL::jsonb" if value is None else _D.string(json.dumps(value, sort_keys=True, ensure_ascii=False)) + "::jsonb"
+    )
 
 
 def _array(items) -> str:
@@ -34,7 +39,7 @@ def _array(items) -> str:
 
 
 def _ms(value: int | None) -> str:
-    return "NULL" if value is None else f"to_timestamp({int(value)} / 1000.0)"
+    return "NULL::timestamptz" if value is None else f"to_timestamp({int(value)} / 1000.0)"
 
 
 def _at(value: datetime) -> str:
@@ -72,19 +77,38 @@ class PostgresPromptIndex:
             for r in self._query(f"SELECT key, marked_at FROM {self.s}.index_state WHERE kind = 'mark'")
         }
 
+    # ------------------------------------------------------------------ the pass of a check
+    def pass_started(self) -> datetime | None:
+        rows = self._query(f"SELECT marked_at FROM {self.s}.index_state WHERE kind = 'pass' AND key = 'prompts'")
+        return rows[0]["marked_at"] if rows else None
+
+    def start_pass(self, started: datetime) -> None:
+        self._execute(
+            f"INSERT INTO {self.s}.index_state (kind, key, marked_at) VALUES ('pass', 'prompts', {_at(started)}) "
+            "ON CONFLICT (kind, key) DO UPDATE SET marked_at = EXCLUDED.marked_at"
+        )
+
+    def end_pass(self) -> None:
+        self._execute(f"DELETE FROM {self.s}.index_state WHERE kind = 'pass' AND key = 'prompts'")
+
     # ------------------------------------------------------------------ writes
     def replace_prompt(self, snapshot: PromptSnapshot, started: datetime) -> None:
-        name, summary, at = snapshot.name, snapshot.summary, _at(started)
+        name, summary, at, s = snapshot.name, snapshot.summary, _at(started), self.s
+        accepted = f"EXISTS (SELECT 1 FROM {s}.prompt_index WHERE name = {_t(name)} AND read_at = {at})"
         statements = [
-            f"INSERT INTO {self.s}.prompt_index (name, short_name, tags, created_by, versions, latest_version, "
-            "published_version, updated_at, retired, digest, read_at) VALUES ("
-            f"{_t(name)}, {_t(summary['short_name'])}, {_json(snapshot.tags)}, {_t(summary.get('created_by'))}, "
+            # refused when this prompt was removed after the read started, or a later read wrote it
+            f"INSERT INTO {s}.prompt_index (name, short_name, tags, created_by, versions, latest_version, "
+            "published_version, updated_at, retired, digest, read_at) "
+            f"SELECT {_t(name)}, {_t(summary['short_name'])}, {_json(snapshot.tags)}, {_t(summary.get('created_by'))}, "
             f"{int(summary['versions'])}, {_t(summary['latest_version'])}, {_t(summary['published_version'])}, "
-            f"{_ms(summary['updated_ms'])}, {_bool(summary['retired'])}, {_t(snapshot.digest)}, {at}) "
+            f"{_ms(summary['updated_ms'])}, {_bool(summary['retired'])}, {_t(snapshot.digest)}, {at} "
+            f"WHERE NOT EXISTS (SELECT 1 FROM {s}.index_state g WHERE g.kind = 'gone' AND g.key = {_t(name)} "
+            f"AND g.marked_at > {at}) "
             "ON CONFLICT (name) DO UPDATE SET short_name = EXCLUDED.short_name, tags = EXCLUDED.tags, "
             "created_by = EXCLUDED.created_by, versions = EXCLUDED.versions, latest_version = EXCLUDED.latest_version, "
             "published_version = EXCLUDED.published_version, updated_at = EXCLUDED.updated_at, "
-            f"retired = EXCLUDED.retired, digest = EXCLUDED.digest, read_at = EXCLUDED.read_at WHERE {self.s}.prompt_index.read_at <= EXCLUDED.read_at"
+            "retired = EXCLUDED.retired, digest = EXCLUDED.digest, read_at = EXCLUDED.read_at "
+            f"WHERE {s}.prompt_index.read_at <= EXCLUDED.read_at"
         ]
         if snapshot.versions:
             values = ", ".join(
@@ -93,45 +117,65 @@ class PostgresPromptIndex:
                 f"{_json(v['retired'])}, {_array(v['variables'])}, {_bool(v['is_chat'])}, {_ms(v['created_ms'])}, {at})"
                 for v in snapshot.versions
             )
-            statements.append(
-                f"INSERT INTO {self.s}.prompt_version_index (name, version, status, aliases, tags, change_note, author, "
-                f"review, retired, variables, is_chat, created_at, read_at) VALUES {values} "
+            statements.append(  # only when the prompt row took this read: an older read never brings a version back
+                f"INSERT INTO {s}.prompt_version_index (name, version, status, aliases, tags, change_note, author, "
+                f"review, retired, variables, is_chat, created_at, read_at) SELECT * FROM (VALUES {values}) AS v "
+                "(name, version, status, aliases, tags, change_note, author, review, retired, variables, is_chat, "
+                f"created_at, read_at) WHERE {accepted} "
                 "ON CONFLICT (name, version) DO UPDATE SET status = EXCLUDED.status, aliases = EXCLUDED.aliases, "
                 "tags = EXCLUDED.tags, change_note = EXCLUDED.change_note, author = EXCLUDED.author, "
                 "review = EXCLUDED.review, retired = EXCLUDED.retired, variables = EXCLUDED.variables, "
                 "is_chat = EXCLUDED.is_chat, created_at = EXCLUDED.created_at, read_at = EXCLUDED.read_at "
-                f"WHERE {self.s}.prompt_version_index.read_at <= EXCLUDED.read_at"
+                f"WHERE {s}.prompt_version_index.read_at <= EXCLUDED.read_at"
             )
         keep = _array(v["version"] for v in snapshot.versions)
         statements.append(
-            f"DELETE FROM {self.s}.prompt_version_index WHERE name = {_t(name)} AND read_at <= {at} "
-            f"AND version <> ALL ({keep})"
+            f"DELETE FROM {s}.prompt_version_index WHERE name = {_t(name)} AND read_at <= {at} "
+            f"AND version <> ALL ({keep}) AND {accepted}"
+        )
+        statements.append(  # the prompt exists again: an older removal no longer matters
+            f"DELETE FROM {s}.index_state WHERE kind = 'gone' AND key = {_t(name)} AND marked_at <= {at} AND {accepted}"
         )
         self._execute(";\n".join(statements))
 
     def remove_prompt(self, name: str, started: datetime) -> None:
+        at, s = _at(started), self.s
         self._execute(
-            f"DELETE FROM {self.s}.prompt_version_index WHERE name = {_t(name)} AND read_at <= {_at(started)};\n"
-            f"DELETE FROM {self.s}.prompt_index WHERE name = {_t(name)} AND read_at <= {_at(started)}"
+            f"DELETE FROM {s}.prompt_version_index WHERE name = {_t(name)} AND read_at <= {at};\n"
+            f"DELETE FROM {s}.prompt_index WHERE name = {_t(name)} AND read_at <= {at};\n"
+            f"INSERT INTO {s}.index_state (kind, key, marked_at) VALUES ('gone', {_t(name)}, {at}) "
+            f"ON CONFLICT (kind, key) DO UPDATE SET marked_at = GREATEST({s}.index_state.marked_at, EXCLUDED.marked_at);\n"
+            f"DELETE FROM {s}.index_state WHERE kind IN ('gone', 'gone_experiment') AND marked_at < {at} - interval '1 day'"
         )
 
     def replace_experiments(self, rows: list[ExperimentRow], started: datetime, complete: bool) -> None:
-        at, statements = _at(started), []
+        at, s, statements = _at(started), self.s, []
         if rows:
             values = ", ".join(
                 f"({_t(r.experiment_id)}, {_t(r.name)}, {_json(r.tags)}, {_ms(r.updated_ms)}, {at})" for r in rows
             )
             statements.append(
-                f"INSERT INTO {self.s}.experiment_index (experiment_id, name, tags, updated_at, read_at) VALUES {values} "
+                f"INSERT INTO {s}.experiment_index (experiment_id, name, tags, updated_at, read_at) "
+                f"SELECT * FROM (VALUES {values}) AS v (experiment_id, name, tags, updated_at, read_at) "
+                f"WHERE NOT EXISTS (SELECT 1 FROM {s}.index_state g WHERE g.kind = 'gone_experiment' "
+                f"AND g.key = v.experiment_id AND g.marked_at > {at}) "
                 "ON CONFLICT (experiment_id) DO UPDATE SET name = EXCLUDED.name, tags = EXCLUDED.tags, "
                 f"updated_at = EXCLUDED.updated_at, read_at = EXCLUDED.read_at "
-                f"WHERE {self.s}.experiment_index.read_at <= EXCLUDED.read_at"
+                f"WHERE {s}.experiment_index.read_at <= EXCLUDED.read_at"
+            )
+            statements.append(
+                f"DELETE FROM {s}.index_state g USING {s}.experiment_index e WHERE g.kind = 'gone_experiment' "
+                f"AND g.key = e.experiment_id AND g.marked_at <= {at} AND e.read_at = {at}"
             )
         if complete:
             keep = _array(r.experiment_id for r in rows)
+            gone = f"read_at <= {at} AND experiment_id <> ALL ({keep})"
             statements.append(
-                f"DELETE FROM {self.s}.experiment_index WHERE read_at <= {at} AND experiment_id <> ALL ({keep})"
+                f"INSERT INTO {s}.index_state (kind, key, marked_at) SELECT 'gone_experiment', experiment_id, {at} "
+                f"FROM {s}.experiment_index WHERE {gone} "
+                f"ON CONFLICT (kind, key) DO UPDATE SET marked_at = GREATEST({s}.index_state.marked_at, EXCLUDED.marked_at)"
             )
+            statements.append(f"DELETE FROM {s}.experiment_index WHERE {gone}")
         if statements:
             self._execute(";\n".join(statements))
 
@@ -195,7 +239,7 @@ class PostgresPromptIndex:
         for r in self._query(f"SELECT kind, key, checked_at, result, error_type, marked_at FROM {self.s}.index_state"):
             if r["kind"] == "mark":
                 marks.append(r["key"])
-            else:
+            elif r["kind"] in ("prompts", "experiments"):  # not the passes and the remembered removals
                 checks[r["kind"]] = {
                     "checked_at": r["checked_at"],
                     "result": r["result"],
