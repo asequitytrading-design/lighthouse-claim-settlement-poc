@@ -51,8 +51,8 @@ Sizes: S up to 1 developer day, M 2-3 developer days. *After* names every prereq
 | GL1 | Access to GitLab from the Lead's machine, and what the server offers | Lead | S | X-145 |
 | GL2 | A zip downloaded from GitLab without an account | Lead | S | GL1 |
 | GL3 | The full history checked for secrets, client data and people | Lead | S | X-145 |
-| GL4 | The checks run on GitLab | Lead | M | GL1 |
-| GL5 | Team skills and rules for GitLab | Lead | M | GL1 |
+| GL4 | The checks run on GitLab | Lead | M | GL1, GL3 |
+| GL5 | Team skills and rules for GitLab | Lead | M | GL1, GL3 |
 | GL6 | Manual for developers, tried by one of them | Lead | S | GL5 |
 | GL7 | Switch day | Lead | S | GL3, GL4, GL5, GL6 |
 | GL8 | The POC repository becomes private | Lead | S | GL2 |
@@ -173,7 +173,7 @@ cannot merge; a red pipeline and an open thread each block a merge; `python3 scr
 
 ### GL8: the POC repository becomes private
 
-**Builds:** nothing in code. Before: the team members are collaborators, and the receiver of the zips no longer needs the repository. Then the
+**Builds:** nothing in code. It waits for the Lead's go-ahead. Before: the team members are collaborators, and the receiver of the zips no longer needs the repository. Then the
 visibility changes. On GitHub's free plan a private repository may lose the enforced branch rules and has limited CI minutes:
 until GL7 the team keeps the rules by agreement, and the Lead checks both on the day.
 
