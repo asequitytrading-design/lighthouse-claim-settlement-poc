@@ -163,12 +163,17 @@ def test_the_prompt_index_has_no_column_for_a_prompt_text():
     """PD-10: the index holds what a page draws; the template is read live from MLflow when a prompt is opened."""
     import re
 
-    full, before = OpsMigrator(None, LOG).offline_sql().lower(), OpsMigrator(None, LOG).offline_sql("ops_0004").lower()
-    assert full.startswith(before)
-    added = full[len(before) :]  # what ops_0005 adds
-    columns = set(re.findall(r"^\s{4}([a-z_]+) ", added, flags=re.M))
-    assert {"name", "version", "status", "change_note", "variables"} <= columns
-    assert not columns & {"template", "text", "body", "content", "prompt_text", "messages"}
+    sql = OpsMigrator(None, LOG).offline_sql().lower()
+    blocks = re.findall(
+        r"create table (?:if not exists )?lighthouse_ops\.(prompt_index|prompt_version_index|experiment_index|index_state) \((.*?)\n\)",
+        sql,
+        flags=re.S,
+    )
+    assert {name for name, _ in blocks} == {"prompt_index", "prompt_version_index", "experiment_index", "index_state"}
+    columns = {name: set(re.findall(r"^\s{4}([a-z_]+) ", body, flags=re.M)) for name, body in blocks}
+    assert {"name", "version", "status", "change_note", "variables"} <= columns["prompt_version_index"]
+    for name, found in columns.items():
+        assert not found & {"template", "text", "body", "content", "prompt_text", "messages"}, name
 
 
 class _FakeMigrator:
