@@ -51,17 +51,49 @@ def test_a_ready_merge_request_passes():
     assert _problems() == []
 
 
+def _run(monkeypatch, tmp_path, title="GL9: a change", body=SUMMARY):
+    """The job as GitLab runs it, with a board on which GL9 is done."""
+    script = _script()
+    (tmp_path / "docs" / "ledger").mkdir(parents=True)
+    (tmp_path / "docs" / "ledger" / "board.md").write_text("| GL9 | what | Lead | done !7 |\n", encoding="utf-8")
+    env = {
+        "CI_MERGE_REQUEST_TITLE": title,
+        "CI_MERGE_REQUEST_DESCRIPTION": body,
+        "CI_MERGE_REQUEST_IID": "7",
+        "CI_MERGE_REQUEST_DIFF_BASE_SHA": "base",
+    }
+    monkeypatch.setattr(script.os, "environ", env)
+    monkeypatch.setattr(script.pr_ready_check, "ROOT", tmp_path)
+    monkeypatch.setattr(script, "changed_files", lambda base: ["docs/x.md"])
+    return script.main()
+
+
+def test_the_job_is_green_for_a_ready_merge_request(monkeypatch, tmp_path):
+    assert _run(monkeypatch, tmp_path) == 0
+
+
 @pytest.mark.parametrize("title", ["Draft: GL9: a change", "[Draft] GL9: a change", "(draft) GL9: a change"])
-def test_a_draft_is_told_by_its_title(title):
-    assert _problems(title=title, body="", status="in review !7") == []
+def test_the_job_is_red_for_a_draft(monkeypatch, tmp_path, capsys, title):
+    # marking it ready starts no pipeline, so a draft's green one would let it merge unchecked
+    assert _run(monkeypatch, tmp_path, title=title) == 1
+    assert "mark it ready, then run the pipeline again" in capsys.readouterr().out
 
 
 def test_the_row_names_the_merge_request_not_a_github_number():
     assert "done !7" in _problems(status="done #7")[0]
 
 
-def test_a_description_cut_before_the_summary_ends_is_refused():
-    assert _problems(body="Checked with `python3 scripts/check_before_pr.py`\n- ru")
+@pytest.mark.parametrize(
+    "body",
+    [
+        "Checked with `python3 scripts/check_before_pr.py`\n- ru",
+        # the red line is what was cut off: two green lines are not the whole summary
+        "Checked with `python3 scripts/check_before_pr.py`\n- ✅ Branch\n- ✅ ruff\n",
+    ],
+)
+def test_a_summary_without_its_end_is_refused(monkeypatch, tmp_path, capsys, body):
+    assert _run(monkeypatch, tmp_path, body=body) == 1
+    assert "no 'Not run:' line" in capsys.readouterr().out
 
 
 def test_labels_are_a_comma_list():
@@ -81,6 +113,15 @@ def test_the_pipeline_keeps_up_with_github():
     jobs = [k for k in ("python", "ui", "pr-ready", "main-from-dev")]
     assert all("rules" in pipeline[j] or "rules" in pipeline[pipeline[j]["extends"]] for j in jobs)
     assert "deploy" not in pipeline
+    # every job ends by itself: the runner is shared, and the project's own limit is an hour
+    named = {name: job for name, job in pipeline.items() if not name.startswith(".") and "script" in job}
+    assert set(named) == set(jobs)
+    assert {name: job.get("timeout") for name, job in named.items()} == {
+        "python": "30 minutes",
+        "ui": "15 minutes",
+        "pr-ready": "5 minutes",
+        "main-from-dev": "5 minutes",
+    }
     # GL-D11: the tests run on the runner for dev into main, never for a merge request into dev
     into = [rule["if"] for rule in pipeline[".code"]["rules"] if "merge_request_event" in rule["if"]]
     assert len(into) == 1 and 'TARGET_BRANCH_NAME == "main"' in into[0]

@@ -17,6 +17,7 @@ default:
 
 python:
   extends: .code
+  timeout: 30 minutes  # measured 11; the runner is shared, so a stuck job is stopped
   resource_group: python  # one at a time: two at once exhaust the runner's memory (measured, GL4)
   image: python:3.12
   services:
@@ -40,6 +41,7 @@ python:
 
 ui:
   extends: .code
+  timeout: 15 minutes  # measured 4
   resource_group: ui
   image: node:22
   cache:
@@ -60,6 +62,7 @@ ui:
 
 pr-ready:
   image: python:3.12
+  timeout: 5 minutes
   variables:
     GIT_DEPTH: "0"
   rules:
@@ -70,6 +73,7 @@ pr-ready:
 
 main-from-dev:
   image: python:3.12-slim
+  timeout: 5 minutes
   variables:
     GIT_STRATEGY: none
   rules:

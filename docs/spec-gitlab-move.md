@@ -158,16 +158,23 @@ the runner; that moves to GL7.
 
 - `python`: ruff, then pytest with a `pgvector` Postgres service (`LIGHTHOUSE_TEST_PG_URL` names the service, not `127.0.0.1`);
 - `ui`: `npm ci`, lint, format, tests, build, generated files unchanged;
-- `pr-ready`: `scripts/pr_ready_check.py` and `scripts/kit_sync_check.py` with GitLab's values. Draft comes from the title, labels are a comma
-  list, `done !<n>` counts as `done #<n>` does. GitLab shortens a long description in its CI variable: the check summary goes to the
+- `pr-ready`: `scripts/pr_ready_check.py` and `scripts/kit_sync_check.py` with GitLab's values. Labels are a comma
+  list, `done !<n>` counts as `done #<n>` does. Draft comes from the title, and the check is **red for a draft**: marking a
+  merge request ready starts no pipeline, so a draft's green one would let it merge unchecked. A check summary without its
+  `Not run:` line is refused. GitLab shortens a long description in its CI variable: the check summary goes to the
   top of the merge request template, or the description is read another way. An edited description does not start a pipeline by itself:
   the message says to run it again;
 - `main` takes merge requests from `dev` only.
 
-No deploy job. Rehearsed on temporary branches in the project (GL-D1), deleted afterwards.
+Every job has a time limit (`python` 30 minutes, `ui` 15, the two small ones 5). No deploy job. Rehearsed on temporary branches in the project (GL-D1), deleted afterwards.
 
 **Tests:** in `tests/`, the check scripts with GitLab's values (draft, shortened description, `!<n>`, labels) and the rules of
 the pipeline.
+
+**Nightly run of `dev` (described, not switched on).** With GL-D11 nothing tests `dev` by itself: a fault shows at the next merge
+into `main`. A scheduled pipeline on `dev`, once a night, would run `python` and `ui` (rule: `$CI_PIPELINE_SOURCE == "schedule"`,
+plus that source in `workflow`; the schedule is set in the project's *Pipeline schedules*). It is switched on only when the team
+that runs the server agrees, or the project has a runner of its own.
 
 **Done when:** the pipeline file is in `dev`, the checks were measured green on the runner with the same number of tests as on
 GitHub, and the tests above pass. The refusals are proven at GL7.
@@ -203,6 +210,10 @@ from GitHub; common errors. `docs/developer-onboarding.md` points to it.
 pauses; `dev` and `main` are pushed; the merge rules are set (on `dev` and `main`, merging for Maintainers and pushing for nobody;
 new people join as Developer; *Pipelines must succeed* and *All threads must be resolved* on); the repository rules about a public repository are
 kept (no people, hosts or IDs), only the sentence that it is public changes; the pipeline is green; the team sets up with the manual.
+
+**Not before:** the runner takes jobs again **and** the team that runs it has agreed to our limit (one `python` and one `ui` job
+at a time, each with a time limit). Until then `pr-ready` cannot run either, and *Pipelines must succeed* would block every
+merge. After the switch, the pipeline rules for `rehearsal/dev` and `measure/` branches are removed.
 
 So that the work goes on without losing context: the ledger, specs, rules and skills move with the history. What Git does not carry is
 moved by hand: the pull request descriptions and review comments are saved to files kept outside this public repository, and the Lead's

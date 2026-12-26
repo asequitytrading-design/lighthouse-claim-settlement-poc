@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """The `pr-ready` job on GitLab (GL4): `pr_ready_check` and `kit_sync_check` with GitLab's merge request values.
 
-A draft is told by the title (`Draft: ...`), labels are a comma list, the board row says `done !<n>` (GL-D4) and
-GitLab cuts a long description short in its variable, so the check summary belongs at the top of it. Editing a
-description starts no pipeline: run the job again. Never shipped.
+A draft is told by the title (`Draft: ...`), labels are a comma list and the board row says `done !<n>` (GL-D4).
+Marking a merge request ready or editing its description starts no pipeline, so a green check must never come from a
+draft: the check is **red for a draft**, and is run again once it is ready. GitLab cuts a long description short in its
+variable, so a check summary without its last line is refused and belongs at the top. Never shipped.
 """
 
 from __future__ import annotations
@@ -46,7 +47,25 @@ def changed_files(base: str) -> list[str]:
     return out.stdout.splitlines()
 
 
+def refusal(env: Mapping[str, str]) -> str | None:
+    """What GitLab refuses and GitHub does not need to."""
+    if DRAFT.match(env.get("CI_MERGE_REQUEST_TITLE", "")):
+        return "this is a draft, so nothing was checked: mark it ready, then run the pipeline again"
+    body = env.get("CI_MERGE_REQUEST_DESCRIPTION", "")
+    start = body.find(pr_ready_check.SUMMARY_START)
+    if start >= 0 and body.find(pr_ready_check.SUMMARY_END, start) < 0:
+        return (
+            f"the check summary has no '{pr_ready_check.SUMMARY_END}' line, so part of it may be missing: paste the whole"
+            " block at the top of the description, then run the pipeline again"
+        )
+    return None
+
+
 def main() -> int:
+    reason = refusal(os.environ)
+    if reason:
+        print(reason)
+        return 1
     os.environ.update(values(os.environ, changed_files(os.environ["CI_MERGE_REQUEST_DIFF_BASE_SHA"])))
     failed = pr_ready_check.main() | kit_sync_check.main()
     if failed:

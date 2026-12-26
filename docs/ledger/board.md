@@ -165,5 +165,5 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 | GL4 | The checks run on GitLab: Python, UI, Postgres, `pr-ready`; measured on the runner; full checks for `main` only (GL-D11), refusals proven at GL7 | Lead | done #292 | `feat/gl4-gitlab-pipeline` | 2026-12-26 | `docs/spec-gitlab-move.md`; after GL1, GL3 | P1 | docs |
 | GL5 | Team skills, rules and templates work with GitLab merge requests | Lead | open | – | 2026-12-26 | `docs/spec-gitlab-move.md`; after GL1, GL3; ADR-064 | P1 | docs |
 | GL6 | Manual for developers to set up from GitLab, tried by one of them | Lead | open | – | 2026-12-26 | `docs/spec-gitlab-move.md`; after GL5 | P1 | docs |
-| GL7 | Switch day: the team pauses, `dev` and `main` are pushed and compared, everybody sets up from GitLab | Lead | open | – | 2026-12-26 | `docs/spec-gitlab-move.md`; after GL3, GL4, GL5, GL6 | P1 | docs |
+| GL7 | Switch day: the team pauses, `dev` and `main` are pushed and compared, everybody sets up from GitLab | Lead | open | – | 2026-12-26 | `docs/spec-gitlab-move.md`; after GL3, GL4, GL5, GL6; waits until the runner takes jobs and its team agreed to our limit | P1 | docs |
 | GL9 | The POC repository is archived | Lead | open | – | 2026-12-26 | `docs/spec-gitlab-move.md`; after GL7, GL8 | P2 | docs |
