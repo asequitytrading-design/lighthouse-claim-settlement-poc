@@ -1,0 +1,353 @@
+"""PF12: the index of prompts, versions and experiments equals MLflow and is right after every change (ADR-063).
+
+Runs against a local Postgres (LIGHTHOUSE_TEST_PG_URL; each test has an operational schema of its own) and the test
+session's real MLflow store (SQLite, ``conftest.py``). Each test names its prompts with a prefix of its own and removes
+them, so the tests do not see each other's.
+"""
+
+import logging
+import os
+import uuid
+from dataclasses import replace
+
+import mlflow
+import pytest
+
+from lighthouse_poc.approval import TAG
+from lighthouse_poc.prompt_index import changes
+from lighthouse_poc.prompt_index.changes import changing, changing_experiment
+from lighthouse_poc.prompt_index.indexer import PromptIndexer
+from lighthouse_poc.prompt_index.postgres import PostgresPromptIndex
+from lighthouse_poc.prompt_index.rows import prompt_summary
+from lighthouse_poc.prompt_registry import MLflowPromptRegistry
+
+URL = os.environ.get("LIGHTHOUSE_TEST_PG_URL")
+pytestmark = pytest.mark.skipif(not URL, reason="LIGHTHOUSE_TEST_PG_URL not set (local Postgres only)")
+LOG = logging.getLogger("test_postgres_prompt_index")
+SECRET = "TEMPLATE-TEXT-THAT-MUST-NEVER-REACH-THE-INDEX"
+
+
+class Kit:
+    def __init__(self, index, indexer, registry, client, prefix, schema, query):
+        self.index, self.indexer, self.registry, self.client = index, indexer, registry, client
+        self.prefix, self.schema, self.query = prefix, schema, query
+        self.created: list[str] = []
+
+    def name(self, tag: str = "p") -> str:
+        name = f"{self.prefix}{tag}"
+        self.created.append(name)
+        return name
+
+    def rows(self, name):
+        return [r for r in self.index.prompts() if r["name"] == name]
+
+
+@pytest.fixture()
+def kit():
+    from lighthouse_poc.config import OpsStoreConfig, load_profile
+    from lighthouse_poc.platform import ops_sql
+    from lighthouse_poc.platform.ops_store import OpsMigrator, OpsStore
+
+    schema, prefix = f"t_pi_{uuid.uuid4().hex[:8]}", f"pf12t_{uuid.uuid4().hex[:6]}_"
+    config = OpsStoreConfig(kind="postgres", url=URL, schema=schema)
+    store = OpsStore(config)
+    OpsMigrator(store, LOG).upgrade(queue=False)
+    profile = replace(load_profile("local-postgres"), ops_store=config)
+    query, execute = ops_sql.ops_sql(profile, LOG, "prompt_index", store)
+    index = PostgresPromptIndex(query, execute, schema)
+    registry, client = MLflowPromptRegistry(LOG), mlflow.MlflowClient()
+    indexer = PromptIndexer(registry, client, index, LOG, prompt_filter=f"name LIKE '{prefix}%'")
+    made = Kit(index, indexer, registry, client, prefix, schema, query)
+    changes.install(indexer)
+    yield made
+    changes.install(None)
+    for name in made.created:
+        try:
+            for version in client.search_prompt_versions(name):
+                try:
+                    client.delete_prompt_version(name, str(version.version))
+                except Exception:  # an alias keeps a version: remove the aliases first
+                    for alias in list(getattr(version, "aliases", None) or []):
+                        client.delete_prompt_alias(name, alias)
+                    client.delete_prompt_version(name, str(version.version))
+            client.delete_prompt(name)
+        except Exception:
+            pass
+    for e in client.search_experiments(filter_string=f"name LIKE '{prefix}%'"):
+        client.delete_experiment(e.experiment_id)
+    for engines in ops_sql._engines.pop("prompt_index", (None, None, None))[1:]:
+        if engines is not None:
+            engines.dispose()
+    from sqlalchemy import create_engine, text
+
+    from lighthouse_poc.platform.ops_store import sqlalchemy_url
+
+    engine = create_engine(sqlalchemy_url(URL))
+    with engine.begin() as connection:
+        connection.execute(text(f"DROP SCHEMA IF EXISTS {schema} CASCADE"))
+    engine.dispose()
+
+
+def test_every_kind_of_change_shows_in_the_index_at_once(kit):
+    name = kit.name()
+    kit.registry.register(name, f"hello {{{{x}}}} {SECRET}", "first")
+    row = kit.rows(name)[0]
+    assert (row["versions"], row["latest_version"], row["published_version"]) == (1, "1", None)
+    assert kit.index.marks() == {}  # the mark is cleared once the change is read back
+
+    kit.registry.register(name, "hello {{x}} {{y}}", "second", tags={"lighthouse_registered_by": "someone"})
+    assert kit.rows(name)[0]["versions"] == 2 and kit.rows(name)[0]["latest_version"] == "2"
+
+    with changing(name):
+        kit.client.set_prompt_alias(name, "champion", 2)
+    assert kit.rows(name)[0]["published_version"] == "2"
+    assert [v["status"] for v in kit.index.prompt_versions(name)] == ["published", "pending review"]
+
+    with changing(name):
+        kit.client.set_prompt_version_tag(name, "1", f"{TAG}decision", "approved")
+    assert [v["status"] for v in kit.index.prompt_versions(name)] == ["published", "approved"]
+    assert kit.rows(name)[0]["approved_versions"] == ["2", "1"]
+
+    kit.registry.set_prompt_tag(name, "team", "claims")
+    assert kit.rows(name)[0]["tags"]["team"] == "claims"
+
+    kit.registry.delete_alias(name, "champion")
+    assert kit.rows(name)[0]["published_version"] is None and kit.index.prompt_versions(name)[0]["aliases"] == []
+
+    kit.registry.delete_version(name, "2")
+    assert kit.rows(name)[0]["versions"] == 1 and [v["version"] for v in kit.index.prompt_versions(name)] == ["1"]
+
+    kit.registry.delete_version(name, "1")
+    kit.registry.delete_prompt(name)
+    assert kit.rows(name) == [] and kit.index.prompt_versions(name) == [] and kit.index.marks() == {}
+
+
+def test_a_retired_prompt_shows_as_retired_with_who_and_when(kit):
+    from lighthouse_poc.config import load_profile
+    from lighthouse_poc.prompt_service import PromptRegistryService
+
+    name = kit.name()
+    kit.registry.register(name, "text {{a}}", "only")
+    service = PromptRegistryService(load_profile("local"), LOG, registry=kit.registry, client=kit.client)
+    service._mark_retired(name, ["1"], "a-person")
+    row = kit.rows(name)[0]
+    assert row["retired"] is True and row["retired_info"]["by"] == "a-person"
+
+
+def test_experiments_follow_a_change_made_here_and_leave_only_after_a_complete_listing(kit):
+    with changing_experiment():
+        experiment_id = kit.client.create_experiment(f"{kit.prefix}exp")
+    assert [e["name"] for e in kit.index.experiments() if e["name"].startswith(kit.prefix)] == [f"{kit.prefix}exp"]
+    with changing_experiment(experiment_id):
+        kit.client.rename_experiment(experiment_id, f"{kit.prefix}renamed")
+    assert [e["name"] for e in kit.index.experiments() if e["name"].startswith(kit.prefix)] == [f"{kit.prefix}renamed"]
+    kit.client.delete_experiment(experiment_id)  # directly in MLflow: the index keeps it until a complete check
+    assert any(e["name"] == f"{kit.prefix}renamed" for e in kit.index.experiments())
+    assert kit.indexer.check_experiments().result == "ok"
+    assert not any(e["name"] == f"{kit.prefix}renamed" for e in kit.index.experiments())
+
+
+def test_mlflow_down_during_a_check_changes_nothing_and_says_so(kit):
+    name = kit.name()
+    kit.registry.register(name, "a {{b}}", "first")
+    before = (kit.rows(name), kit.index.prompt_versions(name))
+
+    class Down:
+        def search_prompts(self, **kwargs):
+            raise ConnectionError("MLflow is down")
+
+        get_prompt = search_prompts
+
+    down = PromptIndexer(kit.registry, Down(), kit.index, LOG)
+    report = down.check()
+    assert (report.result, report.error_type, report.removed) == ("failed", "ConnectionError", 0)
+    assert (kit.rows(name), kit.index.prompt_versions(name)) == before  # nothing was emptied
+    state = kit.index.state()["checks"]["prompts"]
+    assert state["result"] == "failed" and state["error_type"] == "ConnectionError" and "MLflow" not in str(state)
+
+
+def test_a_failure_between_the_write_and_the_reading_leaves_the_mark_and_the_check_repairs_it(kit, monkeypatch):
+    name = kit.name()
+    kit.registry.register(name, "a {{b}}", "first")
+    broken = {"on": True}
+    real = kit.indexer.snapshot
+
+    def snapshot(prompt):
+        if broken["on"]:
+            raise TimeoutError("the read failed")
+        return real(prompt)
+
+    monkeypatch.setattr(kit.indexer, "snapshot", snapshot)
+    kit.registry.register(name, "a {{b}} {{c}}", "second")  # MLflow has v2; the read back fails
+    assert (
+        kit.index.marks().keys() == {name} and kit.rows(name)[0]["versions"] == 1
+    )  # the page is stale, the mark says so
+    broken["on"] = False
+    report = kit.indexer.check()
+    assert report.result in ("ok", "partial") and kit.index.marks() == {}
+    assert kit.rows(name)[0]["versions"] == 2
+
+
+def test_two_changes_at_once_end_with_the_newer_read(kit):
+    name = kit.name()
+    kit.registry.register(name, "a {{b}}", "first")
+    old_reader = kit.index.now()  # a slow reader starts here and has read version 1 only
+    old = kit.indexer.snapshot(name)
+    kit.registry.register(name, "a {{b}} {{c}}", "second")
+    assert kit.rows(name)[0]["versions"] == 2
+    kit.index.replace_prompt(old, old_reader)  # it finishes last, but its read started first
+    assert kit.rows(name)[0]["versions"] == 2 and [v["version"] for v in kit.index.prompt_versions(name)] == ["2", "1"]
+
+
+def test_a_mark_is_cleared_only_by_a_read_that_started_after_it(kit):
+    name = kit.name()
+    kit.registry.register(name, "a {{b}}", "first")
+    early = kit.index.now()
+    kit.index.mark(name)
+    kit.index.clear_mark(name, early)  # a read that began before the mark
+    assert name in kit.index.marks()
+    kit.index.clear_mark(name, kit.index.now())
+    assert kit.index.marks() == {}
+
+
+def test_a_prompt_deleted_in_mlflow_leaves_only_after_a_complete_listing(kit):
+    name, kept = kit.name("a"), kit.name("b")
+    kit.registry.register(name, "a {{x}}", "one")
+    kit.registry.register(kept, "b {{x}}", "one")
+    kit.client.delete_prompt_version(name, "1")  # directly in MLflow, not through Nebula
+    kit.client.delete_prompt(name)
+    assert kit.rows(name)  # the index does not know yet
+
+    class Half:
+        """A listing that stops half way with an error."""
+
+        def search_prompts(self, **kwargs):
+            raise TimeoutError("page 2 failed")
+
+    assert PromptIndexer(kit.registry, Half(), kit.index, LOG).check().result == "failed"
+    assert kit.rows(name) and kit.rows(kept)  # nothing left the index
+    complete = kit.indexer.check()
+    assert complete.removed == 1 and kit.rows(name) == [] and kit.rows(kept)
+
+
+def test_a_check_reads_marked_and_never_read_prompts_first_a_few_per_round_until_it_is_complete(kit):
+    names = [kit.name(str(i)) for i in range(5)]
+    for n in names:  # made directly in MLflow, not through Nebula: the index has never read them
+        mlflow.genai.register_prompt(name=n, template="t {{a}}", commit_message="c")
+    small = PromptIndexer(
+        kit.registry,
+        kit.client,
+        kit.index,
+        LOG,
+        prompt_filter=f"name LIKE '{kit.prefix}%'",
+        stale_seconds=3600,
+        per_round=2,
+    )
+    rounds = [small.check() for _ in range(3)]
+    assert [(r.result, r.read, r.due) for r in rounds] == [("partial", 2, 3), ("partial", 2, 1), ("ok", 1, 0)]
+    assert {r["name"] for r in kit.index.prompts()} >= set(names)
+    assert kit.index.state()["checks"]["prompts"]["result"] == "ok"
+    assert small.check().read == 0  # complete and fresh: nothing is read again
+    kit.index.mark(names[4])
+    again = small.check()
+    assert again.read == 1 and kit.index.marks() == {}  # a marked prompt is read at once, whatever its age
+
+
+def test_index_and_direct_reading_give_the_same_rows(kit):
+    from lighthouse_poc.config import load_profile
+    from lighthouse_poc.prompt_service import PromptRegistryService
+
+    a, b = kit.name("a"), kit.name("b")
+    for name in (a, b):
+        kit.registry.register(name, f"one {{{{x}}}} {SECRET}", "first", tags={"lighthouse_registered_by": "a-person"})
+        kit.registry.register(name, "two {{x}} {{y}}", "second")
+    with changing(a):
+        kit.client.set_prompt_alias(a, "champion", 1)
+        kit.client.set_prompt_version_tag(a, "2", f"{TAG}decision", "rejected")
+    service = PromptRegistryService(load_profile("local"), LOG, registry=kit.registry, client=kit.client)
+    for name in (a, b):
+        direct = service.versions(name)
+        indexed = kit.index.prompt_versions(name)
+        assert [v["version"] for v in indexed] == [v["version"] for v in direct]
+        for d, i in zip(direct, indexed):
+            assert (
+                i["status"],
+                i["aliases"],
+                i["variables"],
+                i["is_chat"],
+                i["change_note"],
+                i["review"],
+                i["retired"],
+            ) == (
+                d["status"],
+                d["aliases"],
+                d["variables"],
+                d["is_chat"],
+                d["commit_message"],
+                d["review"],
+                d["retired"],
+            )
+            assert i["tags"] == d["tags"] and i["created_ms"] == d["created_ms"]
+        summary = prompt_summary(name, direct)
+        row = kit.rows(name)[0]
+        for key in (
+            "short_name",
+            "versions",
+            "latest_version",
+            "published_version",
+            "approved_versions",
+            "pending_versions",
+            "retired",
+            "retired_info",
+            "created_by",
+            "updated_ms",
+        ):
+            assert row[key] == summary[key], key
+
+
+def test_no_prompt_text_reaches_any_column(kit):
+    name = kit.name()
+    kit.registry.register(name, f"say {{{{x}}}} {SECRET}", "first")
+    kit.registry.register(name, f"again {SECRET}", "second")
+    with changing(name):
+        kit.client.set_prompt_alias(name, "champion", 1)
+    for table in ("prompt_index", "prompt_version_index", "experiment_index", "index_state"):
+        dump = " ".join(r["row"] for r in kit.query(f"SELECT row_to_json(t)::text AS row FROM {kit.schema}.{table} t"))
+        assert SECRET not in dump, table
+    assert kit.index.prompt_versions(name)[1]["variables"] == [
+        "x"
+    ]  # the names of the variables are there, not the text
+
+
+def test_a_change_still_succeeds_when_the_index_cannot_be_written(kit, monkeypatch):
+    name = kit.name()
+    kit.registry.register(name, "a {{b}}", "first")
+
+    def down(*args, **kwargs):
+        raise ConnectionError("the operational store is down")
+
+    monkeypatch.setattr(kit.index, "mark", down)
+    monkeypatch.setattr(kit.index, "replace_prompt", down)
+    kit.registry.register(name, "a {{b}} {{c}}", "second")  # no error, MLflow has it
+    assert len(list(kit.client.search_prompt_versions(name))) == 2
+        list(kit.client.search_prompt_versions(name))
+    ) == 2
+    assert kit.rows(name)[0]["versions"] == 1  # the index is behind until the next check
+
+
+def test_without_an_operational_store_the_helpers_do_nothing_and_pages_read_mlflow():
+    from lighthouse_poc.config import load_profile
+    from lighthouse_poc.prompt_index.runtime import build_indexer, build_index
+
+    profile = load_profile("local")
+    assert (
+        profile.ops_store.kind == "none"
+        and build_indexer(profile, LOG) is None
+        and not build_index(profile, LOG).enabled
+    )
+    ran = []
+    with changing("anything"):
+        ran.append(True)
+    with changing_experiment():
+        ran.append(True)
+    assert ran == [True, True]
