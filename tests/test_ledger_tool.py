@@ -234,3 +234,13 @@ def test_a_role_lists_only_its_own_rows(tmp_path):
         for role in ("TL", "DevOpsTL", "DevOps", "FSDTL", "FSD")
     }
     assert shown == {"TL": ["X-1"], "DevOpsTL": ["X-2"], "DevOps": ["X-3", "X-4"], "FSDTL": ["X-5"], "FSD": ["X-6"]}
+
+
+def test_a_gitlab_number_counts_like_a_github_one(tmp_path):
+    """GL-D4: `done !12` closes a row and `in review !13` does not (GitLab merge requests)."""
+    tool = _tool(
+        tmp_path,
+        [_row("X-1", "Lead", "done !12", "2026-12-26"), _row("X-2", "Lead", "in review !13", "2026-12-26")],
+    )
+    out = tool.status("Lead")
+    assert "X-2" in out and "| X-1 |" not in out

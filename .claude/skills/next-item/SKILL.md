@@ -5,6 +5,8 @@ description: Pick up the next board item for the developer's role from docs/ledg
 
 # Pick up the next item
 
+The operations in **bold** are commands of GitHub or GitLab: `.claude/skills/host.md`.
+
 Follow `docs/rules/team-workflow.md` (imported by `CLAUDE.md`). The Work board (`docs/ledger/board.md`) on `dev` decides what may be worked on; `docs/ledger/README.md` says how to read and update it.
 
 ## Steps
@@ -15,7 +17,7 @@ Follow `docs/rules/team-workflow.md` (imported by `CLAUDE.md`). The Work board (
    *Not ready*, show its failed lines and stop. One exception: the operational store reported at a revision `dev`
    does not have yet, applied from the developer's own open branch, is expected; never downgrade it, and do not
    rebuild the UI under an app that is running from that branch.
-3. **Is something already running?** List open pull requests: `gh pr list --base dev`. If one is the
+3. **Is something already running?** List open pull requests (**list-open**). If one is the
    developer's own and not merged, say so and suggest finishing it first (`/ready-for-review`) instead of
    starting another. One item at a time per person unless the Lead said otherwise. While it waits for review,
    prefer an item that does not build on what it adds (another area, docs); an item that would use its new parts
@@ -39,8 +41,8 @@ Follow `docs/rules/team-workflow.md` (imported by `CLAUDE.md`). The Work board (
    `docs/` for docs only). Never reuse a personal or long-lived branch.
 7. **Draft pull request with the board row.** On the branch, change only the item's row: *Status*
    `in review #PR`, *Branch* the branch name, *Updated* today. Commit `<item>: start`, push, then
-   `gh pr create --draft --base dev --title "<item>: <what will change>"` with the body from
-   `.github/pull_request_template.md` (Item and Owner filled in). Replace `#PR` in the row with the number,
+   **create-draft** with the title `<item>: <what will change>` and the body from
+   `.github/pull_request_template.md` (GitLab: `.gitlab/merge_request_templates/Default.md`) (Item and Owner filled in). Replace `#PR` in the row with the number (`#<n>`, on GitLab `!<n>`),
    commit `Board: <item> in review #<n>`, push. Now the team sees the item is taken.
 8. **Hand over.** Show: the branch, the draft pull request link, the spec section in short (what to build, the
    decisions, the shared numbers), and the next step: `/build-item`.

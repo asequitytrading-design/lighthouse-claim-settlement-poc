@@ -1,5 +1,8 @@
 # Developer onboarding: set up your laptop (macOS and Windows)
 
+**After the repository has moved to GitLab**, clone from there and follow [gitlab-setup.md](gitlab-setup.md) for access,
+key and merge requests; the rest of this page stays the same.
+
 Start here. This page takes a new developer from a clean laptop to a working setup, in three
 tracks. Do them in order; stop after the track you need.
 
