@@ -69,7 +69,7 @@ right thing without asking.
 11. **Read it as the developer.** For the first item of each owner, follow only the row and what it points to. Is
     everything there: decisions, tables, routes, permissions, tests, *Done when*? Fix what you had to remember from the
     conversation.
-12. **Pull request** into `dev`, `<item>: plan <topic>`, as a draft, with the planning item's own row (`done #<pr>`). Run
+12. **Pull request** (GitHub or GitLab: `.claude/skills/host.md`) into `dev`, `<item>: plan <topic>`, as a draft, with the planning item's own row (`done #<pr>`). Run
     `python3 scripts/check_before_pr.py`. The description lists the decisions and the **assumed** points. Mark it ready
     when the person says so. The Lead merges; ask before each use of the admin bypass.
 

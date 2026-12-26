@@ -27,6 +27,8 @@ Do not read the archive or old log entries unless you need something from them: 
   role's row. A shared number (ADR, revision, coupling map) is claimed in your row's *Notes* and the *Next free*
   line moves on.
 - **Statuses:** `open`, `claimed`, `in review #<pr>`, `done #<pr>`, `blocked: <reason>`, `dropped: <reason>`.
+  `#<n>` is a GitHub pull request, `!<n>` a GitLab merge request (GitLab counts from 1 again, so the two are
+  different changes; old rows keep their `#`).
 - **Priority** (set by the Lead): `P0` now, `P1` next, `P2` later; `–` on closed rows. Pick the
   highest ready priority first; `ledger.py status` lists rows in that order.
 - **Area** (last column, Q12): the module(s) the item touches, `core`, `api`, `worker`, `web` or `docs`, a comma

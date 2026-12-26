@@ -31,7 +31,7 @@ steps in `docs/developer-onboarding.md`. Reused as they are: `scripts/check_befo
 | GL-D6 | **A review is a rule of the team, not of the server.** Only the Lead merges into `dev` and `main`, nobody pushes to them, and a merge waits for a green pipeline and for every thread to be resolved. An Owner can still press *Merge*, so the owners agree not to. | GL1: the free edition cannot require approvals or a code owner, and everyone who is Maintainer or Owner can merge. |
 | GL-D7 | **One repository: zips are given out from the GitLab project's package registry** with a token that reads packages only, has an end date and can be withdrawn. No separate repository. | Simple, no account is needed, and the token does not open the code. The receiver's browser reaches the server (seen on 2026-12-26); the download itself is proven in GL2. |
 | GL-D8 | **Only if the receiver's network blocks that download:** the zip encrypted with OpenSSL (AES-256) in a public place, the password sent another way. | Opening such a file works on the receiver's machine (tried on 2026-12-26). A plain zip in public would give the source to everyone. |
-| GL-D9 | **The POC repository becomes private as soon as the receiver has a real release the new way (GL8), and is archived after the switch (GL9).** | Closing it does not have to wait for the switch. Copies taken before cannot be called back. |
+| GL-D9 | **The POC repository becomes private once the switch is verified (GL7, GL8), and is archived after that (GL9).** Changed by the Lead on 2026-12-26: the receiver needs nothing from it now, so it no longer waits for a first real release. | Closing it does not have to wait longer. Copies taken before cannot be called back. |
 | GL-D11 | **The full checks run on the runner for `dev` into `main` only** (Lead, 2026-12-26). A merge request into `dev` is tested by its author and again on a teammate's machine; in GitLab it gets `pr-ready` only, which runs no tests. | The shared runner is small (1 CPU, 3 GB): the tests take 11 minutes there, and several runs at once overloaded it. Waiting for it would delay every change. |
 
 ## Rules for every item
@@ -56,7 +56,7 @@ Sizes: S up to 1 developer day, M 2-3 developer days. *After* names every prereq
 | GL5 | Team skills and rules for GitLab | Lead | M | GL1, GL3 |
 | GL6 | Manual for developers, tried by one of them | Lead | S | GL5 |
 | GL7 | Switch day | Lead | S | GL3, GL4, GL5, GL6 |
-| GL8 | The POC repository becomes private | Lead | S | GL2 |
+| GL8 | The POC repository becomes private | Lead | S | GL2, GL7 |
 | GL9 | The POC repository is archived | Lead | S | GL7, GL8 |
 
 **Way back:** GitHub is complete until GL7 is proven. If switch day fails, the team goes on there and the GitLab project is emptied.
@@ -97,8 +97,8 @@ the token is as short-lived as the release needs. The release rules in `docs/rul
 **Tests:** the token opens the package and is refused for the code (`git clone`, repository files) and for uploading; a withdrawn token
 is refused; the receiver downloads the test zip on their own machine and the SHA-256 is the same.
 
-**Done when:** the receiver has downloaded a test zip without an account. If their network blocks it, GL-D8 is built here instead. The
-first real release is a condition of GL8.
+**Done when:** the receiver has downloaded a test zip without an account. If their network blocks it, GL-D8 is built here instead. A
+real release is given out only on the Lead's go-ahead.
 
 **Result (2026-12-26):** built and proven with a harmless test zip. The receiver downloaded it on their own machine with no account
 and the SHA-256 was the same. The token downloaded the package and was refused for Git access, repository files and uploading; after it
@@ -191,7 +191,8 @@ teammate's approval and an all-green check summary for the last commit. Merge re
 draft, ready, review with changes requested, fix, merge, clean up; a merge without a teammate's approval, or without an all-green
 summary for the last commit, is refused by the skill.
 
-**Done when:** that round trip works with the skills on GitLab, and the skills still work on GitHub.
+**Done when:** the tests above pass and the skills still work on GitHub. The round trip on GitLab is tried right after the switch,
+on the first real items (GL7): the project has no code before it.
 
 ### GL6: manual for developers
 
@@ -202,18 +203,20 @@ from GitHub; common errors. `docs/developer-onboarding.md` points to it.
 
 **Tests:** one developer follows it on their own machine against a temporary branch (GL-D1), without help; what they had to ask is added.
 
-**Done when:** that developer has the app running and a merge request open.
+**Done when:** the manual is in `dev`. It is tried by the first developer to set up after the switch (GL7), who has the app running
+and a merge request open without help; what they had to ask is added.
 
 ### GL7: switch day
 
 **Builds:** the switch, in this order: announce the day; open pull requests are merged, or their branches are named to be moved; the team
 pauses; `dev` and `main` are pushed; the merge rules are set (on `dev` and `main`, merging for Maintainers and pushing for nobody;
-new people join as Developer; *Pipelines must succeed* and *All threads must be resolved* on); the repository rules about a public repository are
-kept (no people, hosts or IDs), only the sentence that it is public changes; the pipeline is green; the team sets up with the manual.
+new people join as Developer; *All threads must be resolved* on, *Pipelines must succeed* as soon as the runner works); the repository rules about a public repository are
+kept (no people, hosts or IDs), only the sentence that it is public changes; the pipeline is green once the runner works; the team sets up with the manual.
 
-**Not before:** the runner takes jobs again **and** the team that runs it has agreed to our limit (one `python` and one `ui` job
-at a time, each with a time limit). Until then `pr-ready` cannot run either, and *Pipelines must succeed* would block every
-merge. After the switch, the pipeline rules for `rehearsal/dev` and `measure/` branches are removed.
+**The runner (Lead, 2026-12-26):** the switch does not wait for it; pushing `dev` and `main` starts no pipeline. *Pipelines must
+succeed* stays off until the runner takes jobs again **and** the team that runs it has agreed to our limit (one `python` and one
+`ui` job at a time, each with a time limit). Until then a merge request rests on the check summary of its author and of the
+reviewer's own run; the pipeline refusals, and the first merge into `main`, wait. After the switch, the pipeline rules for `rehearsal/dev` and `measure/` branches are removed.
 
 So that the work goes on without losing context: the ledger, specs, rules and skills move with the history. What Git does not carry is
 moved by hand: the pull request descriptions and review comments are saved to files kept outside this public repository, and the Lead's
@@ -228,15 +231,14 @@ board row into `dev` is red; `python3 scripts/setup_local.py --check` in a fresh
 
 ### GL8: the POC repository becomes private
 
-**Builds:** nothing in code. It waits for the Lead's go-ahead. Before: the receiver has downloaded a real release the new way (given out only on the Lead's go-ahead), the
-team members are collaborators, and the receiver of the zips no longer needs the repository. Then the
-visibility changes. On GitHub's free plan a private repository may lose the enforced branch rules and has limited CI minutes:
-until GL7 the team keeps the rules by agreement, and the Lead checks both on the day.
+**Builds:** nothing in code. It waits for the Lead's go-ahead. Before: the switch is verified (GL7: both sides hold the same
+commits), the team members can reach the code on GitLab, and the receiver of the zips needs nothing from this repository (the
+Lead confirmed that for now on 2026-12-26). Then the visibility changes. On GitHub's free plan a private repository may lose the
+enforced branch rules and has limited CI minutes; after the switch nobody pushes to it.
 
-**Tests:** without signing in, the repository, an old zip in it and a raw file are not found; a team member can still push; a zip still
-downloads the new way; CI still runs.
+**Tests:** without signing in, the repository, an old zip in it and a raw file are not found; a team member can still read it; a zip still downloads the new way.
 
-**Done when:** all four hold.
+**Done when:** all three hold.
 
 ### GL9: the POC repository is archived
 
