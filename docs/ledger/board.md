@@ -8,7 +8,7 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 (`python3 scripts/ledger.py archive`, `python3 scripts/ledger.py find <item>`). Phase 2-3 items of
 `docs/spec-workspace-v2.md` (B4-B9, B7a, D1, E1) were dropped with S1, S2, B1, B2, B10 on 2026-12-20 (X-60).
 
-**Next free:** ADR-064, revision 0052, ops revision ops_0009, coupling map 1.50.0 (claim them in the item's *Notes*).
+**Next free:** ADR-065, revision 0052, ops revision ops_0009, coupling map 1.50.0 (claim them in the item's *Notes*).
 
 | Item | What | Owner | Status | Branch | Updated | Notes | Priority | Area |
 |---|---|---|---|---|---|---|---|---|
@@ -145,7 +145,7 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 | X-143 | Plan: names at sign-in, performance harness, listing pages read from Postgres | Lead | done #283 | `docs/x-143-plan-listing-pages` | 2026-12-25 | `docs/spec-performance.md` (part B), `docs/spec-sign-in.md`; docs only | P0 | docs |
 | X-141 | A person's name entered in Nebula is no longer replaced by the e-mail address at sign-in | SDE3 | open | – | 2026-12-25 | `docs/spec-sign-in.md` (SI-D13); found on the client's workspace | P0 | core, web |
 | PF10 | The server says where a request's time went: outside calls in `Server-Timing`, and step by step for a limited time | TL | open | – | 2026-12-25 | `docs/spec-performance.md` (part B) | P0 | core, api |
-| PF11 | Performance harness: one command measures the pages and writes a report with causes, to send as a screenshot or by e-mail; Copilot skill | DevOps | open | – | 2026-12-25 | `docs/spec-performance.md` (part B); after PF10 | P0 | docs |
+| PF11 | Performance harness: one command measures the pages and writes a report with causes, to send as a screenshot or by e-mail; Copilot skill | Lead | open | – | 2026-12-26 | `docs/spec-performance.md` (part B); after PF10 | P0 | docs |
 | X-142 | Upgrade step and Doctor warning when jobs run only in memory; a job that runs during a restart is checked | DevOps | open | – | 2026-12-25 | `docs/spec-performance.md` (part B) | P1 | core, worker, docs |
 | PF12 | Index of prompts, their versions and experiments in Postgres, kept right at every write and by a regular check; MLflow stays the source | TL | done #285 | `feat/pf12-prompt-index` | 2026-12-26 | `docs/spec-performance.md` (part B); after PF8; ADR-063; ops revision ops_0005; coupling map 1.46.0 | P0 | core, worker |
 | PF14 | Ownership, sharing and use cases move from the warehouse to Postgres; the setting and the command every move uses | TL | open | – | 2026-12-25 | `docs/spec-performance.md` (part B); after PF8, PF12; ops revision ops_0006; coupling map 1.47.0 | P0 | core, api |
@@ -155,3 +155,15 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 | PF15 | Use cases, Golden Datasets, Scorers and Create prompt load only what they show | SDE3 | open | – | 2026-12-25 | `docs/spec-performance.md` (part B); after PF13, PF16 | P1 | api, web |
 | PF18 | The *after* report on the client's workspace, compared with PF9 | Lead | open | – | 2026-12-25 | `docs/spec-performance.md` (part B); after PF9, PF15, PF17 | P1 | docs |
 | X-144 | The council's warning before rejecting or withdrawing names the defaults and the knowledge index too, and *Edit model* keeps the embeddings model usable while the index uses it | SDE3 | open | – | 2026-12-26 | Reviews of #279 and #275; what to build is in the log entry *X-144 planned*; `api/model_council.py`, `api/models_admin.py`; after MM11, X-124 | P1 | core, api, web |
+| X-145 | Plan: the repository moves to a private GitLab project | Lead | done #287 | `docs/x-145-plan-gitlab-move` | 2026-12-26 | `docs/spec-gitlab-move.md`; ledger and spec only | – | docs |
+| GL1 | Access to GitLab from the Lead's machine; what the server offers (edition, runners, package registry), and the questions for the team that runs it | Lead | done #288 | `docs/gl1-gitlab-access` | 2026-12-26 | `docs/spec-gitlab-move.md` | P0 | docs |
+| GL2 | A hand-over zip can be downloaded from the GitLab project without an account, with a token that opens packages only | Lead | done #289 | `docs/gl2-package-download` | 2026-12-26 | `docs/spec-gitlab-move.md`; after GL1 | P0 | docs |
+| GL8 | The POC repository becomes private | Lead | blocked: waits for the first real release and the Lead's go-ahead | – | 2026-12-26 | `docs/spec-gitlab-move.md`; after GL2, and after the first real release is downloaded the new way | P0 | docs |
+| GL3 | The full history checked for secrets, client data and people | Lead | done #290 | `docs/gl3-history-scan` | 2026-12-26 | `docs/spec-gitlab-move.md` | P0 | docs |
+| X-146 | The seed pack's approval records hold a role, not a person's name | Lead | open | – | 2026-12-26 | Found in GL3; `platform/seed_pack.py` `PERSON_FIELDS` and `seed/demo` (generated: ask before an export from Databricks) | P2 | core |
+| X-147 | The licence file and the licence section of the README are removed before the move | Lead | done #291 | `docs/x-147-remove-licence` | 2026-12-26 | Review of #290; `docs/spec-gitlab-move.md` (GL-D2, GL7) | P0 | docs |
+| GL4 | The checks run on GitLab: Python, UI, Postgres, `pr-ready`; measured on the runner first, rehearsed on a temporary branch | Lead | open | – | 2026-12-26 | `docs/spec-gitlab-move.md`; after GL1, GL3 | P1 | docs |
+| GL5 | Team skills, rules and templates work with GitLab merge requests | Lead | open | – | 2026-12-26 | `docs/spec-gitlab-move.md`; after GL1, GL3; ADR-064 | P1 | docs |
+| GL6 | Manual for developers to set up from GitLab, tried by one of them | Lead | open | – | 2026-12-26 | `docs/spec-gitlab-move.md`; after GL5 | P1 | docs |
+| GL7 | Switch day: the team pauses, `dev` and `main` are pushed and compared, everybody sets up from GitLab | Lead | open | – | 2026-12-26 | `docs/spec-gitlab-move.md`; after GL3, GL4, GL5, GL6 | P1 | docs |
+| GL9 | The POC repository is archived | Lead | open | – | 2026-12-26 | `docs/spec-gitlab-move.md`; after GL7, GL8 | P2 | docs |

@@ -111,7 +111,3 @@ Databricks Free Edition is personal, non-commercial, serverless-only and quota-l
 approval before it can be merged (see `.github/CODEOWNERS`). Fork the repo, run `python -m pytest`, and open
 a pull request against `main`. Use synthetic data only: never commit real claim data, client information,
 credentials or a filled-in `.env`.
-
-## License
-
-[MIT](LICENSE).
