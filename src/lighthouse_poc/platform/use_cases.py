@@ -23,6 +23,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Iterable, Protocol
 
 from ..access.model import DEFAULT_ORG_ID
+from ..prompt_index.changes import changing_experiment
 from ..exceptions import LighthouseError
 from .scd2 import new_row, retire_values
 
@@ -83,12 +84,14 @@ class MlflowExperiments:
     def create(self, name: str, tags: dict[str, str]) -> str:
         import mlflow
 
-        return str(mlflow.MlflowClient().create_experiment(name, tags=tags))
+        with changing_experiment():
+            return str(mlflow.MlflowClient().create_experiment(name, tags=tags))
 
     def rename(self, experiment_id: str, name: str) -> None:
         import mlflow
 
-        mlflow.MlflowClient().rename_experiment(experiment_id, name)
+        with changing_experiment(experiment_id):
+            mlflow.MlflowClient().rename_experiment(experiment_id, name)
 
 
 @dataclass(frozen=True)

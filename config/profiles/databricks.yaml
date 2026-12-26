@@ -110,6 +110,12 @@ ops_store:
 access:
   store: ${LIGHTHOUSE_ACCESS_STORE:-platform}
 
+# Index of prompts, their versions and experiments in the operational store (PF12, ADR-063): kept right at every change made
+# in Nebula and checked against MLflow every check_seconds by the worker (0: no schedule). Off without an operational store.
+prompt_index:
+  enabled: ${LIGHTHOUSE_PROMPT_INDEX:-true}
+  check_seconds: ${LIGHTHOUSE_PROMPT_INDEX_CHECK_SECONDS:-300}
+
 # Background-job worker (Q3, QD-8): embedded in the app (Free Edition: the only choice); service when the optional
 # continuous job resources/optional/worker.yml runs it (an enterprise workspace).
 worker:

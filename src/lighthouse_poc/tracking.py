@@ -36,27 +36,26 @@ def default_table_prefix(experiment: str) -> str:
 
 
 def activate_experiment(profile: Profile, logger: logging.Logger, name: str | None = None) -> tuple[Any, TraceStorage]:
-    import mlflow
-
     from .config import require
+    from .prompt_index.changes import ensure_experiment
 
     name = name or require(profile.experiment, "mlflow.experiment")
     storage = getattr(profile, "trace_storage", None)
     if not storage or not str(profile.tracking_uri or "").startswith("databricks"):
-        return mlflow.set_experiment(name), TraceStorage("mlflow experiment", False)
+        return ensure_experiment(name), TraceStorage("mlflow experiment", False)
     from mlflow.entities.trace_location import UnityCatalog
 
     prefix = storage.table_prefix or default_table_prefix(name)
     target = f"{storage.catalog}.{storage.schema}.{prefix}_*"
     try:
-        experiment = mlflow.set_experiment(
+        experiment = ensure_experiment(
             name,
             trace_location=UnityCatalog(catalog_name=storage.catalog, schema_name=storage.schema, table_prefix=prefix),
         )
     except Exception as exc:  # not offered here, or linked elsewhere: keep running
         detail = f"{type(exc).__name__}: {str(exc).strip().splitlines()[0][:240]}"
         logger.warning("trace_storage_fallback", extra={"experiment": name, "target": target, "detail": detail})
-        return mlflow.set_experiment(name), TraceStorage("mlflow experiment", False, detail)
+        return ensure_experiment(name), TraceStorage("mlflow experiment", False, detail)
     logger.info("trace_storage_unity_catalog", extra={"experiment": name, "target": target})
     return experiment, TraceStorage(target, True)
 

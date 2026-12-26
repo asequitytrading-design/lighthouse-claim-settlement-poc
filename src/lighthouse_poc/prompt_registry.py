@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import mlflow
 
 from .exceptions import PromptRegistryError
+from .prompt_index.changes import changing
 
 
 @dataclass(frozen=True)
@@ -27,9 +28,10 @@ class MLflowPromptRegistry:
 
     def register(self, name: str, template: str, change_note: str, tags=None) -> PromptReference:
         try:
-            prompt = mlflow.genai.register_prompt(
-                name=name, template=template, commit_message=change_note, tags=tags or {}
-            )
+            with changing(name):
+                prompt = mlflow.genai.register_prompt(
+                    name=name, template=template, commit_message=change_note, tags=tags or {}
+                )
             result = _reference(name, prompt.version)
             self._logger.info("prompt_registered", extra={"prompt_name": name, "prompt_version": result.version})
             return result
@@ -48,11 +50,15 @@ class MLflowPromptRegistry:
         versions = self.versions(name)
         return self.load(name, str(versions[0].version)) if versions else None
 
-    def versions(self, name: str) -> list:
+    def versions(self, name: str, strict: bool = False) -> list:
         """All registered versions, newest first; empty when the prompt does not exist.
 
         Entries are MLflow PromptVersion objects (version, commit_message, aliases,
         creation_timestamp, tags). Alias data depends on the backend returning it.
+
+        ``strict`` is for the prompt index (PF12): a version whose details or aliases could not be read raises
+        ``PromptRegistryError`` instead of being returned without them (a page may show a version without its
+        aliases; the index must not store "not published" for a read that failed).
         """
         try:
             client = mlflow.MlflowClient()
@@ -70,9 +76,9 @@ class MLflowPromptRegistry:
                 return []
             self._logger.exception("prompt_versions_lookup_failed", extra={"prompt_name": name})
             raise PromptRegistryError(f"Could not list versions of {name}") from exc
-        return sorted(self._completed(client, name, versions), key=lambda v: int(v.version), reverse=True)
+        return sorted(self._completed(client, name, versions, strict), key=lambda v: int(v.version), reverse=True)
 
-    def _completed(self, client, name: str, versions: list) -> list:
+    def _completed(self, client, name: str, versions: list, strict: bool = False) -> list:
         """The search results with what they lack, in as few calls as possible (X-111).
 
         A search answers a version's template and tags but, on the MLflow server, no aliases: those come from one
@@ -87,13 +93,13 @@ class MLflowPromptRegistry:
         else:
             aliases = self._alias_map(client, name)
             if aliases is None:
-                return self._with_details(client, name, versions)
+                return self._with_details(client, name, versions, strict)
         completed = []
         for version in versions:
             if aliases is not None:
                 version.aliases = aliases.get(str(version.version), [])
             if not getattr(version, "template", None) or not getattr(version, "tags", None):
-                found = self._with_details(client, name, [version])[0]
+                found = self._with_details(client, name, [version], strict)[0]
                 if aliases is not None and not getattr(found, "aliases", None):
                     found.aliases = version.aliases
                 version = found
@@ -112,8 +118,9 @@ class MLflowPromptRegistry:
             self._logger.info("prompt_alias_map_unread", extra={"prompt_name": name, "error_type": type(exc).__name__})
             return None
 
-    def _with_details(self, client, name: str, versions: list) -> list:
-        """search_prompt_versions omits aliases (MLflow server); fetch each version fully."""
+    def _with_details(self, client, name: str, versions: list, strict: bool = False) -> list:
+        """search_prompt_versions omits aliases (MLflow server); fetch each version fully. Not strict: a version that
+        cannot be fetched keeps its search entry (aliases are a display detail); strict: the failure is raised."""
         getter = getattr(client, "get_prompt_version", None)
         if getter is None:
             return versions
@@ -121,7 +128,9 @@ class MLflowPromptRegistry:
         for version in versions:
             try:
                 detailed.append(getter(name, version.version))
-            except Exception:  # keep the search entry; aliases are a display detail
+            except Exception as exc:  # keep the search entry; aliases are a display detail
+                if strict:
+                    raise PromptRegistryError(f"Could not read version {version.version} of {name}") from exc
                 self._logger.warning(
                     "prompt_version_details_failed",
                     exc_info=True,
@@ -134,7 +143,8 @@ class MLflowPromptRegistry:
         """Remove one version from the registry (its text, tags and the version itself). The caller checks
         first that nothing relies on it; the registry refuses to delete a version that still has an alias."""
         try:
-            mlflow.MlflowClient().delete_prompt_version(name, str(version))
+            with changing(name):
+                mlflow.MlflowClient().delete_prompt_version(name, str(version))
         except Exception as exc:
             self._logger.exception(
                 "prompt_version_delete_failed", extra={"prompt_name": name, "prompt_version": str(version)}
@@ -144,7 +154,8 @@ class MLflowPromptRegistry:
 
     def delete_alias(self, name: str, alias: str) -> None:
         try:
-            mlflow.MlflowClient().delete_prompt_alias(name, alias)
+            with changing(name):
+                mlflow.MlflowClient().delete_prompt_alias(name, alias)
         except Exception as exc:
             self._logger.exception("prompt_alias_delete_failed", extra={"prompt_name": name})
             raise PromptRegistryError(f"Could not remove @{alias} from {name}") from exc
@@ -152,7 +163,8 @@ class MLflowPromptRegistry:
     def delete_prompt(self, name: str) -> None:
         """Remove the prompt itself; its versions must be deleted first."""
         try:
-            mlflow.MlflowClient().delete_prompt(name)
+            with changing(name):
+                mlflow.MlflowClient().delete_prompt(name)
         except Exception as exc:
             self._logger.exception("prompt_delete_failed", extra={"prompt_name": name})
             raise PromptRegistryError(f"Could not delete {name}") from exc
@@ -168,7 +180,8 @@ class MLflowPromptRegistry:
 
     def set_prompt_tag(self, name: str, key: str, value: str) -> None:
         try:
-            mlflow.MlflowClient().set_prompt_tag(name, key, value)
+            with changing(name):
+                mlflow.MlflowClient().set_prompt_tag(name, key, value)
         except Exception as exc:
             self._logger.exception("prompt_tag_failed", extra={"prompt_name": name})
             raise PromptRegistryError(f"Could not tag {name}") from exc

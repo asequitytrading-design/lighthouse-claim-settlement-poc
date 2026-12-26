@@ -37,6 +37,16 @@ def _disable_tracing():
 
 
 @pytest.fixture(autouse=True)
+def _no_prompt_index():
+    """The prompt index helper is process-wide (PF12): a test that installs one never leaks it into the next."""
+    from lighthouse_poc.prompt_index import changes
+
+    changes.install(None)
+    yield
+    changes.install(None)
+
+
+@pytest.fixture(autouse=True)
 def _no_real_gateway(monkeypatch):
     """A test that forgets to inject a client must fail here, never change the gateway on this computer (ADR-039):
     profiles loaded with ``env={}`` use the defaults, where the local gateway is switched on."""
