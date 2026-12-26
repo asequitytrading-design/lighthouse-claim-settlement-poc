@@ -155,7 +155,7 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 | PF15 | Use cases, Golden Datasets, Scorers and Create prompt load only what they show | SDE3 | open | – | 2026-12-25 | `docs/spec-performance.md` (part B); after PF13, PF16 | P1 | api, web |
 | PF18 | The *after* report on the client's workspace, compared with PF9 | Lead | open | – | 2026-12-25 | `docs/spec-performance.md` (part B); after PF9, PF15, PF17 | P1 | docs |
 | X-144 | The council's warning before rejecting or withdrawing names the defaults and the knowledge index too, and *Edit model* keeps the embeddings model usable while the index uses it | SDE3 | open | – | 2026-12-26 | Reviews of #279 and #275; what to build is in the log entry *X-144 planned*; `api/model_council.py`, `api/models_admin.py`; after MM11, X-124 | P1 | core, api, web |
-| X-145 | Plan: the repository moves to a private GitLab project | Lead | done #PRNUM | `docs/x-145-plan-gitlab-move` | 2026-12-26 | `docs/spec-gitlab-move.md`; ledger and spec only | – | docs |
+| X-145 | Plan: the repository moves to a private GitLab project | Lead | done #287 | `docs/x-145-plan-gitlab-move` | 2026-12-26 | `docs/spec-gitlab-move.md`; ledger and spec only | – | docs |
 | GL1 | Access to GitLab from the Lead's machine; what the server offers (edition, runners, package registry), and the questions for the team that runs it | Lead | open | – | 2026-12-26 | `docs/spec-gitlab-move.md` | P0 | docs |
 | GL2 | A hand-over zip can be downloaded without an account, with a token that opens packages only | Lead | open | – | 2026-12-26 | `docs/spec-gitlab-move.md`; after GL1 | P0 | docs |
 | GL8 | The POC repository becomes private | Lead | open | – | 2026-12-26 | `docs/spec-gitlab-move.md`; after GL2 | P0 | docs |
