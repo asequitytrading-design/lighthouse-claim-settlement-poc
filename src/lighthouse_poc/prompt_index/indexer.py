@@ -176,6 +176,28 @@ class PromptIndexer:
             self.logger.info("prompt_index_checked", extra={"count": len(todo), "corrected": len(drift)})
         return CheckReport(kind, result, read=ok, removed=removed, due=len(rest) + failed, corrected=len(drift))
 
+    def compare(self) -> dict[str, list[str]]:
+        """What differs between MLflow and the index, by name, reading MLflow for every prompt (a diagnostic, not a round
+        of the check): ``missing`` (in MLflow, not indexed), ``extra`` (indexed, not in MLflow), ``differing`` (the digest
+        of the row is not the digest of what MLflow says: versions, aliases, tags or review state), ``marked``. Raises
+        when MLflow cannot be read: no answer is not "equal"."""
+        listed, digests = self.complete_names(), self.index.digests()
+        shared = [n for n in listed if n in digests]
+        with ThreadPoolExecutor(max_workers=READ_AT_ONCE) as pool:
+            now = list(pool.map(lambda n: self._digest_or_none(n), shared))
+        return {
+            "missing": [n for n in listed if n not in digests],
+            "extra": sorted(set(digests) - set(listed)),
+            "differing": [n for n, d in zip(shared, now) if d != digests[n]],
+            "marked": sorted(self.index.marks()),
+        }
+
+    def _digest_or_none(self, name: str) -> str | None:
+        try:
+            return self.snapshot(name).digest
+        except PromptGone:
+            return None
+
     def _read_many(self, names: list[str], known: dict[str, str], drift: list[str], marks: dict) -> list[bool]:
         def read(name: str) -> bool:  # a marked prompt is a change Nebula made: its difference is expected
             return self.reread(name, None if name in marks else known, drift)

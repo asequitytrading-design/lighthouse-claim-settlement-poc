@@ -1048,7 +1048,7 @@ def cmd_access_store_status(ctx: Context, args) -> int:
 
 def cmd_platform_index(ctx: Context, args) -> int:
     """The index of prompts and experiments in the operational store (PF12, ADR-063): ``check`` runs the check until
-    every prompt was read (a full pass can take several rounds), ``status`` says whether the index equals MLflow."""
+    every prompt was read (a full pass can take several rounds), ``status`` compares every prompt's digest with what MLflow says now."""
     from .prompt_index.runtime import build_indexer
 
     indexer = build_indexer(ctx.profile, ctx.logger)
@@ -1069,14 +1069,14 @@ def cmd_platform_index(ctx: Context, args) -> int:
             file=ctx.out,
         )
         return 0 if prompts.result == "ok" and experiments.result == "ok" else 1
-    index = indexer.index
-    listed, indexed, marks = set(indexer.complete_names()), {r["name"] for r in index.prompts()}, index.state()["marks"]
-    state = index.state()["checks"].get("prompts") or {}
-    same = listed == indexed and not marks
+    found = indexer.compare()  # reads MLflow for every prompt: a diagnostic, so it may take a moment
+    state = indexer.index.state()["checks"].get("prompts") or {}
+    same = not any(found.values())
+    count = len(indexer.index.digests())
+    detail = ", ".join(f"{len(v)} {k}" for k, v in found.items() if v)
     print(
-        f"prompt index: {'equal to MLflow' if same else 'differs from MLflow'} "
-        f"({len(indexed)} indexed, {len(listed)} in MLflow, {len(marks)} marked); last complete check "
-        f"{state.get('checked_at') or 'never'}, result {state.get('result') or '-'}",
+        f"prompt index: {f'same as MLflow ({count} prompts compared, versions, aliases and tags too)' if same else f'differs from MLflow ({detail})'}; "
+        f"last complete check {state.get('checked_at') or 'never'}, result {state.get('result') or '-'}",
         file=ctx.out,
     )
     return 0 if same else 1

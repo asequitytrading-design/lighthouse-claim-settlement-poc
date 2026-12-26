@@ -536,3 +536,16 @@ def test_s3_an_experiment_made_by_activating_it_is_in_the_index(kit):
     name = f"{kit.prefix}activated"
     activate_experiment(load_profile("local-postgres"), LOG, name)
     assert any(r["name"] == name for r in kit.index.experiments())
+
+
+def test_s2_status_compares_what_mlflow_says_and_not_only_names_and_marks(kit):
+    name = kit.name()
+    kit.registry.register(name, "a {{b}}", "first")
+    assert not any(kit.indexer.compare().values())
+    kit.client.set_prompt_alias(name, "champion", 1)  # directly in MLflow: same names, no mark, different content
+    assert kit.indexer.compare()["differing"] == [name]
+    kit.indexer.settle(name)
+    assert not any(kit.indexer.compare().values())
+    other = kit.name("x")
+    mlflow.genai.register_prompt(name=other, template="t {{a}}", commit_message="c")
+    assert kit.indexer.compare()["missing"] == [other]
