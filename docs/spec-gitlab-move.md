@@ -24,7 +24,7 @@ steps in `docs/developer-onboarding.md`. Reused as they are: `scripts/check_befo
 | # | Decision | Why |
 |---|---|---|
 | GL-D1 | **Prepare first, then switch once.** The team pauses, one push fills the project, everybody sets up from it. Until then no project code stays there: rehearsals run on a temporary branch in the project, which is deleted afterwards, and the Lead is asked before project code is pushed to it. | Two repositories that both accept changes drift apart. A separate throwaway project cannot be created with the Lead's account. |
-| GL-D2 | **As it is:** no rename and no code change in the move. The one exception follows the push: the licence file is removed in GitLab (GL7). | A move must be comparable, branch by branch. |
+| GL-D2 | **As it is:** no rename and no code change in the move. | A move must be comparable, branch by branch. |
 | GL-D3 | **The full history of `dev` and `main` moves, as it is** (confirmed by the Lead after GL3). Pull request discussions stay in the archived GitHub repository. | Reverts and the ledger rely on the commits. The importer that would bring the discussions is off by default on a self-managed GitLab and makes a new project. |
 | GL-D4 | **Old numbers stay `#<n>` (GitHub), new ones are `!<n>` (GitLab).** | GitLab counts from 1 again; `done #12` and `done !12` are different changes. |
 | GL-D5 | **GitHub files stay beside the GitLab ones, and the Copilot kit stays on GitHub.** | The kit is for a repository on GitHub, and the project may live on GitHub again later. |
@@ -172,8 +172,7 @@ from GitHub; common errors. `docs/developer-onboarding.md` points to it.
 **Builds:** the switch, in this order: announce the day; open pull requests are merged, or their branches are named to be moved; the team
 pauses; `dev` and `main` are pushed; the merge rules are set (on `dev` and `main`, merging for Maintainers and pushing for nobody;
 new people join as Developer; *Pipelines must succeed* and *All threads must be resolved* on); the repository rules about a public repository are
-kept (no people, hosts or IDs), only the sentence that it is public changes; the first merge request on GitLab removes `LICENSE` and the
-licence section of the README (the history keeps them); the pipeline is green; the team sets up with the manual.
+kept (no people, hosts or IDs), only the sentence that it is public changes; the pipeline is green; the team sets up with the manual.
 
 So that the work goes on without losing context: the ledger, specs, rules and skills move with the history. What Git does not carry is
 moved by hand: the pull request descriptions and review comments are saved to files kept outside this public repository, and the Lead's
