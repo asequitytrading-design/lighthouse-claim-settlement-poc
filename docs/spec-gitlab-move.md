@@ -146,7 +146,7 @@ The branch is deleted afterwards. The pipeline records and job logs stay on the 
 | `ui` | 4 minutes (with the npm cache too) | 0.8 GB | all passed |
 
 The two jobs run at the same time and a pipeline takes 11 minutes, so nothing is split and no bigger runner is asked for. A job
-waits at most 2 seconds. The same tests take 2 minutes on GitHub.
+waits at most 2 seconds. GitHub runs the same code with the same result (3354 passed, 2 skipped) in under 2 minutes.
 
 **Rehearsal of the refusals:** merge requests into a temporary `rehearsal/dev` branch (the `pr-ready` job takes it like `dev`) and
 into `main`, which are never merged.
