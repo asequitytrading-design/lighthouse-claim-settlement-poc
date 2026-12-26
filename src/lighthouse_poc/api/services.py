@@ -291,6 +291,29 @@ class AppServices:
 
         return self.job_service.enqueue(requester, kind, payload or {})
 
+    def ask_prompt_index_check(self, requester) -> None:
+        """A prompt list was opened: when the last complete check of the index is older than ``prompt_index.check_seconds``,
+        ask for one (PF12). An embedded worker sleeps with the app, so its schedule alone may not have run. Never waits,
+        never raises, and reads the index's state at most once every 30 seconds in this process."""
+        import time
+
+        from ..prompt_index import changes
+
+        indexer, config = changes.installed(), self.profile.prompt_index
+        now = time.monotonic()
+        if indexer is None or config.check_seconds <= 0 or now - getattr(self, "_index_asked", -1e9) < 30.0:
+            return
+        self._index_asked = now
+        try:
+            from datetime import datetime, timezone
+
+            checked = (indexer.index.state()["checks"].get("prompts") or {}).get("checked_at")
+            if checked is not None and (datetime.now(timezone.utc) - checked).total_seconds() < config.check_seconds:
+                return
+            self.enqueue_operation(requester, "prompts.index_check")
+        except Exception as exc:  # a list never waits for, or fails because of, its index
+            self.logger.warning("prompt_index_ask_failed", extra={"error_type": type(exc).__name__})
+
     def _enqueue_release(self, record) -> str:
         """An approval's evidence (``release.record``), asked as the reviewer in the prompt's organization."""
         from dataclasses import asdict

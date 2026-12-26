@@ -349,3 +349,18 @@ def test_without_an_operational_store_the_helpers_do_nothing_and_pages_read_mlfl
     with changing_experiment():
         ran.append(True)
     assert ran == [True, True]
+
+
+def test_the_scheduled_check_and_the_job_run_the_same_round_and_report_counts_only(kit, monkeypatch):
+    from lighthouse_poc.config import load_profile
+    from lighthouse_poc.platform import ops_jobs
+    from lighthouse_poc.prompt_index import runtime
+
+    name = kit.name()
+    mlflow.genai.register_prompt(name=name, template=f"x {{{{y}}}} {SECRET}", commit_message="made directly in MLflow")
+    monkeypatch.setattr(runtime, "build_indexer", lambda profile, logger: kit.indexer)
+    profile = load_profile("local-postgres")
+    result = ops_jobs.prompt_index_check(profile, LOG)
+    assert result["prompts"] == "ok" and result["experiments"] == "ok" and result["prompts_read"] >= 1
+    assert kit.rows(name)  # a change made directly in MLflow is in the index after the next check
+    assert SECRET not in str(result) and all(not isinstance(v, (dict, list)) for v in result.values())
