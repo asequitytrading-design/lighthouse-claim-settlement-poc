@@ -122,6 +122,7 @@ print("Schemas:", ", ".join(f"{names.catalog}.{s}" for s in names.schemas))
 # MAGIC | ops_0002 | `schedule_run`: one row per worker schedule (gateway check, Kong usage collection), so exactly one worker runs each round and never while the last one still runs; when each last ran and how it ended (`ok` or the error's type) |
 # MAGIC | ops_0003 | Index `job_resource` on `job` (resource type and ID, kind, newest first): the registry asks whether a prompt version is being evaluated before it retires it, and the results page reads a run's traces from its newest `eval.traces` job (Q6) |
 # MAGIC | ops_0004 | The access tables (`organization`, `principal`, `principal_identity`, `role_binding`, `idp_group_mapping`, `auth_session`, `access_audit`), empty: used only when the profile says `access.store: ops` (PF8, ADR-047); `lighthouse access store move` copies the rows from the platform store |
+# MAGIC | ops_0005 | The index of prompts and experiments: `prompt_index`, `prompt_version_index` (status, aliases, tags, change note, author, review, retirement and the names of the variables, never the template), `experiment_index` and `index_state` (the last complete check, and a mark per prompt whose change was not read back); MLflow stays the source, the worker's check keeps the index equal to it (PF12, ADR-063) |
 # MAGIC
 # MAGIC **Upgrading a workspace that is already set up** (new revisions in a release): run the cells
 # MAGIC down to *Apply pending migrations*, which applies only what is missing and prints the

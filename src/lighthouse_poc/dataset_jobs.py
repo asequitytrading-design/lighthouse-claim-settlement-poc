@@ -29,6 +29,7 @@ from pydantic import BaseModel, Field
 
 from .jobs.context import JobContext, WorkerStopping
 from .jobs.kinds import REGISTRY, JobKind
+from .prompt_index.changes import changing_experiment
 from .logging_config import get_logger
 
 DATASET_PREVIEW = "dataset.preview"
@@ -136,7 +137,10 @@ def dataset_store(profile: Any, logger: logging.Logger, experiment_id: str | Non
         import mlflow
 
         found = mlflow.get_experiment_by_name(profile.experiment)
-        return found.experiment_id if found else mlflow.create_experiment(profile.experiment)
+        if found:
+            return found.experiment_id
+        with changing_experiment():
+            return mlflow.create_experiment(profile.experiment)
 
     return build_dataset_store(
         profile, logger, query, execute, lambda _: experiment_id, lambda _: org_id, default_experiment

@@ -41,6 +41,12 @@ ops_store:
   schema: lighthouse_ops
   prefix: lh_
 
+# Index of prompts, their versions and experiments in the operational store (PF12, ADR-063): kept right at every change made
+# in Nebula and checked against MLflow every check_seconds by the worker (0: no schedule). Off without an operational store.
+prompt_index:
+  enabled: ${LIGHTHOUSE_PROMPT_INDEX:-true}
+  check_seconds: ${LIGHTHOUSE_PROMPT_INDEX_CHECK_SECONDS:-300}
+
 # Access control (ADR-028): audit records what enforce would refuse, and never blocks
 access:
   mode: ${LIGHTHOUSE_ACCESS_MODE:-audit}

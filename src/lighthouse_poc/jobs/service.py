@@ -34,6 +34,7 @@ from .errors import (
     JobLimitReached,
     JobNotCancellable,
     JobNotFound,
+    JobPayloadInvalid,
 )
 from .kinds import JobKind, JobKindRegistry
 from .model import OPEN_STATUSES as OPEN
@@ -142,6 +143,19 @@ class JobService:
         behind. The same request twice (here or already waiting) gets the first job."""
         kind = self.kinds.get(kind_name)
         self.access.require(requester, kind.permission)
+        return self._enqueue_all(requester, kind, payloads, priority)
+
+    def enqueue_system(self, kind_name: str, payload: BaseModel | dict[str, Any] | None = None) -> Enqueued:
+        """Ask for a job of the system (``JobKind.system``): no person owns it, so none is checked, shown it in Activity
+        or told when it ends. The same request while one waits or runs gets that job (the kind's dedupe)."""
+        kind = self.kinds.get(kind_name)
+        if not kind.system:
+            raise JobPayloadInvalid(f"job kind {kind_name} is not a system job")
+        return self._enqueue_all(Requester(None, None), kind, [payload or {}], 0)[0]
+
+    def _enqueue_all(
+        self, requester: Requester, kind: JobKind, payloads: Sequence[BaseModel | dict[str, Any]], priority: int
+    ) -> list[Enqueued]:
         prepared = [self._prepared(requester, kind, payload) for payload in payloads]
         try:
             found = self._store_all(requester, kind, prepared, priority)

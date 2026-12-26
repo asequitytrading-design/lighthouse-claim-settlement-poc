@@ -32,6 +32,8 @@ from contextlib import nullcontext
 from dataclasses import asdict, dataclass
 from typing import Any, Callable, Iterable
 
+from .prompt_index.changes import changing, changing_experiment
+
 DONE, SKIPPED = "done", "skipped"
 NOTE_TAG = "mlflow.note.content"  # the experiment's description in MLflow
 NOTE_LIMIT = 4900  # MLflow takes 20,000 characters; a workspace may take fewer
@@ -241,7 +243,8 @@ class ExperimentAssets:
             if prompt_name.count(".") == 2:
                 tags = self._client.get_experiment(experiment_id).tags
                 if not tags.get(PROMPT_SCHEMA_TAG):
-                    self._client.set_experiment_tag(experiment_id, PROMPT_SCHEMA_TAG, prompt_name.rsplit(".", 1)[0])
+                    with changing_experiment(experiment_id):
+                        self._client.set_experiment_tag(experiment_id, PROMPT_SCHEMA_TAG, prompt_name.rsplit(".", 1)[0])
             with _prompt_tag_lock():
                 prompt = self._client.get_prompt(prompt_name)
                 if prompt is None:
@@ -249,7 +252,8 @@ class ExperimentAssets:
                 linked = [i for i in (prompt.tags.get(key) or "").split(",") if i.strip()]
                 if str(experiment_id) in linked:
                     return f"{prompt_name} is linked"
-                self._client.set_prompt_tag(prompt_name, key, f",{','.join([*linked, str(experiment_id)])},")
+                with changing(prompt_name):
+                    self._client.set_prompt_tag(prompt_name, key, f",{','.join([*linked, str(experiment_id)])},")
             return f"{prompt_name} linked to experiment {experiment_id}"
 
         return self._attempt("experiment_prompt", run)
@@ -263,7 +267,8 @@ class ExperimentAssets:
                 raise _Skip("the experiment has a description of its own")
             if current == text:
                 return "the description is up to date"
-            self._client.set_experiment_tag(experiment_id, NOTE_TAG, text)
+            with changing_experiment(experiment_id):
+                self._client.set_experiment_tag(experiment_id, NOTE_TAG, text)
             return "the description lists every check"
 
         return self._attempt("experiment_note", run)

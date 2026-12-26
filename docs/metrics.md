@@ -688,3 +688,12 @@ client's workspace is measured with PF9 (same script, profile with the Lakebase 
 |---|---|---|---|---|---|
 | Access time per request | Time a request spends reading the session, person, bindings and organizations (`access_ms` of the `request_timing` line) | ms, p50/p95 per route template | PF0 `request_timing`, `scripts/perf_probe.py` (PF9 on the client's workspace) | baseline: round trips to the SQL warehouse (seconds, 2026-12-23); target: milliseconds with `access.store: ops`, p95 within PD-4 | TL |
 | Access rows that differ between the stores | Rows of the seven access tables that are missing in the operational store, differ from the platform store or are only in the operational store (before the switch) | count | `lighthouse access store move --dry-run`; the command's exit code | target 0 before the switch | TL |
+
+## Index of prompts and experiments (PF12)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Index age | Time since the last complete check of prompts (`checked_at` of `index_state`, kind `prompts`; it is the start of the last complete pass and moves only when a pass completes: every listed prompt read after it started, or marked as unreadable) | min | `index_state`; the result of the job `prompts.index_check` | target ≤ 5 with up to 100 prompts | TL |
+| Index differences | Prompts whose stored row differed from MLflow at a check, without a mark: changes made directly in MLflow (`corrected` of the log line `prompt_index_checked` and of the job result) | count per check | log line of the check | only changes made in MLflow; 0 after a quiet period | TL |
+| Checks not complete | Rounds of the check with result `failed` (MLflow or the store unreachable) or `partial` (prompts still due) | count | `index_state` (`result`, `error_type`); the job result (`prompts_due`) | `failed` 0; `partial` only while a pass takes several rounds (a run goes on until the pass is complete or ~2 min) | TL |
+

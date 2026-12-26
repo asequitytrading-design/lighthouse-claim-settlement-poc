@@ -336,6 +336,8 @@ notice, as its kind says; nothing stays *running* for ever.
 
 ### PF12: index of prompts and experiments
 
+**Status (2026-12-26, #285): built locally** (ADR-063; `prompt_index/` with the shared row functions, `PostgresPromptIndex`, `PromptIndexer`, `changes.changing`; ops revision `ops_0005`; schedule and job `prompts.index_check`; `platform/ops_sql.py`). Tested on local Postgres and the test session's MLflow. **Not built:** reading only the prompts MLflow reports as changed (the local server reports no last-updated time and Unity Catalog's behaviour is unknown, so every due prompt is read); no page reads the index yet (PF13). Not run on a workspace.
+
 **Builds:** ADR-063 (PD-8 to PD-13). Ops revision **ops_0005** in `lighthouse_ops`, coupling map 1.46.0:
 
 - `prompt_index`: name (key), short name, tags, created by, number of versions, latest and published version, updated, retired, when read.
