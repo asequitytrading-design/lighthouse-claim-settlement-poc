@@ -52,6 +52,16 @@ def _gone(exc: Exception) -> bool:
     return code in {"RESOURCE_DOES_NOT_EXIST", "NOT_FOUND"}
 
 
+def _prompt_tags(prompt) -> dict:
+    """The prompt's own tags as the index keeps them: without the experiment list MLflow writes by itself.
+
+    ``register_prompt`` adds that tag in a background thread after the call has returned, so a read may come before
+    or after it (X-148). No page takes it from the index; the experiment view asks MLflow."""
+    from mlflow.prompt.constants import PROMPT_EXPERIMENT_IDS_TAG_KEY
+
+    return {k: v for k, v in (getattr(prompt, "tags", None) or {}).items() if k != PROMPT_EXPERIMENT_IDS_TAG_KEY}
+
+
 class PromptIndexer:
     def __init__(
         self,
@@ -105,7 +115,7 @@ class PromptIndexer:
         found = self.registry.versions(name, strict=True)  # raises when a listing, a detail or an alias read failed
         rows = version_rows(found, name, champion_version(found, name, self.registry))
         summary = prompt_summary(name, rows)
-        return PromptSnapshot(name, summary, dict(getattr(prompt, "tags", None) or {}), tuple(rows))
+        return PromptSnapshot(name, summary, _prompt_tags(prompt), tuple(rows))
 
     # ------------------------------------------------------------------ one prompt
     def reread(self, name: str, known: dict[str, str] | None = None, drift: list[str] | None = None) -> bool:
