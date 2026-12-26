@@ -68,7 +68,9 @@ Any role reviews any teammate's pull request. The goal: everything that must be 
      `Reviewed at <sha>` note of `host.md`), and on GitLab no thread is unresolved;
    - not a draft; no must-fix open (the newest review of each teammate is an approval, or its findings are
      answered and checked again);
-   - `test` and `pr-ready` pass on the last commit; the pasted summary is all ✅ (step 2);
+   - `test` and `pr-ready` pass on the last commit; the pasted summary is all ✅ (step 2). On GitLab no tests run for
+     a merge request into `dev`: the reviewer's own run of `check_before_pr.py` (step 5), all ✅ for the approved
+     commit, is in the review;
    - not behind `dev` with code changes, or merged with `dev` and checked again;
    - the board row says `done #<n>` (GitLab: `done !<n>`).
 
