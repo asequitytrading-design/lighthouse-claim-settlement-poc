@@ -159,7 +159,7 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 | GL1 | Access to GitLab from the Lead's machine; what the server offers (edition, runners, package registry), and the questions for the team that runs it | Lead | done #288 | `docs/gl1-gitlab-access` | 2026-12-26 | `docs/spec-gitlab-move.md` | P0 | docs |
 | GL2 | A hand-over zip can be downloaded from the GitLab project without an account, with a token that opens packages only | Lead | open | – | 2026-12-26 | `docs/spec-gitlab-move.md`; after GL1 | P0 | docs |
 | GL8 | The POC repository becomes private | Lead | blocked: waits for the first real release and the Lead's go-ahead | – | 2026-12-26 | `docs/spec-gitlab-move.md`; after GL2 | P0 | docs |
-| GL3 | The full history checked for secrets, client data and people | Lead | in review #PR | `docs/gl3-history-scan` | 2026-12-26 | `docs/spec-gitlab-move.md` | P0 | docs |
+| GL3 | The full history checked for secrets, client data and people | Lead | in review #290 | `docs/gl3-history-scan` | 2026-12-26 | `docs/spec-gitlab-move.md` | P0 | docs |
 | GL4 | The checks run on GitLab: Python, UI, Postgres, `pr-ready`; measured on the runner first, rehearsed on a temporary branch | Lead | open | – | 2026-12-26 | `docs/spec-gitlab-move.md`; after GL1, GL3 | P1 | docs |
 | GL5 | Team skills, rules and templates work with GitLab merge requests | Lead | open | – | 2026-12-26 | `docs/spec-gitlab-move.md`; after GL1, GL3; ADR-064 | P1 | docs |
 | GL6 | Manual for developers to set up from GitLab, tried by one of them | Lead | open | – | 2026-12-26 | `docs/spec-gitlab-move.md`; after GL5 | P1 | docs |
