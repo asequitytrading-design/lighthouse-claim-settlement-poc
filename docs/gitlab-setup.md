@@ -136,7 +136,8 @@ Start the description from `.gitlab/merge_request_templates/Default.md`.
 |---|---|
 | pull request `#<n>` | merge request `!<n>`; numbering starts at 1 again |
 | `gh` | `glab` |
-| checks `test` and `pr-ready` | one pipeline; after editing a description or label, run it again: `glab ci run --mr -b <branch>` |
+| checks `test` and `pr-ready` on every pull request | a merge request into `dev` gets `pr-ready` only: run `python3 scripts/check_before_pr.py`, and your reviewer runs it too. The full pipeline runs for `dev` into `main` |
+| a check starts again when the description changes | run it again: `glab ci run --mr -b <branch>` |
 | long descriptions | cut short in the pipeline: keep *How it was tested* at the top |
 | the server requires the code owner's approval | it cannot: a teammate approves, only the Lead merges, and owners do not press *Merge* otherwise (ADR-064) |
 | old discussions | stay in the archived GitHub repository |
