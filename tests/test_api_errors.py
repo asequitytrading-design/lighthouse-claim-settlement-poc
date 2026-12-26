@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from lighthouse_poc.api.chat_routes import _sse
 from lighthouse_poc.api.errors import CATALOG, FALLBACK, RULES, install_error_handlers
 from lighthouse_poc.exceptions import ConfigurationError, ModelInvocationError, PromptRegistryError
+from lighthouse_poc.platform.access_sql import AccessStoreNotGranted, AccessStoreUnavailable
 from lighthouse_poc.platform.migrations import MigrationError
 
 
@@ -36,6 +37,9 @@ DAILY = (
             "session_store_unavailable",
             503,
         ),
+        # access.store ops: the database of people and sessions is down; it is not a conversation-storage outage
+        (AccessStoreUnavailable("cannot be reached"), "access_store_unavailable", 503),
+        (AccessStoreNotGranted("no grant"), "access_store_not_granted", 503),
         (ModelInvocationError("bad token", category="auth"), "signed_out", 401),
         (RuntimeError("PERMISSION_DENIED: User does not have SELECT on table x"), "permission_denied", 403),
         (

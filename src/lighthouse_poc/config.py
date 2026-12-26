@@ -269,6 +269,7 @@ class AccessConfig:
     oidc_scopes: str = "openid email profile"
     identity: str | None = None  # sign-in provider when the profile has no platform section
     seed_group_mappings: bool = False  # local only: write the personas file's orgs + group mappings for the IdP issuer
+    store: str = "platform"  # where people, bindings, sessions and the audit live: platform | ops (PF8, ADR-047)
 
 
 @dataclass(frozen=True)
@@ -734,7 +735,18 @@ def _access_config(access: Mapping[str, Any], mode: str) -> AccessConfig:
         oidc_scopes=str(access.get("oidc_scopes") or "openid email profile"),
         identity=text("identity"),
         seed_group_mappings=str(access.get("seed_group_mappings") or "").lower() in ("1", "true", "yes"),
+        store=_access_store(access.get("store")),
     )
+
+
+ACCESS_STORES = ("platform", "ops")
+
+
+def _access_store(value: Any) -> str:
+    store = str(value or "platform").strip().lower()
+    if store not in ACCESS_STORES:
+        raise ConfigurationError(f"access.store must be one of {list(ACCESS_STORES)}, not {store!r}")
+    return store
 
 
 def load_profile(

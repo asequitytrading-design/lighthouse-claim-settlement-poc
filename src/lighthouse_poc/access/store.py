@@ -193,6 +193,15 @@ def _stripped(row: dict, prefix: str) -> dict:
     return {k[len(prefix) :]: v for k, v in row.items() if k.startswith(prefix)}
 
 
+@dataclass(frozen=True)
+class ResourceTarget:
+    """Where the resource tables are read and written: a query function, an execute function and the SQL of that store."""
+
+    query: Callable[[str], list[dict]]
+    execute: Callable[[str], Any]
+    queries: AccessQueries
+
+
 class AccessStore:
     def __init__(
         self,
@@ -202,8 +211,13 @@ class AccessStore:
         logger: logging.Logger | None = None,
         clock: Callable[[], datetime] = utcnow,
         new_id: Callable[[], str] = lambda: uuid.uuid4().hex,
+        resources: "ResourceTarget | None" = None,
     ):
         self._query, self._execute_raw, self.q = query, execute, queries
+        # Who owns prompts, datasets and use cases, and what is shared (``org_resource``, ``resource_share``) stays in
+        # the platform store when the people, bindings, sessions and audit are on Lakebase (PF8, ADR-047).
+        target = resources or ResourceTarget(query, execute, queries)
+        self._rquery_raw, self._rexecute_raw, self.rq = target.query, target.execute, target.queries
         self.logger = logger or get_logger("lighthouse_poc.access")
         self.clock, self.new_id = clock, new_id
 
@@ -216,6 +230,21 @@ class AccessStore:
             return self._execute_raw(sql)
         finally:
             forget_all()
+
+    def _rexecute(self, sql: str) -> Any:
+        """``_execute`` for the resource tables, which may be in another store than the people (PF8)."""
+        forget_all()
+        try:
+            return self._rexecute_raw(sql)
+        finally:
+            forget_all()
+
+    def _rquery(self, sql: str) -> list[dict]:
+        return self._rquery_raw(sql)
+
+    def _rone(self, sql: str) -> dict | None:
+        rows = self._rquery_raw(sql)
+        return rows[0] if rows else None
 
     def _one(self, sql: str) -> dict | None:
         rows = self._query(sql)
@@ -586,19 +615,19 @@ class AccessStore:
     # ------------------------------------------------------- org resources
     def resource_org(self, resource_type: str, resource_name: str) -> tuple[str, str | None]:
         """(org_id, owner) of a prompt, dataset or scorer; unassigned ones belong to Platform Team."""
-        row = self._one(self.q.org_resource(resource_type, resource_name))
+        row = self._rone(self.rq.org_resource(resource_type, resource_name))
         return (row["org_id"], row.get("owner_principal_id")) if row else (DEFAULT_ORG_ID, None)
 
     def assign_resource(
         self, resource_type: str, resource_name: str, org_id: str, owner_principal_id: str | None = None
     ) -> None:
-        if self._one(self.q.org_resource(resource_type, resource_name)):
+        if self._rone(self.rq.org_resource(resource_type, resource_name)):
             raise AccessError(f"{resource_type} {resource_name!r} already belongs to an organization")
         from ..platform.scd2 import new_row
 
         at = self.clock()
-        self._execute(
-            self.q.insert_org_resource(
+        self._rexecute(
+            self.rq.insert_org_resource(
                 {
                     "resource_type": resource_type,
                     "resource_name": resource_name,
@@ -616,33 +645,33 @@ class AccessStore:
         self, resource_type: str, resource_name: str, org_id: str, owner_principal_id: str | None
     ) -> None:
         """Assign a resource to a new owner, whoever had it before (a prompt created again under a deleted name)."""
-        if self._one(self.q.org_resource(resource_type, resource_name)):
-            for sql in self.q.reown_org_resource(
+        if self._rone(self.rq.org_resource(resource_type, resource_name)):
+            for sql in self.rq.reown_org_resource(
                 resource_type, resource_name, org_id, owner_principal_id, self.clock()
             ):
-                self._execute(sql)
+                self._rexecute(sql)
         else:
             self.assign_resource(resource_type, resource_name, org_id, owner_principal_id)
 
     def move_resource(self, resource_type: str, resource_name: str, org_id: str) -> None:
         """Assign a resource, or move it to another organization (US2: experiments)."""
-        if self._one(self.q.org_resource(resource_type, resource_name)):
-            for sql in self.q.move_org_resource(resource_type, resource_name, org_id, self.clock()):
-                self._execute(sql)
+        if self._rone(self.rq.org_resource(resource_type, resource_name)):
+            for sql in self.rq.move_org_resource(resource_type, resource_name, org_id, self.clock()):
+                self._rexecute(sql)
         else:
             self.assign_resource(resource_type, resource_name, org_id)
 
     def retire_resource(self, resource_type: str, resource_name: str, actor: str | None) -> None:
         """Retire a prompt (or another resource) in its main row (ADR-037): a new SCD2 version with status retired.
         An unassigned one (Platform Team's) gets its first row first, so the retirement is recorded too."""
-        if not self._one(self.q.org_resource(resource_type, resource_name)):
+        if not self._rone(self.rq.org_resource(resource_type, resource_name)):
             self.assign_resource(resource_type, resource_name, DEFAULT_ORG_ID)
-        for sql in self.q.retire_org_resource(resource_type, resource_name, actor, self.clock()):
-            self._execute(sql)
+        for sql in self.rq.retire_org_resource(resource_type, resource_name, actor, self.clock()):
+            self._rexecute(sql)
 
     def resource_status(self, resource_type: str, resource_name: str) -> dict | None:
         """status, retired_at, retired_by of the current row, None when the resource has no row."""
-        row = self._one(self.q.org_resource(resource_type, resource_name))
+        row = self._rone(self.rq.org_resource(resource_type, resource_name))
         return {k: row.get(k) for k in ("status", "retired_at", "retired_by")} if row else None
 
     def resource_map(self, resource_type: str) -> dict[str, tuple[str, str | None]]:
@@ -651,25 +680,25 @@ class AccessStore:
             ("resource_map", resource_type),
             lambda: {
                 r["resource_name"]: (r["org_id"], r.get("owner_principal_id"))
-                for r in self._query(self.q.resource_orgs(resource_type))
+                for r in self._rquery(self.rq.resource_orgs(resource_type))
             },
         )
         return dict(found)
 
     def resources_of(self, resource_type: str, org_ids: Sequence[str]) -> list[str]:
-        return [r["resource_name"] for r in self._query(self.q.org_resources(resource_type, org_ids))]
+        return [r["resource_name"] for r in self._rquery(self.rq.org_resources(resource_type, org_ids))]
 
     # ----------------------------------------------------------------- shares
     def shares_for(self, resource_type: str, principal_id: str, org_ids: Sequence[str]) -> list[Share]:
         """Shares in force with this person, or with everyone in one of their organizations."""
         found = reused(
             ("shares_for", resource_type, principal_id, tuple(org_ids)),
-            lambda: tuple(_share(r) for r in self._query(self.q.shares_for(resource_type, principal_id, org_ids))),
+            lambda: tuple(_share(r) for r in self._rquery(self.rq.shares_for(resource_type, principal_id, org_ids))),
         )
         return list(found)
 
     def shares_of(self, resource_type: str, resource_name: str) -> list[Share]:
-        return [_share(r) for r in self._query(self.q.shares_of(resource_type, resource_name))]
+        return [_share(r) for r in self._rquery(self.rq.shares_of(resource_type, resource_name))]
 
     def add_share(
         self,
@@ -694,11 +723,11 @@ class AccessStore:
             shared_by,
             self.clock(),
         )
-        self._execute(self.q.insert_share({**share.__dict__, "revoked_at": None, "revoked_by": None}))
+        self._rexecute(self.rq.insert_share({**share.__dict__, "revoked_at": None, "revoked_by": None}))
         return share
 
     def revoke_share(self, share_id: str, revoked_by: str) -> None:
-        self._execute(self.q.revoke_share(share_id, revoked_by, self.clock()))
+        self._rexecute(self.rq.revoke_share(share_id, revoked_by, self.clock()))
 
     # --------------------------------------------------------------- sessions
     def create_session(

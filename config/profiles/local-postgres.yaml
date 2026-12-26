@@ -45,6 +45,10 @@ ops_store:
 access:
   mode: ${LIGHTHOUSE_ACCESS_MODE:-audit}
   bootstrap_superadmins: ${LIGHTHOUSE_BOOTSTRAP_SUPERADMINS:-}   # comma list, "email:<addr>"; never committed
+  # Where people, bindings, group mappings, sessions and the audit live (PF8, ADR-047): platform (the platform store) or
+  # ops (the operational store, schema lighthouse_ops). ops needs ops_store above and the copy made by
+  # `lighthouse --profile local-postgres access store move`; platform stays the default until then.
+  store: ${LIGHTHOUSE_ACCESS_STORE:-platform}
 
 # Which models may be used (MM8, ADR-054, docs/spec-model-management.md): off | warn | enforce.
 # off checks nothing (default); warn shows and logs what would be refused; enforce refuses it.

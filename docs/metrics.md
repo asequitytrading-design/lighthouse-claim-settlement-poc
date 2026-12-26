@@ -681,3 +681,10 @@ client's workspace is measured with PF9 (same script, profile with the Lakebase 
 | KPI | Definition | Unit | Collection point | Baseline / target | Owner |
 |---|---|---|---|---|---|
 | Moves reported done that changed nothing | Person moves answered as done although another move had already taken the person | count | audit: two `person.move` entries allowed for one move | baseline: possible across two server processes; target 0 | Lead |
+
+## Access store on Lakebase (PF8)
+
+| KPI | Definition | Unit | Collection point | Baseline / target | Owner |
+|---|---|---|---|---|---|
+| Access time per request | Time a request spends reading the session, person, bindings and organizations (`access_ms` of the `request_timing` line) | ms, p50/p95 per route template | PF0 `request_timing`, `scripts/perf_probe.py` (PF9 on the client's workspace) | baseline: round trips to the SQL warehouse (seconds, 2026-12-23); target: milliseconds with `access.store: ops`, p95 within PD-4 | TL |
+| Access rows that differ between the stores | Rows of the seven access tables that are missing in the operational store, differ from the platform store or are only in the operational store (before the switch) | count | `lighthouse access store move --dry-run`; the command's exit code | target 0 before the switch | TL |

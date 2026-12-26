@@ -189,12 +189,25 @@ class OpsStore:
         except ConfigurationError:
             return f"lakebase:(not bound)/{self.schema}"
 
-    def engine(self):
-        """SQLAlchemy engine; on Lakebase every new connection gets a current token."""
+    def engine(self, pre_ping: bool = True, autocommit: bool = False):
+        """SQLAlchemy engine; on Lakebase every new connection gets a current token. ``pre_ping=False`` is for a store
+        read on every request (the access store, PF8): a connection is tested only after it sat unused, not before
+        each read, which would cost every read a second round trip. ``autocommit=True`` sends no BEGIN and no ROLLBACK
+        around a statement (one round trip per read, like the platform store's Postgres engine); the access store
+        writes one statement at a time and needs no transaction."""
         from sqlalchemy import create_engine
 
+        options = {"isolation_level": "AUTOCOMMIT"} if autocommit else {}
+
+        def finish(engine):
+            if not pre_ping:
+                from .connection import PING_AFTER_IDLE_SECONDS, ping_idle_connections
+
+                ping_idle_connections(engine, PING_AFTER_IDLE_SECONDS)
+            return instrument_engine(engine)
+
         if self.config.kind == "postgres":
-            return instrument_engine(create_engine(sqlalchemy_url(self.config.url or ""), pool_pre_ping=True))
+            return finish(create_engine(sqlalchemy_url(self.config.url or ""), pool_pre_ping=pre_ping, **options))
         target = self._lakebase()
 
         def connect():
@@ -203,7 +216,7 @@ class OpsStore:
             with self._forget_token_on_failure():
                 return psycopg.connect(**target, password=self._password(), sslmode="require")
 
-        return instrument_engine(create_engine("postgresql+psycopg://", creator=connect, pool_pre_ping=True))
+        return finish(create_engine("postgresql+psycopg://", creator=connect, pool_pre_ping=pre_ping, **options))
 
     def connect(self):
         """A psycopg connection in autocommit (PgQueuer's driver requires it); a transaction is opened explicitly

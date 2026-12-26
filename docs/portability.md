@@ -1,6 +1,6 @@
 # Vendor portability map
 
-**Version 1.44.0 · 2026-12-25 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
+**Version 1.45.0 · 2026-12-25 · baseline: commit `b73759a`; R13 steps 1-6 done (Postgres is the second target); seed pack and access check (ADR-024)** (see the changelog at the end)
 
 What would have to change if the platform moved from Databricks to AWS or Snowflake, with MLflow
 staying the same. A living document: read it instead of re-assessing the codebase. Roadmap item
@@ -65,6 +65,7 @@ dialect, system tables, Delta time travel), the agent tools (managed MCP servers
 | `usage.py` | P | – | 2 | tracker is vendor-neutral; tagging is in `gateway.py` |
 | `platform/usage_recorder.py`, `platform/observability.py`, `platform/eval_records.py` | P | – (inserts with the dialect's literals; schema-head check through the migrator) | 4 | recording no longer depends on the gateway vendor (any gateway + a platform store) |
 | `platform/connection.py`, `platform/runtime.py` | A | `databricks://` SQLAlchemy URL, databricks-sdk auth | 4, 12 | `warehouse_engine` picks the engine by dialect: Databricks warehouse or `platform.database_url` (Postgres, autocommit) |
+| `platform/access_sql.py`, `platform/access_move.py`, `platform/alembic_ops/versions/ops_0004_access_tables.py` | P | the access tables on the operational Postgres (Lakebase: token, direct host, like the jobs): `ops_access_sql` gives `AccessStore` its `(query, execute)`, `lighthouse access store move` copies the rows from the platform store; Postgres only, so no per-dialect variants (PF8, ADR-047) | 18 | not run on a workspace |
 | `platform/migrations.py`, `platform/alembic/versions/*` | P (+A) | revisions authored once in the Databricks SQL subset; translated per dialect (`SqlDialect.ddl`); Databricks-only statements have `per_dialect(...)` variants (0001/0004 gateway system table, 0005 MERGE + UC function) | 4 | restore points (Delta versions) are Databricks-only: SKIPPED elsewhere. See "Dialect-aware migrations" |
 | `platform/alembic/versions/0003`, `0004` (cost views, gateway copy) | P | cost views translate (`percentile_approx` → `percentile_cont`); the system-table backfill is SKIPPED where there is none | 3, 4 | gateway rows come from the UsageSource port |
 | `platform/gateway_usage.py` | A | syncs `system.ai_gateway.usage` | 3 | now the Databricks implementation behind UsageSource |
@@ -300,3 +301,4 @@ data-classification and retention checks before anything is copied.
 | 1.42.0 | 2026-12-24 | X-116 to X-123: `api/services.py` split into one service per area (`api/*_service.py`) and `api/app.py` into routers (`api/*_routes.py`); code moves only, no change to what is coupled. |
 | 1.43.0 | 2026-12-24 | X-96: vendor checks moved behind `SqlDialect` (upsert, number type, capability flags); a new vendor sets its flags instead of being added to conditions. No change to the SQL any dialect produces. |
 | 1.44.0 | 2026-12-25 | X-128: a write's result now says how many rows it changed (`platform/dialect.py` `changed_rows`): Postgres counts them on the result, a Databricks SQL warehouse answers with `num_affected_rows`; where neither is given the access store reads the row back as before. The Databricks answer is not yet proven on a workspace. |
+| 1.45.0 | 2026-12-25 | PF8 (ADR-047): the access tables (`organization`, `principal`, `principal_identity`, `role_binding`, `idp_group_mapping`, `auth_session`, `access_audit`) can live in the operational store on Postgres/Lakebase (port #18, ops revision `ops_0004`, Postgres only), chosen by `access.store: platform \| ops`; `org_resource` and `resource_share` stay in the platform store. `lighthouse access store move` copies the rows. Not yet run on a workspace. |

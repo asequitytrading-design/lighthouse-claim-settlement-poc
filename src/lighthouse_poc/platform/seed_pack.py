@@ -86,6 +86,35 @@ class SeedTable:
     local_when: str | None = None  # rows with a value here belong to this workspace only: never exported
 
 
+# Seed tables that live with the people when ``access.store`` is ``ops`` (PF8, ADR-047): organizations and their group
+# mappings. ``org_resource`` stays in the platform store with the prompts and datasets it names.
+ACCESS_SEED_TABLES = frozenset({"organization", "idp_group_mapping"})
+
+
+@dataclass(frozen=True)
+class TableHome:
+    """Where the ``ACCESS_SEED_TABLES`` are read and written when the access store is not the platform store."""
+
+    query: Callable[[str], list[dict]]
+    execute: Callable[[str], Any]
+    schema: str
+    dialect: SqlDialect
+
+    def table(self, name: str) -> str:
+        return f"{self.schema}.{name}"
+
+
+def access_home(profile: Any, logger: logging.Logger) -> "TableHome | None":
+    """None while the access tables are in the platform store; else the operational store's schema (PF8)."""
+    if profile.access.store != "ops":
+        return None
+    from .dialect import PostgresDialect
+    from .access_sql import ops_access_sql, ops_store_for_access
+
+    query, execute = ops_access_sql(profile, logger)
+    return TableHome(query, execute, ops_store_for_access(profile).schema, PostgresDialect())
+
+
 CORE_TABLES = (
     SeedTable("use_case", ("use_case_id",), local_when="experiment_id"),  # linked experiments stay here (0012)
     SeedTable("app_config", ("app_name", "config_key")),
@@ -441,7 +470,9 @@ class SeedExporter:
         use_cases: Iterable[str] = (),
         workspace_values: Iterable[str] = (),
         clock: Callable[[], datetime] | None = None,
+        access_home: TableHome | None = None,
     ):
+        self.access_home = access_home
         self.names, self.prompt_schema, self._query, self.mlflow = names, prompt_schema, query, mlflow_port
         self.logger, self.app_name, self.dialect = logger, app_name, dialect or DatabricksDialect()
         self.use_cases, self.workspace_values = list(use_cases), [str(v) for v in workspace_values if v]
@@ -454,8 +485,13 @@ class SeedExporter:
         report, pack = StepReport(), SeedPack()
         tables = CORE_TABLES + (USAGE_TABLES if include_usage else ())
         for table in tables:
+            home = self.access_home if table.name in ACCESS_SEED_TABLES else None
             try:
-                rows = self._query(f"SELECT * FROM {self.names.table(table.name)}")
+                rows = (
+                    home.query(f"SELECT * FROM {home.table(table.name)}")
+                    if home
+                    else self._query(f"SELECT * FROM {self.names.table(table.name)}")
+                )
             except Exception as exc:
                 report.add(f"table {table.name}", "SKIP", f"not readable ({type(exc).__name__})")
                 continue
@@ -607,7 +643,9 @@ class SeedImporter:
         app_name: str | None = None,
         dialect: SqlDialect | None = None,
         batch_size: int = 200,
+        access_home: TableHome | None = None,
     ):
+        self.access_home = access_home
         self.names, self.prompt_schema, self._query, self._execute = names, prompt_schema, query, execute
         self.mlflow, self.logger, self.experiment = mlflow_port, logger, experiment
         self.dialect, self.batch_size = dialect or DatabricksDialect(), batch_size
@@ -794,17 +832,19 @@ class SeedImporter:
     def _insert(self, table: SeedTable, rows: list[dict]) -> int:
         if not rows:
             return 0
-        fq = self.names.table(table.name)
+        home = self.access_home if table.name in ACCESS_SEED_TABLES else None
+        fq = home.table(table.name) if home else self.names.table(table.name)
+        query, execute = (home.query, home.execute) if home else (self._query, self._execute)
         keys = ", ".join(table.keys)
-        existing = {tuple(str(r[k]) for k in table.keys) for r in self._query(f"SELECT {keys} FROM {fq}")}
+        existing = {tuple(str(r[k]) for k in table.keys) for r in query(f"SELECT {keys} FROM {fq}")}
         new = [r for r in rows if tuple(str(r.get(k)) for k in table.keys) not in existing]
         if not new:
             return 0
         columns = sorted({c for r in new for c in r if c not in table.skip})
-        lit = self.dialect.literal
+        lit = (home.dialect if home else self.dialect).literal
         values = [f"({', '.join(lit(r.get(c)) for c in columns)})" for r in new]
         for start in range(0, len(values), self.batch_size):
-            self._execute(
+            execute(
                 f"INSERT INTO {fq} ({', '.join(columns)}) VALUES " + ", ".join(values[start : start + self.batch_size])
             )
         return len(new)

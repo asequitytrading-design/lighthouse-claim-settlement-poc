@@ -506,6 +506,17 @@ def readiness(env: dict) -> int:
         check(True, ops, "")
     except SetupFailed as exc:
         check(False, "", f"{str(exc).splitlines()[-1]} (python3 scripts/setup_local.py migrates it)")
+    if env.get("LIGHTHOUSE_ACCESS_STORE", "platform").lower() == "ops":  # PF8: people, bindings, sessions and audit
+        try:
+            status = lighthouse("access", "store", "status", env=env)
+            check(
+                "holds people" in status,
+                "access store: ops (operational store), it holds the people",
+                "access store: ops, but the operational store is empty: copy first with access.store at platform "
+                "(LIGHTHOUSE_ACCESS_STORE unset): `lighthouse --profile local-postgres access store move`, then switch",
+            )
+        except SetupFailed as exc:
+            check(False, "", f"access store: ops, but {str(exc).splitlines()[-1]}")
     python = VENV / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     worker = subprocess.run(
         [str(python), "-c", "import lighthouse_worker.main, pgqueuer"], env=env, capture_output=True, text=True

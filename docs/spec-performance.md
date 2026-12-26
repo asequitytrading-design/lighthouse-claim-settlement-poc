@@ -5,7 +5,7 @@ the app on the client's Databricks workspace (2026-12-18, release v6), checked a
 mechanism below is still in the code. **Part B** (harness, listing pages on Postgres, PF10 to PF18) was planned on 2026-12-25 and
 stands below part A. Items, owners and order are under *Work items*; their rows are on the Work
 board (`docs/ledger/board.md`). Shared numbers claimed here: **ADR-046** (PF1), **ADR-047** and **revision 0036**
-(PF8, if built), coupling map **1.23.0** (PF7) and **1.24.0** (PF8).
+(PF8, if built; built as ops revision `ops_0004`, see the PF8 status), coupling map **1.23.0** (PF7) and **1.45.0** (PF8, 1.24.0 was passed).
 
 **Database (decided 2026-12-20):** Postgres is the platform's relational database, with **pgvector** (embeddings, semantic cache) and **PgQueuer** (background jobs). In the POC phase it runs on **Databricks Lakebase**; once the dev environment is ready it runs on **Amazon RDS for PostgreSQL**, as the target architecture (AWS + Databricks + Kong) says. Locally: `local-postgres`.
 
@@ -35,7 +35,7 @@ timings: no per-request timings or app service-principal SQL history were availa
 | PD-2 | **Access stays exactly as strict.** A revoked session or suspended person is refused on the next request; a role change shows on the next request; organization isolation unchanged. Reuse happens **within one request** only; no cross-request permission cache, no TTL on bindings, no bypass of identity or permission checks for data routes (a reviewed allow-list of static files may skip session resolution). | Speed must not cost access control (ADR-028). |
 | PD-3 | **No bigger compute first.** No warehouse resize, more clusters, longer auto-stop or extra app workers until PF0 shows saturation or queueing; caches and evaluation jobs are process-local, so more workers need their own design. | The review found repeated work, not saturation; polling also keeps the warehouse from idling. |
 | PD-4 | **Targets** (agreed with the Lead; measured with PF0 on the client's workspace in PF9): warm core API routes p95 ≤ 1 s; warm Home shell usable ≤ 2 s (optional cards later); warm People page p95 ≤ 2 s; no overlapping polls and no hidden-tab polling; an active evaluation shows progress within 2-5 s; a session touch alone never evicts analytical page results. | From the review's acceptance plan. |
-| PD-5 | **PF8 is gated.** The access store moves to Lakebase only if PF0-PF5 together still miss PD-4 on the client's workspace (PF9's interim numbers); it starts with ADR-047. | It is the largest change; the cheaper fixes may be enough. |
+| PD-5 | **PF8 was gated; the gate is met (2026-12-23).** The access store moves to Lakebase only if PF0-PF5 together still miss PD-4 on the client's workspace (PF9's interim numbers). The Lead's measurements of 2026-12-23 (log entry *X-107 to X-113 planned*) show the time is round trips to the warehouse, so PF8 started with ADR-047. | It is the largest change; the cheaper fixes were tried first. |
 | PD-6 | **Order.** X-17 (formatting) merges before any PF branch starts; then PF0 first (measurement), PF1 and PF3 on the backend, PF2 → PF4 → PF6 on the front end (same files, one after the other), PF5 after PF1. | Avoids conflicts and gives every item a baseline. |
 | PD-7 | **Logs stay clean.** Timing lines carry route template, request ID, status, durations and counts; never tokens, cookies, SQL literals, e-mails or prompt text. | CLAUDE.md logging rules. |
 
@@ -169,11 +169,15 @@ setup and `docs/deployment-runbook.md` say how to check it. **Tests:** the fallb
 
 ### PF8: access store on Lakebase (gated, PD-5)
 
-**Builds:** ADR-047 first. The access tables (sessions, identities, principals, bindings, organizations, group
-mappings, audit) on Lakebase through the existing `postgres` dialect and the same revision chain (revision 0036 if a
-change is needed), chosen in the profile; analytical data stays in Unity Catalog; a data move for existing
-workspaces; portability map 1.24.0. **Tests:** the whole access suite on Postgres; the move keeps every row.
-**Done when:** PF9 shows the access part of a request in milliseconds.
+**Status (2026-12-25, #281): built locally** (ADR-047; `platform/alembic_ops/versions/ops_0004_access_tables.py`, `platform/access_sql.py`, `platform/access_move.py`, `access.store` in the profiles, `lighthouse access store move`, seed pack follows). Run on the local stack with `LIGHTHOUSE_ACCESS_STORE=ops`: sign-in, logout, people, organizations, shares, a suspended person refused on the next request, the audit. **Not run on Databricks or Lakebase** (needs the Lead's OK) and no before and after numbers yet: that is PF9.
+
+**Builds:** ADR-047 first. Seven access tables (sessions, identities, principals, bindings, organizations, group mappings,
+audit) on the operational Postgres (Lakebase) in the operational chain (`ops_0004`; this replaces the spec's first
+wording "same revision chain, revision 0036", see ADR-047), chosen in the profile (`access.store: platform | ops`);
+`org_resource` and `resource_share` stay in the platform store; analytical data stays in Unity Catalog; a data move for
+existing workspaces (`lighthouse access store move`); portability map 1.45.0. **Tests:** the whole access contract on
+Postgres (platform and operational store), the move keeps every row, the seed pack follows. **Done when:** PF9 shows the
+access part of a request in milliseconds.
 
 ### PF9: the *before* report on the client's workspace
 

@@ -234,7 +234,7 @@ def import_seed(ctx: JobContext, request: SeedJob) -> dict[str, Any]:
 
     from .platform.dialect import dialect_for
     from .platform.runtime import platform_names
-    from .platform.seed_pack import MlflowWorkspace, SeedImporter, SeedPack
+    from .platform.seed_pack import MlflowWorkspace, SeedImporter, SeedPack, access_home
 
     _go(ctx)
     names = platform_names(ctx.profile)
@@ -250,6 +250,7 @@ def import_seed(ctx: JobContext, request: SeedJob) -> dict[str, Any]:
         experiment=request.experiment or ctx.profile.experiment,
         app_name=request.app_name,
         dialect=dialect_for(ctx.profile),
+        access_home=access_home(ctx.profile, ctx.logger),
     ).run(pack, include_usage=request.include_usage)
     return {
         "passed": report.passed,

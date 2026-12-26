@@ -465,3 +465,69 @@ def test_who_retired_or_changed_something_never_reaches_a_pack():
     }
     assert without_people(row) == {**row, "created_by": USER, "updated_by": USER, "retired_by": USER}
     assert "example.com" not in str(without_people({"rows": [row]}))
+
+
+# ----- PF8: with access.store ops, organizations and group mappings are read and written where the people are
+ORG_ROW = {
+    "org_id": "team-x",
+    "slug": "team-x",
+    "name": "Team X",
+    "status": "active",
+    "created_by": "seed",
+    "created_at": AT,
+}
+MAPPING_ROW = {
+    "mapping_id": "m1",
+    "issuer": "urn:issuer",
+    "idp_group": "group-x",
+    "org_id": "team-x",
+    "role": "developer",
+    "created_by": "seed",
+    "created_at": AT,
+}
+
+
+def _home(rows=None):
+    from lighthouse_poc.platform.dialect import PostgresDialect
+    from lighthouse_poc.platform.seed_pack import TableHome
+
+    sql = RecordingSql()
+    sql.existing = rows or {}
+    return TableHome(sql.query, sql.execute, "lighthouse_ops", PostgresDialect()), sql
+
+
+def test_export_reads_organizations_and_mappings_from_the_access_store():
+    home, sql = _home({"organization": [ORG_ROW], "idp_group_mapping": [MAPPING_ROW]})
+    pack, report = _exporter(access_home=home).export(include_usage=False)
+    assert report.passed
+    assert [r["org_id"] for r in pack.tables["organization"]] == ["team-x"]  # the platform source had none
+    assert [r["mapping_id"] for r in pack.tables["idp_group_mapping"]] == ["m1"]
+
+
+def test_import_writes_organizations_and_mappings_to_the_access_store_only():
+    home, access_sql = _home()
+    pack, _ = _exporter().export(include_usage=False)
+    pack.tables["organization"] = [dict(ORG_ROW, created_at=AT.isoformat())]
+    pack.tables["idp_group_mapping"] = [dict(MAPPING_ROW, created_at=AT.isoformat())]
+    sql, mlflow = RecordingSql(), FakeMlflow()
+    importer = SeedImporter(
+        PlatformNames("lighthouse_demo", ""),
+        "lighthouse",
+        sql.query,
+        sql.execute,
+        mlflow,
+        LOG,
+        experiment="/Shared/lighthouse",
+        access_home=home,
+    )
+    importer.dialect = type(importer.dialect)()
+    report = importer.run(pack)
+    assert report.passed
+    in_access = "\n".join(access_sql.statements)
+    in_platform = "\n".join(sql.statements)
+    assert (
+        "INSERT INTO lighthouse_ops.organization" in in_access
+        and "INSERT INTO lighthouse_ops.idp_group_mapping" in in_access
+    )
+    assert ".organization " not in in_platform and "idp_group_mapping" not in in_platform
+    assert "INSERT INTO lighthouse_demo" in in_platform  # the other tables still go to the platform store
