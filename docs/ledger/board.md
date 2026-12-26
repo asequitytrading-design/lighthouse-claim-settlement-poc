@@ -8,7 +8,7 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 (`python3 scripts/ledger.py archive`, `python3 scripts/ledger.py find <item>`). Phase 2-3 items of
 `docs/spec-workspace-v2.md` (B4-B9, B7a, D1, E1) were dropped with S1, S2, B1, B2, B10 on 2026-12-20 (X-60).
 
-**Next free:** ADR-064, revision 0052, ops revision ops_0009, coupling map 1.50.0 (claim them in the item's *Notes*).
+**Next free:** ADR-065, revision 0052, ops revision ops_0009, coupling map 1.50.0 (claim them in the item's *Notes*).
 
 | Item | What | Owner | Status | Branch | Updated | Notes | Priority | Area |
 |---|---|---|---|---|---|---|---|---|
@@ -155,3 +155,13 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 | PF15 | Use cases, Golden Datasets, Scorers and Create prompt load only what they show | SDE3 | open | – | 2026-12-25 | `docs/spec-performance.md` (part B); after PF13, PF16 | P1 | api, web |
 | PF18 | The *after* report on the client's workspace, compared with PF9 | Lead | open | – | 2026-12-25 | `docs/spec-performance.md` (part B); after PF9, PF15, PF17 | P1 | docs |
 | X-144 | The council's warning before rejecting or withdrawing names the defaults and the knowledge index too, and *Edit model* keeps the embeddings model usable while the index uses it | SDE3 | open | – | 2026-12-26 | Reviews of #279 and #275; what to build is in the log entry *X-144 planned*; `api/model_council.py`, `api/models_admin.py`; after MM11, X-124 | P1 | core, api, web |
+| X-145 | Plan: the repository moves to a private GitLab project | Lead | done #PRNUM | `docs/x-145-plan-gitlab-move` | 2026-12-26 | `docs/spec-gitlab-move.md`; ledger and spec only | – | docs |
+| GL1 | Access to GitLab from the Lead's machine; what the server offers (edition, runners, package registry), and the questions for the team that runs it | Lead | open | – | 2026-12-26 | `docs/spec-gitlab-move.md` | P0 | docs |
+| GL2 | A hand-over zip can be downloaded without an account, with a token that opens packages only | Lead | open | – | 2026-12-26 | `docs/spec-gitlab-move.md`; after GL1 | P0 | docs |
+| GL8 | The POC repository becomes private | Lead | open | – | 2026-12-26 | `docs/spec-gitlab-move.md`; after GL2 | P0 | docs |
+| GL3 | The full history checked for secrets, client data and people | Lead | open | – | 2026-12-26 | `docs/spec-gitlab-move.md` | P0 | docs |
+| GL4 | The checks run on GitLab: Python, UI, Postgres, `pr-ready`; rehearsed in a throwaway project | Lead | open | – | 2026-12-26 | `docs/spec-gitlab-move.md`; after GL1 | P1 | docs |
+| GL5 | Team skills, rules and templates work with GitLab merge requests | Lead | open | – | 2026-12-26 | `docs/spec-gitlab-move.md`; after GL4; ADR-064 | P1 | docs |
+| GL6 | Manual for developers to set up from GitLab, tried by one of them | Lead | open | – | 2026-12-26 | `docs/spec-gitlab-move.md`; after GL5 | P1 | docs |
+| GL7 | Switch day: the team pauses, `dev` and `main` are pushed and compared, everybody sets up from GitLab | Lead | open | – | 2026-12-26 | `docs/spec-gitlab-move.md`; after GL3, GL4, GL5, GL6 | P1 | docs |
+| GL9 | The POC repository is archived | Lead | open | – | 2026-12-26 | `docs/spec-gitlab-move.md`; after GL7, GL8 | P2 | docs |
