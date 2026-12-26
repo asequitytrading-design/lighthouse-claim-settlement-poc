@@ -146,7 +146,7 @@ def install_prompts(web):
 
     @app.get("/api/prompts")
     def prompts(request: Request):
-        services.ask_prompt_index_check(requester_of(request))  # PF12: the index is checked when a list is opened
+        services.ask_prompt_index_check()  # PF12: the index is checked when a list is opened
         listed = _registry_call(services.registry_service.list_prompts)
         scope = scope_of(request)
         listed = [p for p in listed if scope.opens_prompt(p["name"])] if scope else listed

@@ -488,3 +488,46 @@ def test_a_job_started_for_a_group_is_stopped_by_someone_else_and_one_that_ended
     assert jobs.stop_started_for(queued.job_id) is None  # already ended
     assert jobs.stop_started_for("no-such-job") is None
     assert jobs.get(ALICE, queued.job_id).status.value == "cancelled"
+
+
+# ------------------------------------------------------------------ a job of the system (PF12 review, S5)
+def test_a_system_job_belongs_to_nobody_checks_nobody_and_is_in_no_ones_activity():
+    class Nobody(Exception):
+        pass
+
+    class Refuses:
+        def require(self, requester, permission, **kw):
+            raise Nobody(permission)
+
+        def allows(self, requester, permission, **kw):
+            return False
+
+    check = JobKind(
+        "platform.system_check",
+        EvalRequest,
+        permission="eval.run",
+        system=True,
+        dedupe=lambda r: "all",
+        dedupe_while_open=True,
+    )
+    queue = InMemoryJobQueue()
+    jobs = JobService(
+        InMemoryJobStore(),
+        queue,
+        JobKindRegistry((check, FIXED)),
+        logger=logging.getLogger("test.jobs"),
+        access=Refuses(),
+    )
+    first = jobs.enqueue_system("platform.system_check", req())
+    assert first.created and (first.job.principal_id, first.job.org_id) == (None, None)
+    assert not jobs.enqueue_system("platform.system_check", req()).created  # one waits: the same check
+    assert len(queue.entries) == 1
+    assert jobs.recheck(first.job.job_id).job_id == first.job.job_id  # no person to ask again
+    with pytest.raises(JobPayloadInvalid, match="not a system job"):  # a person's kind is never asked this way
+        jobs.enqueue_system("platform.sync", req())
+    with pytest.raises(Nobody):  # and a person asking by hand is still checked
+        jobs.enqueue(ALICE, "platform.system_check", req())
+    open_jobs = JobService(
+        jobs.store, InMemoryJobQueue(), JobKindRegistry((check,)), logger=logging.getLogger("test.jobs")
+    )
+    assert open_jobs.list(ALICE).total == 0 and open_jobs.list(ALICE, mine=True).total == 0

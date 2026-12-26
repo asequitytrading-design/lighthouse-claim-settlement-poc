@@ -288,7 +288,8 @@ PROMPT_INDEX_CHECK_JOB = REGISTRY.register(
         "prompts.index_check",
         NoInput,
         label="Prompt index check",
-        permission="registry.view",  # whoever opens the lists may ask for it; it reads MLflow and writes the index only
+        permission="registry.view",  # for a person who asks by hand; the automatic check is a job of the system
+        system=True,  # nobody's in Activity, no finish notice: opening a list must not start a job in someone's name
         result_permission="registry.view",
         handler=run_prompt_index_check,
         result_kind="small",

@@ -51,7 +51,7 @@ def _services(profile=None):
     fake = SimpleNamespace(
         profile=profile or load_profile("local-postgres"),
         logger=LOG,
-        enqueue_operation=lambda who, kind, payload=None: asked.append((who, kind)),
+        job_service=SimpleNamespace(enqueue_system=lambda kind, payload=None: asked.append(kind)),
     )
     return fake, asked
 
@@ -65,30 +65,30 @@ def test_opening_a_list_asks_for_a_check_when_the_last_complete_one_is_old_or_mi
     for checked_at in (None, old):
         fake, asked = _services()
         _install(_Index(checked_at))
-        AppServices.ask_prompt_index_check(fake, "someone")
-        assert asked == [("someone", "prompts.index_check")]
+        AppServices.ask_prompt_index_check(fake)
+        assert asked == ["prompts.index_check"]
 
 
 def test_a_recent_check_is_not_asked_for_again_and_the_state_is_read_once_in_thirty_seconds():
     fake, asked = _services()
     _install(_Index(datetime.now(timezone.utc) - timedelta(seconds=20)))
-    AppServices.ask_prompt_index_check(fake, "someone")
+    AppServices.ask_prompt_index_check(fake)
     assert asked == []
     _install(_Index(None))  # now it would ask, but this process looked a moment ago
-    AppServices.ask_prompt_index_check(fake, "someone")
+    AppServices.ask_prompt_index_check(fake)
     assert asked == []
 
 
 def test_nothing_is_asked_without_an_index_or_a_schedule_and_a_failure_never_reaches_the_list():
     fake, asked = _services()
     changes.install(None)
-    AppServices.ask_prompt_index_check(fake, "someone")
+    AppServices.ask_prompt_index_check(fake)
     off, asked_off = _services(replace_index(load_profile("local-postgres"), check_seconds=0))
     _install(_Index(None))
-    AppServices.ask_prompt_index_check(off, "someone")
+    AppServices.ask_prompt_index_check(off)
     broken, asked_broken = _services()
     _install(_Index(fail=True))
-    AppServices.ask_prompt_index_check(broken, "someone")  # must not raise
+    AppServices.ask_prompt_index_check(broken)  # must not raise
     assert asked == [] and asked_off == [] and asked_broken == []
 
 

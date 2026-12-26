@@ -291,7 +291,7 @@ class AppServices:
 
         return self.job_service.enqueue(requester, kind, payload or {})
 
-    def ask_prompt_index_check(self, requester) -> None:
+    def ask_prompt_index_check(self) -> None:
         """A prompt list was opened: when the last complete check of the index is older than ``prompt_index.check_seconds``,
         ask for one (PF12). An embedded worker sleeps with the app, so its schedule alone may not have run. Never waits,
         never raises, and reads the index's state at most once every 30 seconds in this process."""
@@ -310,7 +310,9 @@ class AppServices:
             checked = (indexer.index.state()["checks"].get("prompts") or {}).get("checked_at")
             if checked is not None and (datetime.now(timezone.utc) - checked).total_seconds() < config.check_seconds:
                 return
-            self.enqueue_operation(requester, "prompts.index_check")
+            import lighthouse_poc.platform.ops_jobs  # noqa: F401 - registers the kinds before the first enqueue
+
+            self.job_service.enqueue_system("prompts.index_check")  # a job of the system, not of the person who looked
         except Exception as exc:  # a list never waits for, or fails because of, its index
             self.logger.warning("prompt_index_ask_failed", extra={"error_type": type(exc).__name__})
 
