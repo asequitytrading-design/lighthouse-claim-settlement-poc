@@ -15,6 +15,7 @@ default:
 
 python:
   extends: .code
+  resource_group: python  # one at a time: two at once exhaust the runner's memory (measured, GL4)
   image: python:3.12
   services:
     - name: pgvector/pgvector:0.8.0-pg16
@@ -37,6 +38,7 @@ python:
 
 ui:
   extends: .code
+  resource_group: ui
   image: node:22
   cache:
     key:

@@ -81,3 +81,5 @@ def test_the_pipeline_keeps_up_with_github():
     jobs = [k for k in ("python", "ui", "pr-ready", "main-from-dev")]
     assert all("rules" in pipeline[j] or "rules" in pipeline[pipeline[j]["extends"]] for j in jobs)
     assert "deploy" not in pipeline
+    # one heavy job of a kind at a time: the runner cannot hold two
+    assert pipeline["python"]["resource_group"] == "python" and pipeline["ui"]["resource_group"] == "ui"
