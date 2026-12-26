@@ -7,6 +7,7 @@ them, so the tests do not see each other's.
 
 import logging
 import os
+import threading
 import uuid
 from dataclasses import replace
 
@@ -549,6 +550,34 @@ def test_s2_status_compares_what_mlflow_says_and_not_only_names_and_marks(kit):
     other = kit.name("x")
     mlflow.genai.register_prompt(name=other, template="t {{a}}", commit_message="c")
     assert kit.indexer.compare()["missing"] == [other]
+
+
+def test_x148_the_tag_mlflow_adds_after_a_registration_does_not_make_the_index_differ(kit, monkeypatch):
+    # register_prompt starts a thread that tags the prompt with its experiment after the call has returned:
+    # the index may read the prompt before or after that, and must say the same either way
+    key = "_mlflow_experiment_ids"
+    release, tagged = threading.Event(), threading.Event()
+    real = mlflow.MlflowClient.set_prompt_tag
+
+    def set_prompt_tag(client, name, key, value):
+        if key != "_mlflow_experiment_ids":
+            return real(client, name, key, value)
+        release.wait(60)  # only ends a broken run
+        real(client, name, key, value)
+        tagged.set()
+
+    monkeypatch.setattr(mlflow.MlflowClient, "set_prompt_tag", set_prompt_tag)
+    name = kit.name()
+    kit.registry.register(name, "a {{b}}", "first")  # the index reads the prompt while MLflow's thread is held
+    try:
+        assert key not in (kit.client.get_prompt(name).tags or {})
+    finally:
+        release.set()
+    assert tagged.wait(60) and kit.client.get_prompt(name).tags[key]
+    assert not any(kit.indexer.compare().values())
+    assert key not in kit.rows(name)[0]["tags"]
+    kit.indexer.settle(name)  # read after the tag: the same row
+    assert not any(kit.indexer.compare().values()) and key not in kit.rows(name)[0]["tags"]
 
 
 # ---------------------------------------------------------------- second review of PR #285
