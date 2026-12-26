@@ -16,16 +16,16 @@ do nothing.
 
 from __future__ import annotations
 
-import logging
 import threading
 from contextlib import contextmanager
 from typing import Iterator
 
+from ..logging_config import get_logger
 from .indexer import PromptIndexer
 
 _lock = threading.Lock()
 _installed: PromptIndexer | None = None
-LOG = logging.getLogger("lighthouse_poc.prompt_index")
+LOG = get_logger("lighthouse_poc.prompt_index")
 
 
 def install(indexer: PromptIndexer | None) -> None:
