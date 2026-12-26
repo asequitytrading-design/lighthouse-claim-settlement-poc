@@ -1991,7 +1991,7 @@ costs calls in the background, not on a page. To be revisited with the PF9 numbe
 ## ADR-064: The repository moves to a private GitLab project; review stays a team rule (GL, 2026-12-26)
 
 **Context.** The code was public, and colleagues should be able to join. The company's server runs the free edition of GitLab.
-The decisions are GL-D1 to GL-D9 of `docs/spec-gitlab-move.md`; this records the lasting ones.
+The decisions are GL-D1 to GL-D9 and GL-D11 of `docs/spec-gitlab-move.md`; this records the lasting ones.
 
 **Decision.**
 - One switch after preparation: one repository accepts changes at any time. The history of `dev` and `main` moves as it is.
@@ -2001,6 +2001,8 @@ The decisions are GL-D1 to GL-D9 of `docs/spec-gitlab-move.md`; this records the
   workflows stay beside `.gitlab-ci.yml`, and the client's Copilot kit stays GitHub's.
 - **What the server enforces:** nobody pushes to `dev` or `main`; merging is for Maintainers and Owners; a merge waits for a
   green pipeline and for every thread to be resolved (set on switch day, GL7).
+- The full tests run on the runner for `dev` into `main` only (GL-D11: the shared runner is small). A merge request into `dev`
+  is tested by its author and again on a teammate's machine.
 - **What is only agreed:** a teammate approves the last commit and the check summary is all green; only the Lead merges. The
   skills refuse to merge otherwise. An Owner can still press *Merge*, so the owners agree not to.
 - A hand-over zip is given out from the project's package registry with a token that reads packages only.
