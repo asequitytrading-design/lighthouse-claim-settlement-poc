@@ -20,6 +20,7 @@ ACCESS_TABLES = {
     "auth_session",
     "access_audit",
 }
+INDEX_TABLES = {"prompt_index", "prompt_version_index", "experiment_index", "index_state"}
 pytestmark = pytest.mark.skipif(not URL, reason="LIGHTHOUSE_TEST_PG_URL not set (local Postgres only)")
 LOG = logging.getLogger("test")
 
@@ -65,17 +66,20 @@ def test_upgrade_downgrade_and_upgrade_again(store):
     migrator = OpsMigrator(store, LOG)
     assert migrator.current() == []
     migrator.upgrade()
-    assert migrator.current() == ["ops_0004"]
+    assert migrator.current() == ["ops_0005"]
     assert {"job", "job_event", "schedule_run", "ops_alembic_version", "lh_pgqueuer"} <= _tables(store)
     assert ACCESS_TABLES <= _tables(store)  # PF8: the access store's tables
+    assert INDEX_TABLES <= _tables(store)  # PF12: the index of prompts and experiments
     assert ops_status(store.config, LOG).status == OK
     migrator.downgrade("base")
     assert migrator.current() == [] and not ({"job", "job_event", "schedule_run"} | ACCESS_TABLES) & _tables(store)
     assert "lh_pgqueuer" in _tables(store)  # PgQueuer's tables stay
     assert ops_status(store.config, LOG).status == BEHIND
     migrator.upgrade()
-    assert migrator.current() == ["ops_0004"] and ops_status(store.config, LOG).status == OK
-    migrator.downgrade("ops_0003")  # one step back: only the access tables go (PF8)
+    assert migrator.current() == ["ops_0005"] and ops_status(store.config, LOG).status == OK
+    migrator.downgrade("ops_0004")  # one step back: only the index tables go (PF12)
+    assert migrator.current() == ["ops_0004"] and not INDEX_TABLES & _tables(store) and ACCESS_TABLES <= _tables(store)
+    migrator.downgrade("ops_0003")  # one more: only the access tables go (PF8)
     assert migrator.current() == ["ops_0003"] and not ACCESS_TABLES & _tables(store) and "job" in _tables(store)
     migrator.downgrade("ops_0001")  # two more: only schedule_run goes
     assert migrator.current() == ["ops_0001"] and "schedule_run" not in _tables(store) and "job" in _tables(store)

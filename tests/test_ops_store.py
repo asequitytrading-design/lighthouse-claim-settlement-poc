@@ -103,7 +103,7 @@ def test_lakebase_outside_the_app_takes_host_database_and_user_from_the_profile(
 
 def test_the_head_revision_by_name_also_upgrades_the_queue():
     migrator = OpsMigrator(None, LOG)
-    assert migrator.reaches_head("head") and migrator.reaches_head("ops_0004") and not migrator.reaches_head("ops_0003")
+    assert migrator.reaches_head("head") and migrator.reaches_head("ops_0005") and not migrator.reaches_head("ops_0004")
 
 
 @pytest.mark.parametrize("schema", ["Lighthouse_ops", "ops;drop", "", "1ops"])
@@ -155,8 +155,20 @@ def test_offline_sql_creates_the_schema_tables_and_the_dedupe_index():
 
 
 def test_no_text_column_for_prompts_or_payloads():
-    sql = OpsMigrator(None, LOG).offline_sql().lower()
+    sql = OpsMigrator(None, LOG).offline_sql("ops_0003").lower()  # the job tables (ops_0001 to ops_0003)
     assert "payload jsonb" not in sql and "prompt" not in sql
+
+
+def test_the_prompt_index_has_no_column_for_a_prompt_text():
+    """PD-10: the index holds what a page draws; the template is read live from MLflow when a prompt is opened."""
+    import re
+
+    full, before = OpsMigrator(None, LOG).offline_sql().lower(), OpsMigrator(None, LOG).offline_sql("ops_0004").lower()
+    assert full.startswith(before)
+    added = full[len(before) :]  # what ops_0005 adds
+    columns = set(re.findall(r"^\s{4}([a-z_]+) ", added, flags=re.M))
+    assert {"name", "version", "status", "change_note", "variables"} <= columns
+    assert not columns & {"template", "text", "body", "content", "prompt_text", "messages"}
 
 
 class _FakeMigrator:
