@@ -163,7 +163,7 @@ The board keeps the active rows and the ten newest closed ones; older closed row
 | X-146 | The seed pack's approval records hold a role, not a person's name | Lead | open | – | 2026-12-26 | Found in GL3; `platform/seed_pack.py` `PERSON_FIELDS` and `seed/demo` (generated: ask before an export from Databricks) | P2 | core |
 | X-147 | The licence file and the licence section of the README are removed before the move | Lead | done #291 | `docs/x-147-remove-licence` | 2026-12-26 | Review of #290; `docs/spec-gitlab-move.md` (GL-D2, GL7) | P0 | docs |
 | GL4 | The checks run on GitLab: Python, UI, Postgres, `pr-ready`; measured on the runner first, rehearsed on a temporary branch | Lead | open | – | 2026-12-26 | `docs/spec-gitlab-move.md`; after GL1, GL3 | P1 | docs |
-| GL5 | Team skills, rules and templates work with GitLab merge requests | Lead | in review #PR | `feat/gl5-gitlab-skills` | 2026-12-26 | `docs/spec-gitlab-move.md`; after GL1, GL3; ADR-064 | P1 | docs |
+| GL5 | Team skills, rules and templates work with GitLab merge requests | Lead | in review #293 | `feat/gl5-gitlab-skills` | 2026-12-26 | `docs/spec-gitlab-move.md`; after GL1, GL3; ADR-064 | P1 | docs |
 | GL6 | Manual for developers to set up from GitLab, tried by one of them | Lead | open | – | 2026-12-26 | `docs/spec-gitlab-move.md`; after GL5 | P1 | docs |
 | GL7 | Switch day: the team pauses, `dev` and `main` are pushed and compared, everybody sets up from GitLab | Lead | open | – | 2026-12-26 | `docs/spec-gitlab-move.md`; after GL3, GL4, GL5, GL6 | P1 | docs |
 | GL9 | The POC repository is archived | Lead | open | – | 2026-12-26 | `docs/spec-gitlab-move.md`; after GL7, GL8 | P2 | docs |
