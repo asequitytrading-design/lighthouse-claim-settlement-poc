@@ -86,6 +86,9 @@ def bootstrap(args, out: TextIO) -> Context:
     from .platform.live import live_profile
 
     profile = live_profile(profile, logger, wait=True)  # models saved in the app work here too (ADR-041)
+    from .prompt_index.runtime import install_for
+
+    install_for(profile, logger)  # a prompt changed from the command line is in the index at once (PF12)
     return Context(profile, logger, MLflowPromptRegistry(logger), prompt_name, out)
 
 

@@ -15,7 +15,10 @@ Schedules (``lighthouse_poc.jobs.schedules``), which used to be daemon threads o
 - ``gateway.check``: compare the AI gateway with the Agent Registry and repair it (ADR-039), every
   ``gateway.admin.check_seconds`` while the profile manages its gateway;
 - ``usage.collect``: Kong's call log into ``gateway_usage`` (B3), every ``platform.usage_collect_seconds`` with
-  ``usage_source: kong_log``.
+  ``usage_source: kong_log``;
+- ``prompts.index_check``: the index of prompts and experiments against MLflow (PF12, ADR-063), every
+  ``prompt_index.check_seconds`` while an operational store is configured; ``prompts.index_check`` is also a job kind, asked
+  when a list is opened and the last complete check is older (an embedded worker sleeps with the app).
 
 The worker imports this module (``lighthouse_worker.main.KIND_MODULES``); importing it registers everything. What a
 round needs (the gateway's state, a warehouse engine) is built once per profile and kept, so a round every 15 seconds
@@ -91,6 +94,42 @@ GATEWAY_CHECK = SCHEDULES.register(
 )
 USAGE_COLLECT = SCHEDULES.register(
     Schedule("usage.collect", usage_collect_every, usage_collect, "Kong's call log into gateway_usage (B3)")
+)
+
+
+# ------------------------------------------------------------------ prompts.index_check
+def prompt_index_every(profile: Any) -> float:
+    config = getattr(profile, "prompt_index", None)
+    if config is None or not config.enabled or profile.ops_store.kind == "none":
+        return 0.0
+    return max(float(config.check_seconds), 0.0)
+
+
+def prompt_index_check(profile: Any, logger: logging.Logger) -> dict[str, Any]:
+    """One round of the check: prompts (a few per round, oldest first), then experiments. Counts and results only."""
+    from ..prompt_index.runtime import build_indexer
+
+    indexer = once_per_profile(profile, "prompt_indexer", lambda: build_indexer(profile, logger))
+    if indexer is None:
+        return {"index": "off"}
+    prompts, experiments = indexer.run()
+    return {
+        "prompts": prompts.result,
+        "prompts_read": prompts.read,
+        "prompts_removed": prompts.removed,
+        "prompts_due": prompts.due,
+        "experiments": experiments.result,
+        "experiments_read": experiments.read,
+    }
+
+
+PROMPT_INDEX_CHECK = SCHEDULES.register(
+    Schedule(
+        "prompts.index_check",
+        prompt_index_every,
+        prompt_index_check,
+        "Index of prompts and experiments equals MLflow (PF12, ADR-063)",
+    )
 )
 
 
@@ -176,6 +215,10 @@ def run_gateway_check(ctx, _: NoInput) -> dict:
     return gateway_check(ctx.profile, ctx.logger)
 
 
+def run_prompt_index_check(ctx, _: NoInput) -> dict:
+    return prompt_index_check(ctx.profile, ctx.logger)
+
+
 def record_release(ctx, request: ReleaseEvidence) -> dict:
     """``approval.record_decision`` in the worker; the result names how each part was recorded (statuses only)."""
     from mlflow import MlflowClient
@@ -230,6 +273,23 @@ GATEWAY_CHECK_JOB = REGISTRY.register(
         dedupe_while_open=True,
         resource_type="gateway",
         resource_id=lambda _: "agents",  # the AI Gateway page reads its newest check (Q6)
+    )
+)
+PROMPT_INDEX_CHECK_JOB = REGISTRY.register(
+    JobKind(
+        "prompts.index_check",
+        NoInput,
+        label="Prompt index check",
+        permission="registry.view",  # whoever opens the lists may ask for it; it reads MLflow and writes the index only
+        result_permission="registry.view",
+        handler=run_prompt_index_check,
+        result_kind="small",
+        timeout_seconds=600,
+        concurrency_limit=1,
+        dedupe=lambda _: "check",  # asked while one waits or runs: the same check
+        dedupe_while_open=True,
+        resource_type="prompt_index",
+        resource_id=lambda _: "all",
     )
 )
 RELEASE_RECORD = REGISTRY.register(

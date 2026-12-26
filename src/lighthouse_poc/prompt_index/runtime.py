@@ -38,6 +38,7 @@ def build_indexer(profile: Any, logger: logging.Logger) -> PromptIndexer | None:
 
     from ..prompt_registry import MLflowPromptRegistry
 
+    seconds = profile.prompt_index.check_seconds
     return PromptIndexer(
         MLflowPromptRegistry(logger),
         mlflow.MlflowClient(),
@@ -45,6 +46,8 @@ def build_indexer(profile: Any, logger: logging.Logger) -> PromptIndexer | None:
         logger,
         prompt_filter=prompt_filter_for(profile),
         configured=profile.prompt_name,
+        # a prompt is due a little before the next round, so a round never skips one that is nearly five minutes old
+        stale_seconds=max(30.0, seconds * 0.8) if seconds > 0 else 300.0,
     )
 
 
