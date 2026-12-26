@@ -6,6 +6,8 @@ the index switched off: every write is dropped and ``enabled`` is false, so page
 
 from __future__ import annotations
 
+import hashlib
+import json
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Protocol
@@ -19,6 +21,16 @@ class PromptSnapshot:
     summary: dict
     tags: dict = field(default_factory=dict)
     versions: tuple[dict, ...] = ()
+
+    @property
+    def digest(self) -> str:
+        """A hash of what a read derived, without any template: equal digests mean the index already says this."""
+        body = {
+            "summary": {k: v for k, v in self.summary.items() if k != "approved_versions" and k != "pending_versions"},
+            "tags": self.tags,
+            "versions": [{k: v for k, v in row.items() if k != "template"} for row in self.versions],
+        }
+        return hashlib.sha256(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -61,6 +73,9 @@ class PromptIndex(Protocol):
     def read_times(self) -> dict[str, datetime]:
         """When each indexed prompt was read, for reading the oldest first."""
 
+    def digests(self) -> dict[str, str]:
+        """The digest of each indexed prompt's last read (``PromptSnapshot.digest``)."""
+
     def prompts(self) -> list[dict]: ...
 
     def prompt_versions(self, name: str) -> list[dict]: ...
@@ -97,6 +112,9 @@ class NullPromptIndex:
     def record_check(self, kind: str, result: str, error_type: str | None = None) -> None: ...
 
     def read_times(self) -> dict[str, datetime]:
+        return {}
+
+    def digests(self) -> dict[str, str]:
         return {}
 
     def prompts(self) -> list[dict]:

@@ -40,6 +40,7 @@ class CheckReport:
     read: int = 0
     removed: int = 0
     due: int = 0  # still due after this round
+    corrected: int = 0  # prompts whose row differed from MLflow without a mark: changed directly in MLflow
     error_type: str | None = None
 
 
@@ -95,8 +96,11 @@ class PromptIndexer:
         return PromptSnapshot(name, summary, dict(getattr(prompt, "tags", None) or {}), tuple(rows))
 
     # ------------------------------------------------------------------ one prompt
-    def reread(self, name: str) -> bool:
-        """Read one prompt and write what MLflow says; True when its mark (if any) can go. Never raises."""
+    def reread(self, name: str, known: dict[str, str] | None = None, drift: list[str] | None = None) -> bool:
+        """Read one prompt and write what MLflow says; True when its mark (if any) can go. Never raises.
+
+        ``known`` (the digests before a check) and ``drift`` (collects names) count a prompt whose stored row differs
+        from what MLflow says now, for a prompt without a mark: a change made directly in MLflow."""
         try:
             started = self.index.now()
             try:
@@ -104,6 +108,8 @@ class PromptIndexer:
             except PromptGone:
                 self.index.remove_prompt(name, started)
             else:
+                if known is not None and drift is not None and name in known and known[name] != snapshot.digest:
+                    drift.append(name)
                 self.index.replace_prompt(snapshot, started)
             self.index.clear_mark(name, started)
             return True
@@ -124,7 +130,8 @@ class PromptIndexer:
             self.index.record_check(kind, "failed", type(exc).__name__)
             self.logger.warning("prompt_index_check_failed", extra={"error_type": type(exc).__name__})
             return CheckReport(kind, "failed", error_type=type(exc).__name__)
-        read_at, marks = self.index.read_times(), self.index.marks()
+        read_at, marks, known = self.index.read_times(), self.index.marks(), self.index.digests()
+        drift: list[str] = []
         listed = set(names)
         # a marked prompt first, then one never read, then the oldest read; only those past their age
         stale_before = started.timestamp() - self._stale
@@ -137,7 +144,7 @@ class PromptIndexer:
             (n for n in names if n in marks or n not in read_at or read_at[n].timestamp() <= stale_before), key=rank
         )
         todo, rest = due[: self._per_round], due[self._per_round :]
-        ok = sum(self._read_many(todo))
+        ok = sum(self._read_many([n for n in todo], known, drift, marks))
         removed = 0
         for name in set(read_at) - listed:  # only after a complete listing
             self.index.remove_prompt(name, started)
@@ -146,13 +153,18 @@ class PromptIndexer:
         failed = len(todo) - ok
         result = "ok" if not rest and not failed else "partial"
         self.index.record_check(kind, result, None)
-        return CheckReport(kind, result, read=ok, removed=removed, due=len(rest) + failed)
+        if drift:
+            self.logger.info("prompt_index_checked", extra={"count": len(todo), "corrected": len(drift)})
+        return CheckReport(kind, result, read=ok, removed=removed, due=len(rest) + failed, corrected=len(drift))
 
-    def _read_many(self, names: list[str]) -> list[bool]:
+    def _read_many(self, names: list[str], known: dict[str, str], drift: list[str], marks: dict) -> list[bool]:
+        def read(name: str) -> bool:  # a marked prompt is a change Nebula made: its difference is expected
+            return self.reread(name, None if name in marks else known, drift)
+
         if len(names) < 2:
-            return [self.reread(n) for n in names]
+            return [read(n) for n in names]
         with ThreadPoolExecutor(max_workers=READ_AT_ONCE) as pool:  # each thread keeps the caller's context
-            return [f.result() for f in [pool.submit(copy_context().run, self.reread, n) for n in names]]
+            return [f.result() for f in [pool.submit(copy_context().run, read, n) for n in names]]
 
     # ------------------------------------------------------------------ experiments
     def experiment_rows(self) -> list[ExperimentRow]:

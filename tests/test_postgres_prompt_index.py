@@ -364,3 +364,19 @@ def test_the_scheduled_check_and_the_job_run_the_same_round_and_report_counts_on
     assert result["prompts"] == "ok" and result["experiments"] == "ok" and result["prompts_read"] >= 1
     assert kit.rows(name)  # a change made directly in MLflow is in the index after the next check
     assert SECRET not in str(result) and all(not isinstance(v, (dict, list)) for v in result.values())
+
+
+def test_a_check_counts_prompts_changed_directly_in_mlflow_and_not_those_changed_here_or_marked(kit):
+    name = kit.name()
+    kit.registry.register(name, "a {{b}}", "first")  # changed here: indexed at once
+    every_time = PromptIndexer(
+        kit.registry, kit.client, kit.index, LOG, prompt_filter=f"name LIKE '{kit.prefix}%'", stale_seconds=0.0
+    )
+    assert every_time.check().corrected == 0  # the index already said what MLflow says
+    kit.client.set_prompt_alias(name, "champion", 1)  # directly in MLflow, no helper, no mark
+    report = every_time.check()
+    assert report.corrected == 1 and kit.rows(name)[0]["published_version"] == "1"
+    assert every_time.check().corrected == 0  # corrected once
+    kit.index.mark(name)  # a change of ours that was not read back: its difference is expected, not drift
+    kit.client.set_prompt_tag(name, "k", "v")
+    assert every_time.check().corrected == 0 and kit.rows(name)[0]["tags"]["k"] == "v"

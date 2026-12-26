@@ -77,14 +77,14 @@ class PostgresPromptIndex:
         name, summary, at = snapshot.name, snapshot.summary, _at(started)
         statements = [
             f"INSERT INTO {self.s}.prompt_index (name, short_name, tags, created_by, versions, latest_version, "
-            "published_version, updated_at, retired, read_at) VALUES ("
+            "published_version, updated_at, retired, digest, read_at) VALUES ("
             f"{_t(name)}, {_t(summary['short_name'])}, {_json(snapshot.tags)}, {_t(summary.get('created_by'))}, "
             f"{int(summary['versions'])}, {_t(summary['latest_version'])}, {_t(summary['published_version'])}, "
-            f"{_ms(summary['updated_ms'])}, {_bool(summary['retired'])}, {at}) "
+            f"{_ms(summary['updated_ms'])}, {_bool(summary['retired'])}, {_t(snapshot.digest)}, {at}) "
             "ON CONFLICT (name) DO UPDATE SET short_name = EXCLUDED.short_name, tags = EXCLUDED.tags, "
             "created_by = EXCLUDED.created_by, versions = EXCLUDED.versions, latest_version = EXCLUDED.latest_version, "
             "published_version = EXCLUDED.published_version, updated_at = EXCLUDED.updated_at, "
-            f"retired = EXCLUDED.retired, read_at = EXCLUDED.read_at WHERE {self.s}.prompt_index.read_at <= EXCLUDED.read_at"
+            f"retired = EXCLUDED.retired, digest = EXCLUDED.digest, read_at = EXCLUDED.read_at WHERE {self.s}.prompt_index.read_at <= EXCLUDED.read_at"
         ]
         if snapshot.versions:
             values = ", ".join(
@@ -149,6 +149,9 @@ class PostgresPromptIndex:
     # ------------------------------------------------------------------ reads
     def read_times(self) -> dict[str, datetime]:
         return {r["name"]: r["read_at"] for r in self._query(f"SELECT name, read_at FROM {self.s}.prompt_index")}
+
+    def digests(self) -> dict[str, str]:
+        return {r["name"]: r["digest"] for r in self._query(f"SELECT name, digest FROM {self.s}.prompt_index")}
 
     def prompts(self) -> list[dict]:
         """The rows ``prompt_summary`` gives for the same MLflow content, newest change first is the page's choice."""

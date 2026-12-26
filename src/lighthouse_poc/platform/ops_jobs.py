@@ -118,6 +118,7 @@ def prompt_index_check(profile: Any, logger: logging.Logger) -> dict[str, Any]:
         "prompts_read": prompts.read,
         "prompts_removed": prompts.removed,
         "prompts_due": prompts.due,
+        "prompts_corrected": prompts.corrected,
         "experiments": experiments.result,
         "experiments_read": experiments.read,
     }

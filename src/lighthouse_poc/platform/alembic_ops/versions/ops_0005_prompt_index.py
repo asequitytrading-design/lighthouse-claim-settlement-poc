@@ -9,6 +9,9 @@ draws, so that a page reads Postgres and not one MLflow call per prompt (PD-8). 
 a version's template is read live from MLflow when a prompt is opened; here are its status, aliases, tags, change note,
 author, review record, retirement, the *names* of its variables, and when it was made.
 
+``digest`` is a hash of what a read derived (summary, tags and the version rows, never a template): the check compares it
+with the next read to count a change made directly in MLflow (the KPI *Index differences*).
+
 ``read_at`` is when MLflow was read for the row. A row is replaced only by a read that started later than the one that
 wrote it, so two readers at once end with the newer (``PostgresPromptIndex.replace_*``).
 
@@ -42,6 +45,7 @@ def upgrade() -> None:
     published_version TEXT,
     updated_at TIMESTAMPTZ,
     retired BOOLEAN NOT NULL DEFAULT FALSE,
+    digest TEXT NOT NULL DEFAULT '',
     read_at TIMESTAMPTZ NOT NULL
 )""",
         "CREATE INDEX IF NOT EXISTS prompt_index_short_name ON {ops}.prompt_index (short_name)",
