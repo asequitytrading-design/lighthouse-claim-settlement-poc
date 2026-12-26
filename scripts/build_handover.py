@@ -80,6 +80,7 @@ EXCLUDE = (
     "tests/test_setup_local.py",
     "tests/test_demo_env_warmup.py",  # tests demo_env.py, which is not shipped
     "scripts/kit_sync_check.py",
+    "scripts/gitlab_pr_ready.py",  # GL4: the team's own GitLab pipeline
     "tests/test_agent_kits.py",  # our own kit sync (X-52)
     "scripts/ledger.py",
     "tests/test_ledger_tool.py",  # our team ledger (X-60)

@@ -32,6 +32,7 @@ steps in `docs/developer-onboarding.md`. Reused as they are: `scripts/check_befo
 | GL-D7 | **One repository: zips are given out from the GitLab project's package registry** with a token that reads packages only, has an end date and can be withdrawn. No separate repository. | Simple, no account is needed, and the token does not open the code. The receiver's browser reaches the server (seen on 2026-12-26); the download itself is proven in GL2. |
 | GL-D8 | **Only if the receiver's network blocks that download:** the zip encrypted with OpenSSL (AES-256) in a public place, the password sent another way. | Opening such a file works on the receiver's machine (tried on 2026-12-26). A plain zip in public would give the source to everyone. |
 | GL-D9 | **The POC repository becomes private as soon as the receiver has a real release the new way (GL8), and is archived after the switch (GL9).** | Closing it does not have to wait for the switch. Copies taken before cannot be called back. |
+| GL-D11 | **The full checks run on the runner for `dev` into `main` only** (Lead, 2026-12-26). A merge request into `dev` is tested by its author and again on a teammate's machine; in GitLab it gets `pr-ready` only, which runs no tests. | The shared runner is small (1 CPU, 3 GB): the tests take 11 minutes there, and several runs at once overloaded it. Waiting for it would delay every change. |
 
 ## Rules for every item
 
@@ -125,22 +126,58 @@ time of each, and whether memory is enough. If one job is too slow or runs out o
 that does not do it, the team that runs the server is asked for a bigger runner. The measuring needs project code on the temporary
 branch, so the Lead is asked first (GL-D1).
 
+**Measuring plan.** A copy of the files as one commit, without history and without the old zips, on a temporary branch `measure/…`
+(a push there starts the `python` and `ui` jobs; `pr-ready` needs a merge request). Three runs: cold, with the npm cache, and once
+more to see the spread. Noted for each job: queue time, duration, the time of the install steps and of the tests, the 25 slowest
+tests, peak memory, and the number of tests passed and skipped against GitHub's run of the same commit.
+
+| If | Then |
+|---|---|
+| a job runs out of memory (exit 137) | split it (Python: the Postgres tests and the rest; UI: lint and tests, then build), and measure again |
+| the whole pipeline takes more than 20 minutes | split the Python tests into parallel jobs; if the runner takes one job at a time, that does not help |
+| it still fails or stays too slow | ask the team that runs the server for a bigger runner |
+
+The branch is deleted afterwards. The pipeline records and job logs stay on the server.
+
+**Measured (2026-12-26),** three runs on the runner, all green and within seconds of each other:
+
+| Job | Duration | Peak memory of its container | Tests |
+|---|---|---|---|
+| `python` | 11 minutes (tests 9 min 16 s) | 1.7 GB of the runner's 3.3 GB | 3354 passed, 2 skipped |
+| `ui` | 4 minutes (with the npm cache too) | 0.8 GB | all passed |
+
+The two jobs run at the same time and a pipeline takes 11 minutes, so nothing is split and no bigger runner is asked for. A job
+waits at most 2 seconds. GitHub runs the same code with the same result (3354 passed, 2 skipped) in under 2 minutes.
+
+**Several jobs at once:** the runner takes four jobs together. Test merge requests opened at once ran more than one `python`
+job at a time, ran about seven times slower, lost a test worker and left the runner taking no jobs. So one `python` and one `ui`
+job run at a time (`resource_group`), and the tests run for `main` only (GL-D11). The refusals were therefore **not** proven on
+the runner; that moves to GL7.
+
 **Builds:** `.gitlab-ci.yml`, merged into `dev` on GitHub (where it does nothing), with the same checks as `.github/workflows/`:
 
 - `python`: ruff, then pytest with a `pgvector` Postgres service (`LIGHTHOUSE_TEST_PG_URL` names the service, not `127.0.0.1`);
 - `ui`: `npm ci`, lint, format, tests, build, generated files unchanged;
-- `pr-ready`: `scripts/pr_ready_check.py` and `scripts/kit_sync_check.py` with GitLab's values. Draft comes from the title, labels are a comma
-  list, `done !<n>` counts as `done #<n>` does. GitLab shortens a long description in its CI variable: the check summary goes to the
+- `pr-ready`: `scripts/pr_ready_check.py` and `scripts/kit_sync_check.py` with GitLab's values. Labels are a comma
+  list, `done !<n>` counts as `done #<n>` does. Draft comes from the title, and the check is **red for a draft**: marking a
+  merge request ready starts no pipeline, so a draft's green one would let it merge unchecked. A check summary without its
+  `Not run:` line is refused. GitLab shortens a long description in its CI variable: the check summary goes to the
   top of the merge request template, or the description is read another way. An edited description does not start a pipeline by itself:
   the message says to run it again;
 - `main` takes merge requests from `dev` only.
 
-No deploy job. Rehearsed on temporary branches in the project (GL-D1), deleted afterwards.
+Every job has a time limit (`python` 30 minutes, `ui` 15, the two small ones 5). No deploy job. Rehearsed on temporary branches in the project (GL-D1), deleted afterwards.
 
-**Tests:** in `tests/`, the check scripts with GitLab's values (draft, shortened description, `!<n>`, labels); in the rehearsal, a merge request with
-a failing test, one with a failing Postgres test, one with a wrong board row and one into `main` from another branch are all red.
+**Tests:** in `tests/`, the check scripts with GitLab's values (draft, shortened description, `!<n>`, labels) and the rules of
+the pipeline.
 
-**Done when:** a good merge request is green in the rehearsal, with the same number of tests as on GitHub.
+**Nightly run of `dev` (described, not switched on).** With GL-D11 nothing tests `dev` by itself: a fault shows at the next merge
+into `main`. A scheduled pipeline on `dev`, once a night, would run `python` and `ui` (rule: `$CI_PIPELINE_SOURCE == "schedule"`,
+plus that source in `workflow`; the schedule is set in the project's *Pipeline schedules*). It is switched on only when the team
+that runs the server agrees, or the project has a runner of its own.
+
+**Done when:** the pipeline file is in `dev`, the checks were measured green on the runner with the same number of tests as on
+GitHub, and the tests above pass. The refusals are proven at GL7.
 
 ### GL5: team skills and rules for GitLab
 
@@ -174,12 +211,18 @@ pauses; `dev` and `main` are pushed; the merge rules are set (on `dev` and `main
 new people join as Developer; *Pipelines must succeed* and *All threads must be resolved* on); the repository rules about a public repository are
 kept (no people, hosts or IDs), only the sentence that it is public changes; the pipeline is green; the team sets up with the manual.
 
+**Not before:** the runner takes jobs again **and** the team that runs it has agreed to our limit (one `python` and one `ui` job
+at a time, each with a time limit). Until then `pr-ready` cannot run either, and *Pipelines must succeed* would block every
+merge. After the switch, the pipeline rules for `rehearsal/dev` and `measure/` branches are removed.
+
 So that the work goes on without losing context: the ledger, specs, rules and skills move with the history. What Git does not carry is
 moved by hand: the pull request descriptions and review comments are saved to files kept outside this public repository, and the Lead's
 local notes and assistant memory are copied for the new folder.
 
 **Tests:** the last commit of `dev` and of `main` is the same on both sides, and so is the number of commits; a push to `dev` is refused; a Developer
-cannot merge; a red pipeline and an open thread each block a merge; `python3 scripts/setup_local.py --check` in a fresh clone.
+cannot merge; a red pipeline and an open thread each block a merge; before the first merge into `main`, one merge request at
+a time: a failing test, a failing Postgres test and a merge request into `main` from another branch are each red, and a wrong
+board row into `dev` is red; `python3 scripts/setup_local.py --check` in a fresh clone.
 
 **Done when:** every developer has merged or opened one merge request on GitLab, and nobody has pushed to GitHub since the pause.
 
