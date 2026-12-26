@@ -256,7 +256,7 @@ switched groups (PF14); a daily one-way reporting copy of evaluation results to 
 | # | What | Owner | Size | After |
 |---|---|---|---|---|
 | PF10 | The server says where a request's time went, step by step | TL | M | – |
-| PF11 | Performance harness: one command, one report | Lead | M | PF10 |
+| PF11 | Performance harness: one command, one report | DevOps | M | PF10 |
 | PF9 | The *before* report on the client's workspace | Lead | S | PF11 |
 | X-142 | An upgrade and the Doctor say when jobs are only in memory | DevOps | S | – |
 | PF12 | Index of prompts and experiments in Postgres | TL | L | PF8 |
