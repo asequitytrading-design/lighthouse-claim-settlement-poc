@@ -195,6 +195,18 @@ class OpsStoreConfig:
 
 
 @dataclass(frozen=True)
+class PromptIndexConfig:
+    """The index of prompts and experiments in the operational store (PF12, ADR-063).
+
+    On while an operational store is configured; ``enabled: false`` switches it off. ``check_seconds`` is how often the
+    worker's schedule checks the index against MLflow (0 or less: no schedule; a change made in Nebula is still indexed
+    at once, and a check can be asked for)."""
+
+    enabled: bool = True
+    check_seconds: float = 300.0
+
+
+@dataclass(frozen=True)
 class JobsConfig:
     """Fair use of background jobs (spec-async-jobs QD-6): running at once per person and per organization for each
     kind, and waiting per person; ``kinds`` overrides the first two for one kind ({kind: {per_person, per_org}})."""
@@ -300,6 +312,7 @@ class Profile:
     experiment_per_use_case: bool = False  # evaluations log to <experiment>-<use case> (ADR-030, US2)
     access: AccessConfig = field(default_factory=AccessConfig)
     ops_store: OpsStoreConfig = field(default_factory=OpsStoreConfig)
+    prompt_index: PromptIndexConfig = field(default_factory=PromptIndexConfig)
     jobs: JobsConfig = field(default_factory=JobsConfig)
     worker: WorkerConfig = field(default_factory=WorkerConfig)
     catalog: Any = field(default=None, repr=False, compare=False)  # models saved in the app (platform/live.py, ADR-041)
@@ -515,6 +528,7 @@ def _parse(name: str, data: Mapping, source: Path) -> Profile:
         ),
         platform=platform_config,
         ops_store=_ops_store_config(data.get("ops_store"), source.name),
+        prompt_index=_prompt_index_config(data.get("prompt_index"), source.name),
         jobs=_jobs_config(data.get("jobs"), source.name),
         worker=_worker_config(data.get("worker"), source.name),
         model_register=_model_register_config(data.get("model_register"), source.name),
@@ -546,6 +560,19 @@ def _ops_store_config(raw: Any, source_name: str) -> OpsStoreConfig:
         database=str(raw.get("database") or "") or None,
         user=str(raw.get("user") or "") or None,
     )
+
+
+def _prompt_index_config(raw: Any, source_name: str) -> PromptIndexConfig:
+    if raw is None:
+        return PromptIndexConfig()
+    if not isinstance(raw, Mapping):
+        raise ConfigurationError(f"Profile {source_name}: prompt_index must be a mapping")
+    enabled = str(raw.get("enabled", "true")).strip().lower() not in ("0", "false", "no", "off")
+    try:
+        seconds = float(raw.get("check_seconds", 300) if raw.get("check_seconds") not in (None, "") else 300)
+    except (TypeError, ValueError) as exc:
+        raise ConfigurationError(f"Profile {source_name}: prompt_index.check_seconds must be a number") from exc
+    return PromptIndexConfig(enabled=enabled, check_seconds=seconds)
 
 
 def _model_register_config(raw: Any, source_name: str) -> ModelRegisterConfig:
