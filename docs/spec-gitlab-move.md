@@ -23,12 +23,12 @@ steps in `docs/developer-onboarding.md`. Reused as they are: `scripts/check_befo
 
 | # | Decision | Why |
 |---|---|---|
-| GL-D1 | **Prepare first, then switch once.** The team pauses, one push fills the project, everybody sets up from it. Until then the GitLab project stays empty; rehearsals happen in a throwaway project. | Two repositories that both accept changes drift apart. |
+| GL-D1 | **Prepare first, then switch once.** The team pauses, one push fills the project, everybody sets up from it. Until then no project code stays there: rehearsals run on a temporary branch in the project, which is deleted afterwards, and the Lead is asked before project code is pushed to it. | Two repositories that both accept changes drift apart. A separate throwaway project cannot be created with the Lead's account. |
 | GL-D2 | **As it is:** no rename and no code change in the move. | A move must be comparable, branch by branch. |
 | GL-D3 | **The full history of `dev` and `main` moves (assumed).** Pull request discussions stay in the archived GitHub repository. | Reverts and the ledger rely on the commits. The importer that would bring the discussions is off by default on a self-managed GitLab and makes a new project. |
 | GL-D4 | **Old numbers stay `#<n>` (GitHub), new ones are `!<n>` (GitLab).** | GitLab counts from 1 again; `done #12` and `done !12` are different changes. |
 | GL-D5 | **GitHub files stay beside the GitLab ones, and the Copilot kit stays on GitHub.** | The kit is for a repository on GitHub, and the project may live on GitHub again later. |
-| GL-D6 | **A review is a rule of the team, not of the server (assumed until GL1 has seen the edition).** Only the Lead may merge into `dev` and `main`, nobody pushes to them, and a merge waits for a green pipeline. | The free edition cannot require approvals or a code owner. |
+| GL-D6 | **A review is a rule of the team, not of the server.** Only the Lead merges into `dev` and `main`, nobody pushes to them, and a merge waits for a green pipeline and for every thread to be resolved. An Owner can still press *Merge*, so the owners agree not to. | GL1: the free edition cannot require approvals or a code owner, and everyone who is Maintainer or Owner can merge. |
 | GL-D7 | **One repository: zips are given out from the GitLab project's package registry** with a token that reads packages only, has an end date and can be withdrawn. No separate repository. | Simple, no account is needed, and the token does not open the code. The receiver's browser reaches the server (seen on 2026-12-26); the download itself is proven in GL2. |
 | GL-D8 | **Only if the receiver's network blocks that download:** the zip encrypted with OpenSSL (AES-256) in a public place, the password sent another way. | Opening such a file works on the receiver's machine (tried on 2026-12-26). A plain zip in public would give the source to everyone. |
 | GL-D9 | **The POC repository becomes private as soon as a zip download works (GL8), and is archived after the switch (GL9).** | Closing it does not have to wait for the switch. Copies taken before cannot be called back. |
@@ -52,7 +52,7 @@ Sizes: S up to 1 developer day, M 2-3 developer days. *After* names every prereq
 | GL2 | A zip downloaded from GitLab without an account | Lead | S | GL1 |
 | GL3 | The full history checked for secrets, client data and people | Lead | S | X-145 |
 | GL4 | The checks run on GitLab | Lead | M | GL1 |
-| GL5 | Team skills and rules for GitLab | Lead | M | GL4 |
+| GL5 | Team skills and rules for GitLab | Lead | M | GL1 |
 | GL6 | Manual for developers, tried by one of them | Lead | S | GL5 |
 | GL7 | Switch day | Lead | S | GL3, GL4, GL5, GL6 |
 | GL8 | The POC repository becomes private | Lead | S | GL2 |
@@ -77,6 +77,14 @@ What the Lead's access does not show becomes a list of questions for the team th
 clone the old one.
 
 **Done when:** every point above has an answer or is on the list, and GL-D6 is confirmed or changed here.
+
+**Answers (2026-12-26):** Community Edition. The project is private and not empty: it has the README commit made with it, which has
+to go before the push of GL7 (the Lead is asked first). Shared runners were off in the project's settings and are on since, with the
+Lead's OK. One job without project code, on a temporary branch, showed that the runner takes Docker images, a Postgres service with
+`pgvector`, and packages from PyPI and npm. It has 1 CPU and 3 GB of memory, and a job may run 1 hour. The package registry is on,
+and tokens for a project can be made. The Lead's account cannot create projects. The members can all merge, and the edition has no
+push rule for e-mail addresses (GL-D6). Still open, both for the team that runs the server: the largest package file and the longest
+life of a token (GL2 shows whether they matter).
 
 ### GL2: a zip downloaded from GitLab without an account
 
@@ -104,6 +112,11 @@ the scan. Results stay in local notes; the log says only that it was done and ho
 
 ### GL4: the checks run on GitLab
 
+**First step:** measure the full tests (Python with Postgres, then the UI) on the runner, which has 1 CPU and 3 GB of memory: the
+time of each, and whether memory is enough. If one job is too slow or runs out of memory, the tests are split into several jobs; if
+that does not do it, the team that runs the server is asked for a bigger runner. The measuring needs project code on the temporary
+branch, so the Lead is asked first (GL-D1).
+
 **Builds:** `.gitlab-ci.yml`, merged into `dev` on GitHub (where it does nothing), with the same checks as `.github/workflows/`:
 
 - `python`: ruff, then pytest with a `pgvector` Postgres service (`LIGHTHOUSE_TEST_PG_URL` names the service, not `127.0.0.1`);
@@ -114,7 +127,7 @@ the scan. Results stay in local notes; the log says only that it was done and ho
   the message says to run it again;
 - `main` takes merge requests from `dev` only.
 
-No deploy job. Rehearsed in a throwaway project, deleted afterwards. If runners cannot pull the images, that is a question of GL1.
+No deploy job. Rehearsed on temporary branches in the project (GL-D1), deleted afterwards.
 
 **Tests:** in `tests/`, the check scripts with GitLab's values (draft, shortened description, `!<n>`, labels); in the rehearsal, a merge request with
 a failing test, one with a failing Postgres test, one with a wrong board row and one into `main` from another branch are all red.
@@ -126,10 +139,12 @@ a failing test, one with a failing Postgres test, one with a wrong board row and
 **Builds:** ADR-064 (GL-D1 to GL-D9). The skills `next-item`, `ready-for-review`, `review-pr`, `after-merge` and `plan-work` work with merge
 requests: they look at the remote and use `gh` or `glab`, with the commands side by side in one shared file instead of in every skill.
 `docs/rules/team-workflow.md`, `docs/ledger/README.md` and `scripts/ledger.py` know `!<n>`; the rules say what the server enforces and what is only agreed
-(GL-D6). Merge request template from the pull request template. The Copilot kit stays as it is (label `no-kit-change`).
+(GL-D6), including that an Owner can still press *Merge* and the owners agree not to. `review-pr` and the merge step refuse without a
+teammate's approval and an all-green check summary for the last commit. Merge request template from the pull request template. The Copilot kit stays as it is (label `no-kit-change`).
 
-**Tests:** `tests/test_agent_kits.py` and the ledger tests with `in review !<n>` and `done !<n>`; in the throwaway project the whole way once: take an item,
-draft, ready, review with changes requested, fix, merge, clean up.
+**Tests:** `tests/test_agent_kits.py` and the ledger tests with `in review !<n>` and `done !<n>`; on temporary branches (GL-D1) the whole way once: take an item,
+draft, ready, review with changes requested, fix, merge, clean up; a merge without a teammate's approval, or without an all-green
+summary for the last commit, is refused by the skill.
 
 **Done when:** that round trip works with the skills on GitLab, and the skills still work on GitHub.
 
@@ -140,18 +155,19 @@ work); ask for access; SSH key; Git name and e-mail for this clone; clone into a
 `CLAUDE.local.md`, `config/access/*.local.yaml`, `config/environments/*.local.yaml`); `python3 scripts/setup_local.py`; the first merge request; what is different
 from GitHub; common errors. `docs/developer-onboarding.md` points to it.
 
-**Tests:** one developer follows it on their own machine against the throwaway project, without help; what they had to ask is added.
+**Tests:** one developer follows it on their own machine against a temporary branch (GL-D1), without help; what they had to ask is added.
 
 **Done when:** that developer has the app running and a merge request open.
 
 ### GL7: switch day
 
 **Builds:** the switch, in this order: announce the day; open pull requests are merged, or their branches are named to be moved; the team
-pauses; `dev` and `main` are pushed; protected branches, merge checks and members are set; the repository rules about a public repository are
+pauses; `dev` and `main` are pushed; the merge rules are set (on `dev` and `main`, merging for Maintainers and pushing for nobody;
+new people join as Developer; *Pipelines must succeed* and *All threads must be resolved* on); the repository rules about a public repository are
 kept (no people, hosts or IDs), only the sentence that it is public changes; the pipeline is green; the team sets up with the manual.
 
-**Tests:** the last commit of `dev` and of `main` is the same on both sides, and so is the number of commits; a push to `dev` is refused; a merge
-with a red pipeline is refused; `python3 scripts/setup_local.py --check` in a fresh clone.
+**Tests:** the last commit of `dev` and of `main` is the same on both sides, and so is the number of commits; a push to `dev` is refused; a Developer
+cannot merge; a red pipeline and an open thread each block a merge; `python3 scripts/setup_local.py --check` in a fresh clone.
 
 **Done when:** every developer has merged or opened one merge request on GitLab, and nobody has pushed to GitHub since the pause.
 
