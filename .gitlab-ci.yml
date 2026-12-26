@@ -59,7 +59,8 @@ pr-ready:
   variables:
     GIT_DEPTH: "0"
   rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "dev"
+    # rehearsal/dev stands for dev while the refusals are tried out before the switch (GL4)
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME =~ /^(rehearsal\/)?dev$/
   script:
     - python3 scripts/gitlab_pr_ready.py
 
