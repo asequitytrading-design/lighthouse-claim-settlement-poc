@@ -69,3 +69,18 @@ def changing_experiment(experiment_id: str | None = None) -> Iterator[None]:
         yield
     finally:
         indexer.settle_experiment(experiment_id)
+
+
+def ensure_experiment(name: str, **kwargs):
+    """``mlflow.set_experiment`` that tells the index when it creates the experiment (a new one is a write)."""
+    import mlflow
+
+    existing = None
+    try:
+        existing = mlflow.get_experiment_by_name(name)
+    except Exception:  # not readable now: set_experiment will say what is wrong
+        pass
+    if existing is not None:
+        return mlflow.set_experiment(name, **kwargs)
+    with changing_experiment():  # the experiment is new: read the list again afterwards
+        return mlflow.set_experiment(name, **kwargs)

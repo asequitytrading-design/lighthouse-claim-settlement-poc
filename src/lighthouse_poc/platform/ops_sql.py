@@ -102,13 +102,19 @@ def ops_sql(
                 logger.info("ops_store_reconnect", extra={"store": purpose})
                 return read(sql)  # the pool dropped the dead connection: one more try on a new one
         except Exception as exc:
-            raise typed(exc) from exc
+            error = typed(exc)
+            if error is exc:
+                raise  # not typed: as it is, never its own cause
+            raise error from exc
 
     def execute(sql: str) -> int | None:
         try:
             with writes.begin() as connection:
                 return changed_rows(connection.execute(text(sql.replace(":", "\\:"))))
         except Exception as exc:
-            raise typed(exc) from exc
+            error = typed(exc)
+            if error is exc:
+                raise  # not typed: as it is, never its own cause
+            raise error from exc
 
     return query, execute

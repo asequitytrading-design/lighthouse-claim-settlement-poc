@@ -514,3 +514,25 @@ def test_s1_a_mark_for_a_prompt_that_was_never_created_is_cleared_by_the_check(k
     kit.index.mark(name)  # the change failed after the mark, the prompt is not in MLflow and not listed
     report = kit.indexer.check()
     assert kit.index.marks() == {} and kit.rows(name) == [] and report.result == "ok"
+
+
+def test_s4_both_engines_of_the_shared_connection_are_in_autocommit_and_an_untyped_error_is_not_its_own_cause(kit):
+    from lighthouse_poc.platform import ops_sql
+
+    kit.query("SELECT 1 AS one")  # opens the engines of this purpose
+    reads, writes = ops_sql._engines["prompt_index"][1:]
+    for engine in (reads, writes):  # no BEGIN around a read: one round trip
+        with engine.connect() as connection:
+            assert connection.connection.dbapi_connection.autocommit is True
+    with pytest.raises(Exception) as raised:  # a missing table is not typed: it stays as it is
+        kit.query(f"SELECT * FROM {kit.schema}.no_such_table")
+    assert raised.value.__cause__ is not raised.value
+
+
+def test_s3_an_experiment_made_by_activating_it_is_in_the_index(kit):
+    from lighthouse_poc.config import load_profile
+    from lighthouse_poc.tracking import activate_experiment
+
+    name = f"{kit.prefix}activated"
+    activate_experiment(load_profile("local-postgres"), LOG, name)
+    assert any(r["name"] == name for r in kit.index.experiments())

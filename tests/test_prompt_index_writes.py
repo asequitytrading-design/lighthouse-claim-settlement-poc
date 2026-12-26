@@ -23,6 +23,7 @@ WRITES = {
     "rename_experiment",
     "delete_experiment",
     "restore_experiment",
+    "set_experiment",
     "set_experiment_tag",
     "delete_experiment_tag",
 }
