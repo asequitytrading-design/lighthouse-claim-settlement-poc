@@ -29,6 +29,7 @@ from typing import Callable
 from . import __version__
 from .exceptions import ConfigurationError, PromptRegistryError
 from .model_names import current_model_name
+from .prompt_index.changes import changing
 from .prompts import ResolvedPrompt
 from .review import READY
 
@@ -254,12 +255,13 @@ class ApprovalService:
         exists and says which alias was intended; re-running promote completes it.
         """
         try:
-            self._client.log_text(
-                record.run_id, json.dumps(asdict(record), indent=2), f"approvals/{record.record_id}.json"
-            )
-            for key, value in record.summary_tags().items():
-                self._client.set_tag(record.run_id, key, value)
-                self._client.set_prompt_version_tag(record.prompt_name, record.prompt_version, key, value)
+            with changing(record.prompt_name):  # one mark and one read of the prompt for all its tags (PF12)
+                self._client.log_text(
+                    record.run_id, json.dumps(asdict(record), indent=2), f"approvals/{record.record_id}.json"
+                )
+                for key, value in record.summary_tags().items():
+                    self._client.set_tag(record.run_id, key, value)
+                    self._client.set_prompt_version_tag(record.prompt_name, record.prompt_version, key, value)
         except Exception as exc:
             self._logger.exception(
                 "approval_record_failed",
@@ -284,7 +286,8 @@ class ApprovalService:
         if record.decision != APPROVE or not record.alias:
             return
         try:
-            self._client.set_prompt_alias(record.prompt_name, record.alias, int(record.prompt_version))
+            with changing(record.prompt_name):
+                self._client.set_prompt_alias(record.prompt_name, record.alias, int(record.prompt_version))
         except Exception as exc:
             self._logger.exception(
                 "approval_alias_failed",
@@ -334,10 +337,11 @@ class ApprovalService:
         previous = self.current_alias_version(name, alias)
         published_at = self._clock().isoformat(timespec="seconds")
         try:
-            self._client.set_prompt_alias(name, alias, int(version))
-            self._client.set_prompt_version_tag(name, version, f"{TAG}alias", alias)
-            self._client.set_prompt_version_tag(name, version, f"{TAG}published_at", published_at)
-            self._client.set_prompt_version_tag(name, version, f"{TAG}published_by", self._user())
+            with changing(name):
+                self._client.set_prompt_alias(name, alias, int(version))
+                self._client.set_prompt_version_tag(name, version, f"{TAG}alias", alias)
+                self._client.set_prompt_version_tag(name, version, f"{TAG}published_at", published_at)
+                self._client.set_prompt_version_tag(name, version, f"{TAG}published_by", self._user())
         except Exception as exc:
             self._logger.exception(
                 "prompt_publish_failed",

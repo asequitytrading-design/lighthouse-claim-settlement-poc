@@ -189,9 +189,9 @@ def test_a_credential_is_reused_inside_its_window_and_asked_for_again_after_it(m
 
     query, store, sent, provider_calls, clock, refuse = _lakebase_access(monkeypatch)
     query("SELECT 1 AS n")
-    from lighthouse_poc.platform import access_sql
+    from lighthouse_poc.platform import ops_sql
 
-    reads = access_sql._engines["access"][1]
+    reads = ops_sql._engines["access"][1]
     reads.dispose()  # a new connection soon after: same credential, no second request to Databricks
     clock[0] += 60
     query("SELECT 1 AS n")
@@ -203,12 +203,12 @@ def test_a_credential_is_reused_inside_its_window_and_asked_for_again_after_it(m
 
 
 def test_a_refused_connection_makes_the_next_attempt_ask_for_a_new_credential(monkeypatch):
-    from lighthouse_poc.platform import access_sql
+    from lighthouse_poc.platform import ops_sql
     from lighthouse_poc.platform.access_sql import AccessStoreUnavailable
 
     query, store, sent, provider_calls, clock, refuse = _lakebase_access(monkeypatch)
     query("SELECT 1 AS n")
-    access_sql._engines["access"][1].dispose()
+    ops_sql._engines["access"][1].dispose()
     refuse.append(True)  # the server rejects the stored credential (expired or revoked)
     with pytest.raises(AccessStoreUnavailable):
         query("SELECT 1 AS n")

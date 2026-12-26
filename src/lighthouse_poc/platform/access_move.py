@@ -271,7 +271,7 @@ class AccessStoreMover:
                 "copying again would bring back what people suspended, revoked or removed there, so nothing was "
                 "changed. If it only holds the leftovers of a rehearsal, empty it before the switch: `lighthouse "
                 "platform ops downgrade --to ops_0003`, then `lighthouse platform ops upgrade` (drops and makes the "
-                "seven access tables again, nothing else), then copy"
+                "seven access tables again, and the prompt index, which the next check fills again), then copy"
             )
         copies = []
         for table in self._tables:

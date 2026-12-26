@@ -150,13 +150,16 @@ def queued_by_kind(service: JobService) -> dict[str, int]:
 
 def use_mlflow(profile: Profile) -> None:
     """The tracking and registry servers of the profile, as the app sets them (handlers such as ``release.record``
-    read runs and write assessments)."""
+    read runs and write assessments), and the prompt index of the process (PF12)."""
     import mlflow
 
     if profile.tracking_uri:
         mlflow.set_tracking_uri(profile.tracking_uri)
     if profile.registry_uri:
         mlflow.set_registry_uri(profile.registry_uri)
+    from lighthouse_poc.prompt_index.runtime import install_for
+
+    install_for(profile, LOG)  # a job that changes a prompt keeps the index right (PF12)
 
 
 def worker_config(profile: Profile, service) -> object:

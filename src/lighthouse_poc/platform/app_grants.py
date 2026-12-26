@@ -21,6 +21,7 @@ from __future__ import annotations
 import re
 
 from ..exceptions import ConfigurationError
+from ..prompt_index.changes import changing_experiment
 from .naming import PlatformNames
 
 _PRINCIPAL = re.compile(r"^[A-Za-z0-9@._-]+$")
@@ -64,7 +65,8 @@ def experiment_permission(workspace_client, experiment_name: str, principal: str
     except Exception as exc:  # a fresh workspace: the app's experiment does not exist yet
         if type(exc).__name__ not in ("NotFound", "ResourceDoesNotExist"):
             raise
-        experiment_id = workspace_client.experiments.create_experiment(experiment_name).experiment_id
+        with changing_experiment():
+            experiment_id = workspace_client.experiments.create_experiment(experiment_name).experiment_id
     workspace_client.experiments.update_permissions(
         experiment_id,
         access_control_list=[

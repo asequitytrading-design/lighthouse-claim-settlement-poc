@@ -169,6 +169,9 @@ def create_app(services: AppServices | None = None, settings: AppSettings | None
     )
     services.access_runtime = access
     if started_for_real:
+        from ..prompt_index.runtime import install_for
+
+        install_for(services.profile, log)  # a prompt changed here is in the index at once (PF12)
         _warn_if_schema_behind(services.profile, log)
         # background jobs and the schedules that were threads here (gateway check, ADR-039; Kong usage, B3) run in
         # the worker: embedded in this process, or a worker service (Q10)
