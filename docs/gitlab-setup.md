@@ -3,6 +3,9 @@
 For a developer who already works in the GitHub clone and moves to the company's GitLab on switch day. A new developer
 follows [developer-onboarding.md](developer-onboarding.md) and takes the clone address from section 3 here.
 
+**For now the shared runner takes no jobs.** A merge request's pipeline stays *pending*: do not wait for it. Run
+`python3 scripts/check_before_pr.py`, paste its summary, and your reviewer runs it too.
+
 The address and names are not in this repository. The Lead gives you `<gitlab-host>`, `<group>` and `<project>`.
 
 ## 1. Before the pause

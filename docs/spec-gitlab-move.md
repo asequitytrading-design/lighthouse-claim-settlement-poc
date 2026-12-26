@@ -201,7 +201,7 @@ work); ask for access; SSH key; Git name and e-mail for this clone; clone into a
 `CLAUDE.local.md`, `config/access/*.local.yaml`, `config/environments/*.local.yaml`); `python3 scripts/setup_local.py`; the first merge request; what is different
 from GitHub; common errors. `docs/developer-onboarding.md` points to it.
 
-**Tests:** one developer follows it on their own machine against a temporary branch (GL-D1), without help; what they had to ask is added.
+**Tests:** the local checks; the manual's trial is part of GL7.
 
 **Done when:** the manual is in `dev`. It is tried by the first developer to set up after the switch (GL7), who has the app running
 and a merge request open without help; what they had to ask is added.
