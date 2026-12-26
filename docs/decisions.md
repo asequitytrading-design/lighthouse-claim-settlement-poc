@@ -1952,15 +1952,26 @@ reads; what is left is round trips to MLflow and the warehouse for every row of 
    mark. A test parses the sources and fails on a write outside the helper, so a new caller cannot forget it. If the index cannot be
    written, the change itself still succeeds; the mark stays and the check repairs it.
 5. **A change made directly in MLflow shows within about five minutes.** The worker's schedule `prompts.index_check` (every
-   `prompt_index.check_seconds`, 300) reads the marked prompts first, then those never read, then the oldest, up to 40 a round;
-   with many prompts a full pass takes several rounds. A prompt list that is opened while the last complete check is older asks for
-   a check as a job (`prompts.index_check`, one at a time), because an embedded worker sleeps with the app.
-6. **Two readers at once end with the newer.** A row carries the time its read *started* (by the database's clock) and is replaced
-   only by a later one; a mark is cleared only by a read that started after it. A prompt's rows change in one request.
-7. **A prompt leaves the index in two cases only:** Nebula deleted it and MLflow now says it is gone, or a **complete** listing
+   `prompt_index.check_seconds`, 300) runs a **pass**: it starts when the last complete check is older than 0.8 × that interval and
+   reads every listed prompt once (the marked ones first, then those never read, then the oldest), up to 40 a round, and it is
+   complete, and `checked_at` moves, only when every listed prompt was read after the pass started. Rounds go on in the same job until
+   the pass is complete or about two minutes have passed; an unfinished pass is continued by the next job, never started again (so
+   100 or 500 prompts do complete; reviewed in #285). A marked prompt that MLflow does not list is read too (a change that failed half
+   way leaves no mark behind forever). A prompt list that is opened while the last complete check is older asks for a check as a
+   **job of the system** (`JobKind.system`, `JobService.enqueue_system`: no requester, so nothing in anyone's Activity and no finish
+   notice, and one at a time), because an embedded worker sleeps with the app.
+6. **Two readers at once end with the newer, and a removal is remembered.** A row carries the time its read *started* (by the
+   database's clock) and is replaced only by a later one; a mark is cleared only by a read that started after it. A prompt's rows
+   change in one request, and its versions are written only when the prompt's own row accepted the read. A removal (a prompt, or an
+   experiment after a complete listing) is kept with its time in `index_state` (`gone`, `gone_experiment`, for a day), so an older
+   read that is still on its way cannot bring back what was deleted.
+7. **The index never stores a failed read as an answer.** The reading for the index is strict (`versions(..., strict=True)`): when
+   a version's details or aliases cannot be read the read fails, the row and the mark stay, and the round is not complete (a page
+   may show a prompt without aliases; the index may not say "not published" for a read that failed).
+   **A prompt leaves the index in two cases only:** Nebula deleted it and MLflow now says it is gone, or a **complete** listing
    without an error does not name it. A listing that fails or stops half way removes nothing (the existing `prompt_names` hides a
    failed listing; the check does not use it).
-8. **What the check reports:** `index_state` keeps, per kind, the last complete check, its result (`ok`, `partial` for a round that
+8. **What the check reports:** (`platform index status` compares what MLflow says for every prompt, its digest, not only the names); `index_state` keeps, per kind, the last complete check, its result (`ok`, `partial` for a round that
    left prompts due, `failed`) and the error's *type*; a prompt changed directly in MLflow is counted (`corrected`) and logged. Where
    no operational store is configured, or `prompt_index.enabled` is false, nothing is written and pages read MLflow as before.
 9. **One connection for the stores on the operational Postgres** (`platform/ops_sql.py`, from the PF8 access store): reads in

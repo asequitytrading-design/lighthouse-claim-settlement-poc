@@ -693,7 +693,7 @@ client's workspace is measured with PF9 (same script, profile with the Lakebase 
 
 | KPI | Definition | Unit | Collection point | Baseline / target | Owner |
 |---|---|---|---|---|---|
-| Index age | Time since the last complete check of prompts (`checked_at` of `index_state`, kind `prompts`; it moves only with a complete `ok` check) | min | `index_state`; the result of the job `prompts.index_check` | target ≤ 5 with up to 100 prompts | TL |
+| Index age | Time since the last complete check of prompts (`checked_at` of `index_state`, kind `prompts`; it moves only when a pass is complete: every listed prompt read after the pass started) | min | `index_state`; the result of the job `prompts.index_check` | target ≤ 5 with up to 100 prompts | TL |
 | Index differences | Prompts whose stored row differed from MLflow at a check, without a mark: changes made directly in MLflow (`corrected` of the log line `prompt_index_checked` and of the job result) | count per check | log line of the check | only changes made in MLflow; 0 after a quiet period | TL |
-| Checks not complete | Rounds of the check with result `failed` (MLflow or the store unreachable) or `partial` (prompts still due) | count | `index_state` (`result`, `error_type`); the job result (`prompts_due`) | `failed` 0; `partial` only while a full pass takes several rounds | TL |
+| Checks not complete | Rounds of the check with result `failed` (MLflow or the store unreachable) or `partial` (prompts still due) | count | `index_state` (`result`, `error_type`); the job result (`prompts_due`) | `failed` 0; `partial` only while a pass takes several rounds (a run goes on until the pass is complete or ~2 min) | TL |
 
