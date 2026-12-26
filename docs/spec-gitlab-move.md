@@ -24,14 +24,14 @@ steps in `docs/developer-onboarding.md`. Reused as they are: `scripts/check_befo
 | # | Decision | Why |
 |---|---|---|
 | GL-D1 | **Prepare first, then switch once.** The team pauses, one push fills the project, everybody sets up from it. Until then no project code stays there: rehearsals run on a temporary branch in the project, which is deleted afterwards, and the Lead is asked before project code is pushed to it. | Two repositories that both accept changes drift apart. A separate throwaway project cannot be created with the Lead's account. |
-| GL-D2 | **As it is:** no rename and no code change in the move. | A move must be comparable, branch by branch. |
-| GL-D3 | **The full history of `dev` and `main` moves (assumed).** Pull request discussions stay in the archived GitHub repository. | Reverts and the ledger rely on the commits. The importer that would bring the discussions is off by default on a self-managed GitLab and makes a new project. |
+| GL-D2 | **As it is:** no rename and no code change in the move. The one exception follows the push: the licence file is removed in GitLab (GL7). | A move must be comparable, branch by branch. |
+| GL-D3 | **The full history of `dev` and `main` moves, as it is** (confirmed by the Lead after GL3). Pull request discussions stay in the archived GitHub repository. | Reverts and the ledger rely on the commits. The importer that would bring the discussions is off by default on a self-managed GitLab and makes a new project. |
 | GL-D4 | **Old numbers stay `#<n>` (GitHub), new ones are `!<n>` (GitLab).** | GitLab counts from 1 again; `done #12` and `done !12` are different changes. |
 | GL-D5 | **GitHub files stay beside the GitLab ones, and the Copilot kit stays on GitHub.** | The kit is for a repository on GitHub, and the project may live on GitHub again later. |
 | GL-D6 | **A review is a rule of the team, not of the server.** Only the Lead merges into `dev` and `main`, nobody pushes to them, and a merge waits for a green pipeline and for every thread to be resolved. An Owner can still press *Merge*, so the owners agree not to. | GL1: the free edition cannot require approvals or a code owner, and everyone who is Maintainer or Owner can merge. |
 | GL-D7 | **One repository: zips are given out from the GitLab project's package registry** with a token that reads packages only, has an end date and can be withdrawn. No separate repository. | Simple, no account is needed, and the token does not open the code. The receiver's browser reaches the server (seen on 2026-12-26); the download itself is proven in GL2. |
 | GL-D8 | **Only if the receiver's network blocks that download:** the zip encrypted with OpenSSL (AES-256) in a public place, the password sent another way. | Opening such a file works on the receiver's machine (tried on 2026-12-26). A plain zip in public would give the source to everyone. |
-| GL-D9 | **The POC repository becomes private as soon as a zip download works (GL8), and is archived after the switch (GL9).** | Closing it does not have to wait for the switch. Copies taken before cannot be called back. |
+| GL-D9 | **The POC repository becomes private as soon as the receiver has a real release the new way (GL8), and is archived after the switch (GL9).** | Closing it does not have to wait for the switch. Copies taken before cannot be called back. |
 
 ## Rules for every item
 
@@ -96,8 +96,13 @@ the token is as short-lived as the release needs. The release rules in `docs/rul
 **Tests:** the token opens the package and is refused for the code (`git clone`, repository files) and for uploading; a withdrawn token
 is refused; the receiver downloads the test zip on their own machine and the SHA-256 is the same.
 
-**Done when:** the receiver has downloaded a test zip, then a real release, without an account. If their network blocks it, GL-D8 is built
-here instead.
+**Done when:** the receiver has downloaded a test zip without an account. If their network blocks it, GL-D8 is built here instead. The
+first real release is a condition of GL8.
+
+**Result (2026-12-26):** built and proven with a harmless test zip. The receiver downloaded it on their own machine with no account
+and the SHA-256 was the same. The token downloaded the package and was refused for Git access, repository files and uploading; after it
+was withdrawn it was refused for the download too. The receiver gets two commands: send them as separate messages, because pasted
+as one line they do not work. GL-D8 is not needed.
 
 ### GL3: the full history checked
 
@@ -109,6 +114,9 @@ the scan. Results stay in local notes; the log says only that it was done and ho
 **Tests:** a planted test secret in a throwaway clone is found.
 
 **Done when:** no open hit is left.
+
+**Result (2026-12-26):** done. Every commit of `dev` and `main`, the old zips, the images and the commit messages were scanned, and a
+planted test secret was found. No real secret; nothing is replaced and the history is not rewritten. The Lead decided every other hit.
 
 ### GL4: the checks run on GitLab
 
@@ -164,7 +172,12 @@ from GitHub; common errors. `docs/developer-onboarding.md` points to it.
 **Builds:** the switch, in this order: announce the day; open pull requests are merged, or their branches are named to be moved; the team
 pauses; `dev` and `main` are pushed; the merge rules are set (on `dev` and `main`, merging for Maintainers and pushing for nobody;
 new people join as Developer; *Pipelines must succeed* and *All threads must be resolved* on); the repository rules about a public repository are
-kept (no people, hosts or IDs), only the sentence that it is public changes; the pipeline is green; the team sets up with the manual.
+kept (no people, hosts or IDs), only the sentence that it is public changes; the first merge request on GitLab removes `LICENSE` and the
+licence section of the README (the history keeps them); the pipeline is green; the team sets up with the manual.
+
+So that the work goes on without losing context: the ledger, specs, rules and skills move with the history. What Git does not carry is
+moved by hand: the pull request descriptions and review comments are saved to files kept outside this public repository, and the Lead's
+local notes and assistant memory are copied for the new folder.
 
 **Tests:** the last commit of `dev` and of `main` is the same on both sides, and so is the number of commits; a push to `dev` is refused; a Developer
 cannot merge; a red pipeline and an open thread each block a merge; `python3 scripts/setup_local.py --check` in a fresh clone.
@@ -173,7 +186,8 @@ cannot merge; a red pipeline and an open thread each block a merge; `python3 scr
 
 ### GL8: the POC repository becomes private
 
-**Builds:** nothing in code. It waits for the Lead's go-ahead. Before: the team members are collaborators, and the receiver of the zips no longer needs the repository. Then the
+**Builds:** nothing in code. It waits for the Lead's go-ahead. Before: the receiver has downloaded a real release the new way (given out only on the Lead's go-ahead), the
+team members are collaborators, and the receiver of the zips no longer needs the repository. Then the
 visibility changes. On GitHub's free plan a private repository may lose the enforced branch rules and has limited CI minutes:
 until GL7 the team keeps the rules by agreement, and the Lead checks both on the day.
 
